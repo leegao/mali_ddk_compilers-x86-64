@@ -3252,18 +3252,33 @@ public:
                         continue;
                     }
 
-                    // AdvSIMD modified immediate (MOVI / BIC imm)
+                    // AdvSIMD modified immediate (MOVI / MVNI / ORR imm / BIC imm / FMOV imm)
                     if (((insn >> 19) & 0x1FF) == 0x1E0 && ((insn >> 10) & 3) == 1) {
                         unsigned cmode = (insn >> 12) & 0xF;
                         unsigned imm8 = (((insn >> 16) & 7) << 5) | ((insn >> 5) & 0x1F);
                         uint64_t v64 = expandAdvSimdImm(U, cmode, imm8);
-                        if (U == 1 && (cmode & 0x9) == 1) {
+                        if (cmode < 12 && (cmode & 1)) {
+                            // ORR (U == 0) or BIC (U == 1) for both 32-bit (cmode 1,3,5,7) and 16-bit (cmode 9,11)
                             IRValue cur = loadVec(rd, IRType::Vec2xI64);
-                            uint64_t mask = ~v64;
-                            IRValue mvec{IRType::Vec2xI64, "<i64 " + std::to_string(mask) + ", i64 " + std::to_string(Q ? mask : 0ULL) + ">", true, 0, nullptr};
-                            IRValue res = B->binop("and", IRType::Vec2xI64, cur, mvec, "vbic_i");
-                            storeVec(rd, res, false);
+                            if (U == 1) {
+                                uint64_t mask = ~v64;
+                                IRValue mvec{IRType::Vec2xI64, "<i64 " + std::to_string(static_cast<int64_t>(mask)) + ", i64 " + std::to_string(Q ? static_cast<int64_t>(mask) : 0LL) + ">", true, 0, nullptr};
+                                IRValue res = B->binop("and", IRType::Vec2xI64, cur, mvec, "vbic_i");
+                                storeVec(rd, res, false);
+                            } else {
+                                if (!Q) {
+                                    cur = B->CreateInsertElement(IRType::Vec2xI64, cur, IRValue::imm_u64(0), 1, "vorr_z");
+                                }
+                                IRValue mvec{IRType::Vec2xI64, "<i64 " + std::to_string(static_cast<int64_t>(v64)) + ", i64 " + std::to_string(Q ? static_cast<int64_t>(v64) : 0LL) + ">", true, 0, nullptr};
+                                IRValue res = B->binop("or", IRType::Vec2xI64, cur, mvec, "vorr_i");
+                                storeVec(rd, res, false);
+                            }
                         } else {
+                            // MVNI (U == 1, cmode in {0,2,4,6,8,10,12,13}) inverts the expanded immediate;
+                            // MOVI 64-bit (U == 1, cmode == 14) and FMOV 64-bit (U == 1, cmode == 15) do not.
+                            if (U == 1 && cmode != 14 && cmode != 15) {
+                                v64 = ~v64;
+                            }
                             IRValue cur_z = B->CreateInsertElement(IRType::Vec2xI64, IRValue::zero_vec(IRType::Vec2xI64), IRValue::imm_u64(v64), 0, "movi_v");
                             if (Q) {
                                 cur_z = B->CreateInsertElement(IRType::Vec2xI64, cur_z, IRValue::imm_u64(v64), 1, "movi_v2");
