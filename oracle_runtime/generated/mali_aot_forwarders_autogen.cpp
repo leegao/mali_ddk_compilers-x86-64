@@ -3,6 +3,18 @@
 // DO NOT EDIT. Typed <vulkan/vulkan.h> forwarding definitions into r54p3_lifted.o.
 // ============================================================================
 #include "../mali_icd_internal.h"
+
+// Forward declarations for newer Vulkan types that older <vulkan/vulkan.h>
+// (e.g. Debian bookworm/trixie libvulkan-dev) does not provide. The forwarders
+// below only use these as opaque pointer parameters, so incomplete types are
+// enough. A forward declaration is also harmless on newer headers that already
+// define them as tagged structs.
+struct VkMemoryMapInfo;
+struct VkMemoryUnmapInfo;
+struct VkDeviceImageSubresourceInfo;
+struct VkSubresourceLayout2;
+struct VkRenderingAreaInfo;
+
 #include "mali_aot_forwarders_autogen.h"
 
 VkResult aot_forward_vkEnumerateInstanceVersion(uint32_t* pApiVersion) {
