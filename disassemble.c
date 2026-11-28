@@ -695,8 +695,8 @@ va_get_resource_name(const cmpbe_chunk_CMMN *ctx, unsigned type, unsigned value,
         return NULL;
     }
     unsigned pair_index = (value >> 1) | (fau_page << 5);
-    if (ctx->ssym_43.symbols && ctx->ssym_43.symbols[pair_index].name.string_data) {
-        return (const char *)ctx->ssym_43.symbols[pair_index].name.string_data;
+    if (ctx->s3bo.symb && ctx->s3bo.symb[pair_index].name.data) {
+        return (const char *)ctx->s3bo.symb[pair_index].name.data;
     }
 
     return NULL;
@@ -732,9 +732,9 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
          unsigned word_index = (pair_index * 2) + (value & 1);
          uint32_t byte_offset = word_index * 4;
 
-         for (uint32_t c = 0; c < ctx->constant_count; c++) {
-            if (ctx->constants[c].constant_id == byte_offset) {
-               uint32_t raw_val = ctx->constants[c].value;
+         for (uint32_t c = 0; c < ctx->nof_fcst; c++) {
+            if (ctx->fcst[c].reg_offset == byte_offset) {
+               uint32_t raw_val = ctx->fcst[c].value;
                float float_val;
                memcpy(&float_val, &raw_val, sizeof(float));
                if (raw_val != 0 && ((raw_val >= 0x38000000 && raw_val <= 0x4B800000) ||
@@ -748,20 +748,20 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
             }
          }
          if (!matched_meta) {
-            for (uint32_t i = 0; i < ctx->ssym_24.count; i++) {
-               for (uint32_t r = 0; r < ctx->ssym_24.symbols[i].rloc_count; r++) {
-                  uint32_t start = ctx->ssym_24.symbols[i].relocations[r].offset;
-                  uint32_t end = start + ctx->ssym_24.symbols[i].relocations[r].size;
+            for (uint32_t i = 0; i < ctx->suni.count; i++) {
+               for (uint32_t r = 0; r < ctx->suni.symb[i].nof_rloc; r++) {
+                  uint32_t start = ctx->suni.symb[i].rloc[r].reg_offset;
+                  uint32_t end = start + ctx->suni.symb[i].rloc[r].size;
                   if (byte_offset >= start && byte_offset < end) {
                      uint32_t internal_offset = byte_offset - start;
                      const char *member_name = NULL;
                      uint32_t member_base = 0;
-                     if (ctx->ssym_24.symbols[i].type.tpib) {
-                        const cmpbe_chunk_TPIB *tpib = ctx->ssym_24.symbols[i].type.tpib;
-                        for (uint32_t m = 0; m < tpib->member_count; m++) {
-                           if (internal_offset >= tpib->members[m].offset && tpib->members[m].offset >= member_base) {
-                              member_name = (const char*)tpib->members[m].name.string_data;
-                              member_base = tpib->members[m].offset;
+                     if (ctx->suni.symb[i].type.tpib) {
+                        const cmpbe_chunk_TPIB *tpib = ctx->suni.symb[i].type.tpib;
+                        for (uint32_t m = 0; m < tpib->nof_members; m++) {
+                           if (internal_offset >= tpib->tpse[m].offset && tpib->tpse[m].offset >= member_base) {
+                              member_name = (const char*)tpib->tpse[m].name.data;
+                              member_base = tpib->tpse[m].offset;
                            }
                         }
                      }
@@ -772,7 +772,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                            fprintf(fp, " /* pushConstants_0.%s + %uB */", member_name, internal_offset - member_base);
                         }
                      } else {
-                        fprintf(fp, " /* %s + %uB */", ctx->ssym_24.symbols[i].name.string_data, internal_offset);
+                        fprintf(fp, " /* %s + %uB */", ctx->suni.symb[i].name.data, internal_offset);
                      }
                      matched_meta = true;
                      break;
@@ -783,8 +783,8 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
          }
          if (!matched_meta) {
             // pair_index is actually not the binding id, but the symbol index
-            if (pair_index < ctx->ssym_43.count)
-                fprintf(fp, " /* @%s */", ctx->ssym_43.symbols[pair_index].name.string_data);
+            if (pair_index < ctx->s3bo.count)
+                fprintf(fp, " /* @%s */", ctx->s3bo.symb[pair_index].name.data);
          }
       }
    } else {

@@ -10,8 +10,11 @@
 // So we expose a single combined entry point that does compile + deserialize
 // in one shot, entirely in guest context.
 
+#define CMPBE_LAYOUT_R54P3 1
 #include "mali_icd_internal.h"
+#include "cmpbe_chunks.h"
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cstdlib>
 
@@ -69,10 +72,12 @@ int host_dispatch_compile_and_deserialize(
     const void* spv,
     size_t spv_len,
     const char* stage,
-    uint64_t* c_str_out)
+    uint64_t* c_str_out,
+    const cmpbe_chunk_MBS2** mbs2_out)
 {
     if (!spv || spv_len == 0 || !c_str_out) return 1;
     *c_str_out = 0;
+    if (mbs2_out) *mbs2_out = nullptr;
 
     // 1. Init options (x0=opts, x1=gpu_id, x2=0)
     cpu->x[0] = opts;
@@ -100,10 +105,11 @@ int host_dispatch_compile_and_deserialize(
     size_t      src_len = spv_len;
     ShaderDesc  desc = { "main", 0, 0, reinterpret_cast<const void*>(opts), 0 };
     uint32_t    stage_val = stage_to_val(stage);
+    uint64_t    out_error_logs = 0;
     uint64_t    out_results = 0;
 
     cpu->sp -= 0x40;
-    *(uint64_t*)(cpu->sp + 0x00) = 0;
+    *(uint64_t*)(cpu->sp + 0x00) = reinterpret_cast<uint64_t>(&out_error_logs);
     *(uint64_t*)(cpu->sp + 0x08) = 0;
     *(uint64_t*)(cpu->sp + 0x10) = reinterpret_cast<uint64_t>(&out_results);
 
@@ -118,10 +124,67 @@ int host_dispatch_compile_and_deserialize(
     cpu->x[30] = 0xF000FFF0ULL;
 
     aot_cmpbe_v2_compile_multiple_shaders(cpu);
-    if (cpu->x[0] != 0 || !out_results) return (int)cpu->x[0] ? (int)cpu->x[0] : 1;
+    if (cpu->x[0] != 0 || !out_results) {
+        if (out_results) {
+            const char* err_str = *reinterpret_cast<const char* const*>(out_results + 0x08);
+            if (err_str && err_str[0]) {
+                std::fprintf(stderr, "[cmpbe_v2 error] %s\n", err_str);
+            }
+        }
+        return (int)cpu->x[0] ? (int)cpu->x[0] : 1;
+    }
 
-    // 5. Deserialize (in the same guest context, so guest pointers in
-    //    the stream are dereferenceable)
+    // 5. Optionally read binary MBS2 stream into a guest cmpbe_chunk_MBS2*
+    //    struct (allocated via ctx->alloc_fn on the guest bump heap so it
+    //    remains valid for host inspection).
+    if (mbs2_out) {
+        uint64_t mbs2_ptr = *reinterpret_cast<const uint64_t*>(out_results + 0x10);
+        uint32_t mbs2_len = *reinterpret_cast<const uint32_t*>(out_results + 0x18);
+        if (mbs2_ptr && mbs2_len) {
+            uint64_t alloc_fn = *reinterpret_cast<const uint64_t*>(ctx + 0x78);
+            uint64_t free_fn  = *reinterpret_cast<const uint64_t*>(ctx + 0x80);
+            alignas(16) uint8_t tracker[24]{};
+            alignas(16) uint8_t mempool[24]{};
+            alignas(16) uint8_t stream[64]{};
+            uint64_t parsed_mbs2 = 0;
+
+            cpu->x[0] = reinterpret_cast<uint64_t>(tracker);
+            cpu->x[1] = alloc_fn;
+            cpu->x[2] = free_fn;
+            cpu->x[30] = 0xF000FFF0ULL;
+            aot_indirect_dispatch(cpu, IMAGE_BASE + 0x01e09ea0ULL); // _essl_mempool_tracker_init
+
+            cpu->x[0] = reinterpret_cast<uint64_t>(mempool);
+            cpu->x[1] = 0;
+            cpu->x[2] = reinterpret_cast<uint64_t>(tracker);
+            cpu->x[30] = 0xF000FFF0ULL;
+            aot_indirect_dispatch(cpu, IMAGE_BASE + 0x01e09b80ULL); // _essl_mempool_init
+
+            if (cpu->x[0] == 0) {
+                cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+                cpu->x[1] = IMAGE_BASE + 0x01e09d10ULL;
+                cpu->x[2] = 0;
+                cpu->x[3] = 0;
+                cpu->x[4] = mbs2_ptr;
+                cpu->x[5] = mbs2_len;
+                cpu->x[30] = 0xF000FFF0ULL;
+                aot_indirect_dispatch(cpu, IMAGE_BASE + 0x02f0bf40ULL); // cmpbe_chunk_stream_init_for_read
+
+                *reinterpret_cast<uint64_t*>(stream + 0x20) = reinterpret_cast<uint64_t>(mempool);
+                cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+                cpu->x[1] = reinterpret_cast<uint64_t>(&parsed_mbs2);
+                cpu->x[30] = 0xF000FFF0ULL;
+                aot_indirect_dispatch(cpu, IMAGE_BASE + 0x02f0bf80ULL); // cmpbe_chunk_read_MBS2
+
+                if (cpu->x[0] == 0) {
+                    *mbs2_out = reinterpret_cast<const cmpbe_chunk_MBS2*>(parsed_mbs2);
+                }
+            }
+        }
+    }
+
+    // 6. Deserialize to C struct text (in the same guest context, so guest
+    //    pointers in the stream are dereferenceable)
     cpu->x[0] = ctx;
     cpu->x[1] = out_results;
     cpu->x[2] = reinterpret_cast<uint64_t>(c_str_out);

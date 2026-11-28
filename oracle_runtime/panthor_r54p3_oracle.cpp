@@ -11,17 +11,20 @@
 #include <execinfo.h>
 #include <unistd.h>
 
+#define CMPBE_LAYOUT_R54P3 1
 #include "mali_icd_internal.h"
 #include "r54p3_cmpbe_boundary.hpp"
+#include "cmpbe_chunks.h"
 
 extern "C" {
-void disassemble_valhall(FILE *fp, const uint8_t *code, size_t size, bool verbose, uint64_t *stats);
+void disassemble_valhall(FILE *fp, const void *code, size_t size, bool verbose, const cmpbe_chunk_CMMN *ctx);
 
 // Host-side dispatcher (from host_dispatcher.cpp)
 int host_dispatch_compile_and_deserialize(AOTCPUState* cpu, uint64_t ctx, uint64_t opts,
                                           const void* spv, size_t spv_len,
                                           const char* stage,
-                                          uint64_t* c_str_out);
+                                          uint64_t* c_str_out,
+                                          const cmpbe_chunk_MBS2** mbs2_out);
 }
 
 using MaliPltFn = void (*)(AOTCPUState*);
@@ -153,6 +156,7 @@ int main(int argc, char** argv) {
     // that only deserialize can follow (and only in the same guest context),
     // so they must be called together.
     uint64_t c_str_ptr = 0;
+    const cmpbe_chunk_MBS2* mbs2_struct = nullptr;
     AOTCPUState st = rt.cpu;
     int rc = host_dispatch_compile_and_deserialize(
         &st,
@@ -160,19 +164,19 @@ int main(int argc, char** argv) {
         reinterpret_cast<uint64_t>(opts),
         spv.data(), spv.size(),
         stage_str.c_str(),
-        &c_str_ptr);
+        &c_str_ptr,
+        &mbs2_struct);
 
     std::cout << "=== [panthor2kbase AOT+JIT r54p3 Oracle] rc=" << rc
-              << " c_str=0x" << std::hex << c_str_ptr << std::dec << " ===\n";
+              << " c_str=0x" << std::hex << c_str_ptr
+              << " mbs2=0x" << reinterpret_cast<uint64_t>(mbs2_struct) << std::dec << " ===\n";
 
-    if (rc == 0 && c_str_ptr) {
-        // The c_str is a guest pointer (in the mmap'd IMAGE_BASE region).
-        // We can read it directly since the guest memory is host-mapped.
-        const char* c_str = reinterpret_cast<const char*>(c_str_ptr);
+    if (rc == 0 && (c_str_ptr || mbs2_struct)) {
+        const char* c_str = c_str_ptr ? reinterpret_cast<const char*>(c_str_ptr) : "";
         std::string mbs2_c(c_str);
         size_t mbs2_len = mbs2_c.size();
         const uint8_t* mbs2 = reinterpret_cast<const uint8_t*>(mbs2_c.data());
-        if (!dump_mbs2_path.empty()) {
+        if (!dump_mbs2_path.empty() && !mbs2_c.empty()) {
             std::ofstream mbs2_out(dump_mbs2_path, std::ios::binary);
             if (mbs2_out) {
                 mbs2_out.write(mbs2_c.data(), static_cast<std::streamsize>(mbs2_len));
@@ -180,8 +184,31 @@ int main(int argc, char** argv) {
                           << " (" << mbs2_len << " bytes)] ===\n";
             }
         }
-        if (print_mbs2) {
+        if (print_mbs2 && !mbs2_c.empty()) {
             std::cout << "=== [MBS2 Deserialized C Struct] ===\n" << mbs2_c << "\n";
+        }
+        bool disassembled = false;
+        if (mbs2_struct) {
+            const cmpbe_chunk_CMMN* cmmn = nullptr;
+            if (mbs2_struct->cfra) cmmn = &mbs2_struct->cfra->cmmn;
+            else if (mbs2_struct->cver) cmmn = &mbs2_struct->cver->cmmn;
+            else if (mbs2_struct->ccom) cmmn = &mbs2_struct->ccom->cmmn;
+            else if (mbs2_struct->ctsc) cmmn = &mbs2_struct->ctsc->cmmn;
+            else if (mbs2_struct->ctse) cmmn = &mbs2_struct->ctse->cmmn;
+            else if (mbs2_struct->cgeo) cmmn = &mbs2_struct->cgeo->cmmn;
+            if (cmmn && cmmn->ebin && cmmn->nof_ebin > 0) {
+                for (uint32_t ei = 0; ei < cmmn->nof_ebin; ++ei) {
+                    const auto& ob = cmmn->ebin[ei].bytecode;
+                    if (ob.byte_code && ob.size >= 8) {
+                        std::cout << "=== [Valhall ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
+                        disassemble_valhall(stdout, ob.byte_code, ob.size, true, cmmn);
+                        disassembled = true;
+                    }
+                }
+            }
+        }
+        if (disassembled) {
+            return 0;
         }
         // Parse cmpbe_chunk_OBJC entries from the C struct text:
         //   static const uint8_t b_<N>[] = "...";
