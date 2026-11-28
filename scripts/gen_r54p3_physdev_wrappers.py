@@ -434,6 +434,17 @@ def emit_forwarders(cmds: dict[str, tuple[str, list[tuple[str, str]]]]) -> None:
         "#include <vulkan/vulkan.h>",
         "struct AOTCPUState;",
         "",
+        "// Forward declarations for newer Vulkan types that older <vulkan/vulkan.h>",
+        "// (e.g. Debian bookworm/trixie libvulkan-dev) does not provide. The forwarders",
+        "// below only use these as opaque pointer parameters, so incomplete types are",
+        "// enough. A forward declaration is also harmless on newer headers that already",
+        "// define them as tagged structs.",
+        "struct VkMemoryMapInfo;",
+        "struct VkMemoryUnmapInfo;",
+        "struct VkDeviceImageSubresourceInfo;",
+        "struct VkSubresourceLayout2;",
+        "struct VkRenderingAreaInfo;",
+        "",
     ]
     cpp_lines = [
         "// ============================================================================",

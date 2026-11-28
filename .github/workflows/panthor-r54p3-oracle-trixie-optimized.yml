@@ -1,0 +1,178 @@
+name: Debian Trixie Optimized Build (panthor_r54p3_oracle)
+
+# Optimized, AOT-only build of panthor_r54p3_oracle inside a Debian 13
+# (trixie) container.
+#
+# This is a workflow_dispatch-only variant of
+# panthor-r54p3-oracle-trixie.yml. It configures the project in Release mode
+# with:
+#   -DMALI_ORACLE_OPTIMIZED=ON   (no bionic2llvm call/BB tracing or DWARF; -O3)
+#   -DMALI_ORACLE_FULL_CLOSURE=ON (lift the full call-graph closure; also sets
+#                                  MALI_AOT_NO_JIT=1, so no runtime JIT is built)
+#
+# Because MALI_ORACLE_FULL_CLOSURE strips the runtime JIT, libmali_jit.so is
+# NOT built and there is no jit/nojit split: a single self-contained AOT-only
+# bundle is produced instead:
+#   * panthor_r54p3_oracle + libGLES_mali.so + libc++_shared.so
+#   * A separate static-library artifact (libpanthor_r54p3_oracle.a).
+#
+# trixie ships new enough native packages (cmake, ninja, zlib, vulkan headers),
+# but its LLVM is 19; the AOT lifter (bionic2llvm) and the CMake glue require
+# LLVM 21, so LLVM 21 is installed from apt.llvm.org.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build panthor_r54p3_oracle optimized (debian:trixie)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    steps:
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg git
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install build dependencies (LLVM 21)
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential cmake pkg-config \
+          zlib1g-dev libzstd-dev libvulkan-dev \
+          xz-utils binutils
+        # trixie ships LLVM 19; the AOT lifter + CMake glue need LLVM 21.
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev
+        llvm-config-21 --version
+
+    - name: Configure (optimized, AOT-only, full closure)
+      env:
+        LLVM_CONFIG: /usr/bin/llvm-config-21
+      run: |
+        cmake -S . -B build \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          -DMALI_ORACLE_OPTIMIZED=ON \
+          -DMALI_ORACLE_FULL_CLOSURE=ON
+
+    - name: Build panthor_r54p3_oracle (AOT only, no libmali_jit.so)
+      run: |
+        cmake --build build --target panthor_r54p3_oracle -j "$(nproc)"
+        test -x build/panthor_r54p3_oracle
+        # Full closure strips the runtime JIT, so libmali_jit.so must NOT exist.
+        test ! -e build/libmali_jit.so
+
+    - name: Smoke test
+      run: |
+        BIN=build/panthor_r54p3_oracle
+        test -x "$BIN"
+
+        # With no arguments the tool must print usage and exit non-zero.
+        if "$BIN"; then
+          echo "expected panthor_r54p3_oracle to fail without arguments" >&2
+          exit 1
+        fi
+
+        # Run the oracle over a real shader. This loads the 51 MB
+        # libGLES_mali.so and runs the AOT compile path; it may require a GPU /
+        # driver on some hosts, so a non-zero exit here is reported but not
+        # fatal. The no-args contract above is the hard gate.
+        timeout 180 "$BIN" --spirv nop.spv --stage compute \
+          && echo "oracle compiled nop.spv OK" \
+          || echo "note: oracle run on nop.spv returned non-zero (may require a GPU/driver)"
+
+    - name: Stage bundle + static library
+      if: always()
+      run: |
+        set -e
+        STAGE=stage
+        OUT=out
+        rm -rf "$STAGE" "$OUT"
+        mkdir -p "$STAGE/optimized" "$OUT"
+
+        # Single AOT-only bundle: the oracle binary and the DDK runtime assets.
+        cp build/panthor_r54p3_oracle "$STAGE/optimized/"
+        cp ddk/libGLES_mali.so       "$STAGE/optimized/"
+        cp ddk/libc++_shared.so      "$STAGE/optimized/"
+
+        # Per-bundle launcher that pins LD_LIBRARY_PATH to the bundle directory
+        # so the oracle finds libGLES_mali.so / libc++_shared.so next to the
+        # binary.
+        cat > "$STAGE/optimized/run.sh" <<'EOF'
+        #!/bin/sh
+        DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+        LD_LIBRARY_PATH="$DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$DIR/panthor_r54p3_oracle" "$@"
+        EOF
+        chmod +x "$STAGE/optimized/run.sh"
+
+        cat > "$STAGE/optimized/README.txt" <<'EOF'
+        panthor_r54p3_oracle (Debian trixie, optimized AOT-only variant)
+        ---------------------------------------------------------------
+        Built with -DMALI_ORACLE_OPTIMIZED=ON -DMALI_ORACLE_FULL_CLOSURE=ON
+        in Release mode (full closure implies MALI_AOT_NO_JIT, so no JIT).
+
+        Contents:
+          panthor_r54p3_oracle   - the oracle executable
+          libGLES_mali.so        - DDK driver (AOT guest image)
+          libc++_shared.so       - guest libc++ (PLT/exports)
+          run.sh                 - launcher (sets LD_LIBRARY_PATH)
+
+        This variant has no libmali_jit.so; only the AOT-lifted code paths run.
+
+        Usage:
+          ./run.sh --spirv shader.spv [--stage vertex|fragment|compute|...]
+        or, from this directory:
+          LD_LIBRARY_PATH=. ./panthor_r54p3_oracle --spirv shader.spv
+        EOF
+
+        tar -cJf "$OUT/panthor_r54p3_oracle-trixie-optimized.tar.xz" -C "$STAGE/optimized" .
+
+        # Static library: relink the oracle's objects into a single .a that
+        # exposes the entry point (mirrors the panfrost static-lib packaging).
+        LINK_CMD="$(cat build/CMakeFiles/panthor_r54p3_oracle.dir/link.txt)"
+        OBJS=""
+        for token in $LINK_CMD; do
+          case "$token" in
+            *.a|*.o)
+              if [ -f "build/$token" ]; then OBJS="$OBJS build/$token"; fi ;;
+          esac
+        done
+        mkdir -p "$STAGE/static"
+        ld -r --gc-sections -e main -o "$STAGE/static/panthor_r54p3_oracle.o" \
+          --start-group $OBJS --end-group
+        objcopy --keep-global-symbol=main "$STAGE/static/panthor_r54p3_oracle.o"
+        strip --strip-unneeded "$STAGE/static/panthor_r54p3_oracle.o"
+        ar rcs "$OUT/libpanthor_r54p3_oracle-trixie.a" \
+          "$STAGE/static/panthor_r54p3_oracle.o"
+        rm -f "$STAGE/static/panthor_r54p3_oracle.o"
+
+        ls -l "$OUT"
+
+    - name: Upload bundle (optimized)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: panthor_r54p3_oracle-trixie-optimized-bundle
+        path: out/*.tar.xz
+        retention-days: 5
+
+    - name: Upload static library
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: panthor_r54p3_oracle-trixie-optimized-staticlib
+        path: out/*.a
+        retention-days: 5
