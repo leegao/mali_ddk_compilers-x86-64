@@ -4,11 +4,14 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <sys/stat.h>
 #include <signal.h>
 #include <execinfo.h>
+#include <fcntl.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <ucontext.h>
 
@@ -16,22 +19,22 @@
 #include "mali_icd_internal.h"
 #include "aot_debug_line.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
+#include "r54p3_pass_hooks.h"
 #include "cmpbe_chunks.h"
 
 extern "C" {
 void disassemble_valhall(FILE *fp, const void *code, size_t size, bool verbose, const cmpbe_chunk_CMMN *ctx);
 
-// Host-side dispatcher (from host_dispatcher.cpp)
-int host_dispatch_compile_and_deserialize(AOTCPUState* cpu, uint64_t ctx, uint64_t opts,
-                                          const void* spv, size_t spv_len,
-                                          const char* stage,
-                                          uint64_t* c_str_out,
-                                          const cmpbe_chunk_MBS2** mbs2_out);
+int host_dispatch_compile_and_deserialize_ex(AOTCPUState* cpu, uint64_t ctx, uint64_t opts,
+                                             uint32_t gpu_id,
+                                             const void* spv, size_t spv_len,
+                                             const char* stage, const char* entrypoint,
+                                             uint64_t* c_str_out,
+                                             const cmpbe_chunk_MBS2** mbs2_out);
 }
 
 using MaliPltFn = void (*)(AOTCPUState*);
 extern "C" MaliPltFn g_aot_plt_table[];
-static constexpr uint64_t STOP_MAGIC = 0xF000FFF0ULL;
 
 extern "C" {
 int mali_kbase_emu_open_direct(const char*, int) { return -1; }
@@ -43,7 +46,15 @@ ssize_t mali_kbase_emu_read_direct(int, void*, size_t) { return -1; }
 int mali_kbase_emu_poll_direct(void*, unsigned long, int) { return 0; }
 int mali_kbase_emu_fstat_direct(int, struct stat*) { return -1; }
 int mali_kbase_emu_stat_direct(const char*, struct stat*) { return -1; }
-int mali_kbase_emu_access_direct(const char*, int) { return -1; }
+int mali_kbase_emu_access_direct(const char* path, int mode) {
+    if (!path || !path[0]) return -1;
+    if (std::strncmp(path, "/dev/mali", 9) == 0 ||
+        std::strncmp(path, "/vendor/", 8) == 0 ||
+        std::strncmp(path, "/system/", 8) == 0) {
+        return -1;
+    }
+    return static_cast<int>(::syscall(SYS_faccessat, AT_FDCWD, path, mode, 0));
+}
 void mali_kbase_emu_register_csf_job_hook(mali_kbase_emu_csf_job_hook_fn, void*) {}
 
 void __mali_hook_vkQueuePresentKHR(AOTCPUState*) {}
@@ -240,6 +251,47 @@ static void on_watchdog_or_sample(int sig, siginfo_t* /*si*/, void* ucv) {
     }
 }
 
+static uint32_t core_name_to_gpu_id(const std::string& core) {
+    if (core == "Mali-G720" || core == "Immortalis-G720" || core == "g720") return 0x1d0000;
+    if (core == "Mali-G715" || core == "Immortalis-G715" || core == "g715") return 0x1c0000;
+    if (core == "Mali-G615" || core == "g615") return 0x1c0000;
+    if (core == "Mali-G710" || core == "g710") return 0x180000;
+    return 0x1c0000;
+}
+
+static void add_csv_tokens(const std::string& csv, std::unordered_set<std::string>& dst) {
+    std::istringstream iss(csv);
+    std::string tok;
+    while (std::getline(iss, tok, ',')) {
+        if (!tok.empty()) dst.insert(tok);
+    }
+}
+
+static void print_usage(const char* argv0) {
+    std::cerr
+        << "Usage: " << argv0 << " --spirv <shader.spv> [options]\n"
+        << "Options:\n"
+        << "  --spirv <path>            Input SPIR-V binary (also accepted as positional arg)\n"
+        << "  --stage <stage>           auto (default) | vertex | fragment | compute | tesc | tese | geom\n"
+        << "  --entry <name>            Override SPIR-V entry point name (default: auto-detected)\n"
+        << "  --core <name>             GPU core: Mali-G615 (default), Mali-G715, Immortalis-G720\n"
+        << "  --gpu-id <hex>            Explicit Mali GPU ID (default: 0x1c0000)\n"
+        << "  --emit <mode>             isa (default) | isa-objc | isa-bin | lir | ll | llvm-ir |\n"
+        << "                            isa-ir | bisect | equiv-bundle | all\n"
+        << "  --pass <name>             Filter emitted IR to a single pass name\n"
+        << "  --stop-at <name>          Stop compilation after pass <name> and emit its IR\n"
+        << "  --enable-pass <p[,p..]>   Enable specific pass(es)\n"
+        << "  --disable-pass <p[,p..]>  Disable specific pass(es)\n"
+        << "  --passes <p[,p..]>        Run only the specified pass(es) (driver defaults otherwise)\n"
+        << "  --list-passes             Print all hookable LIR/NewPM/Valhall-MIR pass names\n"
+        << "  -o, --out <path>          Output path (for --emit isa-bin or --emit equiv-bundle)\n"
+        << "  --dump-equiv-json <path>  Write valhall2vulkan-compatible equivalence bundle JSON\n"
+        << "  --mbs2                    Print deserialized MBS2 C struct text\n"
+        << "  --dump-mbs2 <path>        Write deserialized MBS2 C struct text to file\n"
+        << "  --no-normalize-spv        Disable SPIR-V capability normalization\n"
+        << "  --timeout <sec>           Internal SIGALRM watchdog timeout in seconds\n";
+}
+
 int main(int argc, char** argv) {
     struct sigaction sa{};
     sa.sa_sigaction = on_segv;
@@ -264,30 +316,61 @@ int main(int argc, char** argv) {
             alarm(g_watchdog_seconds);
         }
     }
+
     std::string spirv_path;
-    std::string stage_str = "fragment";
+    std::string stage_str = "auto";
+    std::string entry_override;
     std::string dump_mbs2_path;
+    std::string dump_equiv_path;
+    std::string out_path;
     bool print_mbs2 = false;
+    bool normalize_spv = true;
     uint32_t gpu_id = 0x1c0000;
+    r54p3_oracle::PassHookConfig hook_cfg;
+
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--spirv" && i + 1 < argc) spirv_path = argv[++i];
+        if (a == "-h" || a == "--help") {
+            print_usage(argv[0]);
+            return 0;
+        } else if (a == "--list-passes") {
+            r54p3_oracle::list_hookable_passes(stdout);
+            return 0;
+        } else if (a == "--spirv" && i + 1 < argc) spirv_path = argv[++i];
         else if (a == "--stage" && i + 1 < argc) stage_str = argv[++i];
+        else if (a == "--entry" && i + 1 < argc) entry_override = argv[++i];
+        else if (a == "--core" && i + 1 < argc) gpu_id = core_name_to_gpu_id(argv[++i]);
+        else if (a == "--gpu-id" && i + 1 < argc) gpu_id = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+        else if (a == "--emit" && i + 1 < argc) hook_cfg.emit_mode = argv[++i];
+        else if (a == "--pass" && i + 1 < argc) hook_cfg.filter_pass = argv[++i];
+        else if (a == "--stop-at" && i + 1 < argc) hook_cfg.stop_at_pass = argv[++i];
+        else if (a == "--disable-pass" && i + 1 < argc) add_csv_tokens(argv[++i], hook_cfg.disabled_passes);
+        else if (a == "--enable-pass" && i + 1 < argc) add_csv_tokens(argv[++i], hook_cfg.enabled_passes);
+        else if (a == "--passes" && i + 1 < argc) {
+            hook_cfg.has_explicit_pass_list = true;
+            add_csv_tokens(argv[++i], hook_cfg.explicit_passes);
+        } else if ((a == "-o" || a == "--out") && i + 1 < argc) out_path = argv[++i];
+        else if (a == "--dump-equiv-json" && i + 1 < argc) dump_equiv_path = argv[++i];
         else if (a == "--mbs2") print_mbs2 = true;
         else if (a == "--dump-mbs2" && i + 1 < argc) dump_mbs2_path = argv[++i];
+        else if (a == "--no-normalize-spv") normalize_spv = false;
+        else if (a == "--lib" && i + 1 < argc) { ++i; } // accepted for CLI parity with mali_r55p0_pass_runner
         else if (a == "--timeout" && i + 1 < argc) {
             unsigned long sec = std::strtoul(argv[++i], nullptr, 10);
             if (sec > 0) {
                 g_watchdog_seconds = static_cast<unsigned>(sec);
                 alarm(g_watchdog_seconds);
             }
+        } else if (spirv_path.empty() && !a.empty() && a[0] != '-') {
+            spirv_path = a;
         }
-        else if (spirv_path.empty() && a[0] != '-') spirv_path = a;
     }
+
     if (spirv_path.empty()) {
-        std::cerr << "Usage: " << argv[0] << " --spirv <shader.spv> [--stage vertex|fragment|compute|...] [--mbs2] [--dump-mbs2 <out.mbs2>]\n";
+        print_usage(argv[0]);
         return 1;
     }
+
     std::ifstream in(spirv_path, std::ios::binary);
     if (!in) {
         std::cerr << "ERROR: cannot open " << spirv_path << "\n";
@@ -295,17 +378,28 @@ int main(int argc, char** argv) {
     }
     std::vector<uint8_t> spv((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
+    auto spv_meta = r54p3_oracle::inspect_spirv(spv.data(), spv.size());
+    if (stage_str == "auto" || stage_str.empty()) {
+        stage_str = spv_meta.valid ? spv_meta.stage : "compute";
+    }
+    std::string entrypoint = !entry_override.empty() ? entry_override : spv_meta.entry_point;
+    if (normalize_spv) {
+        r54p3_oracle::normalize_spirv_capabilities(spv);
+    }
+
     auto& rt = g_aot_rt;
     if (!rt.ensureInitialized()) {
         std::cerr << "ERROR: panthor2kbase AOT runtime failed to load libGLES_mali.so\n";
         return 1;
     }
+
     // Patch missing libc++ PLT entries in g_aot_plt_table
     g_aot_plt_table[49]  = shim_str_append_n;
     g_aot_plt_table[63]  = shim_str_assign_str;
     g_aot_plt_table[159] = shim_new_aligned;
 
-    std::fprintf(stderr, "After ensureInitialized\n");
+    r54p3_oracle::install_pass_hooks(hook_cfg, rt.mapper.base);
+
     alignas(16) uint8_t opts[256]{};
     alignas(16) uint8_t ctx[512]{};
     *reinterpret_cast<uint64_t*>(ctx + 0x78) = IMAGE_BASE + 0x01adf470ULL;
@@ -314,31 +408,42 @@ int main(int argc, char** argv) {
     ctx[0x64] = 1;
     ctx[0xd6] = 1;
 
-    // Single combined call: init options + compile + deserialize, all in
-    // guest context. The stream produced by compile contains guest pointers
-    // that only deserialize can follow (and only in the same guest context),
-    // so they must be called together.
     uint64_t c_str_ptr = 0;
     const cmpbe_chunk_MBS2* mbs2_struct = nullptr;
     AOTCPUState st = rt.cpu;
-    int rc = host_dispatch_compile_and_deserialize(
+    int rc = host_dispatch_compile_and_deserialize_ex(
         &st,
         reinterpret_cast<uint64_t>(ctx),
         reinterpret_cast<uint64_t>(opts),
+        gpu_id,
         spv.data(), spv.size(),
         stage_str.c_str(),
+        entrypoint.c_str(),
         &c_str_ptr,
         &mbs2_struct);
 
-    std::cout << "=== [panthor2kbase AOT+JIT r54p3 Oracle] rc=" << rc
-              << " c_str=0x" << std::hex << c_str_ptr
-              << " mbs2=0x" << reinterpret_cast<uint64_t>(mbs2_struct) << std::dec << " ===\n";
+    r54p3_oracle::uninstall_pass_hooks(rt.mapper.base);
+
+    if (r54p3_oracle::was_stopped_early()) {
+        return 0;
+    }
+
+    const std::string& mode = hook_cfg.emit_mode;
+    const bool emit_isa_text = (mode == "isa" || mode == "isa-objc" || mode == "bisect" || mode == "all");
+    const bool emit_isa_bin = (mode == "isa-bin");
+    const bool emit_equiv = (mode == "equiv-bundle" || !dump_equiv_path.empty());
+
+    if (emit_isa_text || mode == "isa-bin") {
+        std::cout << "=== [panthor2kbase AOT+JIT r54p3 Oracle] rc=" << rc
+                  << " stage=" << stage_str
+                  << " c_str=0x" << std::hex << c_str_ptr
+                  << " mbs2=0x" << reinterpret_cast<uint64_t>(mbs2_struct) << std::dec << " ===\n";
+    }
 
     if (rc == 0 && (c_str_ptr || mbs2_struct)) {
         const char* c_str = c_str_ptr ? reinterpret_cast<const char*>(c_str_ptr) : "";
         std::string mbs2_c(c_str);
         size_t mbs2_len = mbs2_c.size();
-        const uint8_t* mbs2 = reinterpret_cast<const uint8_t*>(mbs2_c.data());
         if (!dump_mbs2_path.empty() && !mbs2_c.empty()) {
             std::ofstream mbs2_out(dump_mbs2_path, std::ios::binary);
             if (mbs2_out) {
@@ -347,32 +452,56 @@ int main(int argc, char** argv) {
                           << " (" << mbs2_len << " bytes)] ===\n";
             }
         }
-        if (print_mbs2 && !mbs2_c.empty()) {
-            std::cout << "=== [MBS2 Deserialized C Struct] ===\n" << mbs2_c << "\n";
+        if ((print_mbs2 || mode == "isa-objc" || mode == "all") && !mbs2_c.empty()) {
+            std::cout << "=== [STAGE: MBS2 Deserialized C Struct] ===\n" << mbs2_c << "\n";
         }
-        bool disassembled = false;
+
+        if (emit_equiv && mbs2_struct) {
+            std::string bundle = r54p3_oracle::build_equiv_bundle_json(spirv_path, stage_str, gpu_id, mbs2_struct);
+            std::string target = !dump_equiv_path.empty() ? dump_equiv_path : out_path;
+            if (!target.empty()) {
+                std::ofstream bout(target, std::ios::binary);
+                if (bout) bout << bundle;
+            } else {
+                std::cout << bundle;
+            }
+        }
+
+        const cmpbe_chunk_CMMN* cmmn = nullptr;
         if (mbs2_struct) {
-            const cmpbe_chunk_CMMN* cmmn = nullptr;
             if (mbs2_struct->cfra) cmmn = &mbs2_struct->cfra->cmmn;
             else if (mbs2_struct->cver) cmmn = &mbs2_struct->cver->cmmn;
             else if (mbs2_struct->ccom) cmmn = &mbs2_struct->ccom->cmmn;
             else if (mbs2_struct->ctsc) cmmn = &mbs2_struct->ctsc->cmmn;
             else if (mbs2_struct->ctse) cmmn = &mbs2_struct->ctse->cmmn;
             else if (mbs2_struct->cgeo) cmmn = &mbs2_struct->cgeo->cmmn;
-            if (cmmn && cmmn->ebin && cmmn->nof_ebin > 0) {
+        }
+
+        if (cmmn && cmmn->ebin && cmmn->nof_ebin > 0) {
+            if (emit_isa_bin) {
+                std::string bin_path = !out_path.empty() ? out_path : (spirv_path + ".bin");
+                const auto& ob = cmmn->ebin[0].bytecode;
+                if (ob.byte_code && ob.size >= 8) {
+                    std::ofstream bout(bin_path, std::ios::binary);
+                    if (bout) {
+                        bout.write(reinterpret_cast<const char*>(ob.byte_code),
+                                   static_cast<std::streamsize>(ob.size));
+                        std::cout << "=== [Wrote Valhall ISA Binary: " << bin_path
+                                  << " (" << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
+                    }
+                }
+            }
+            if (emit_isa_text) {
                 for (uint32_t ei = 0; ei < cmmn->nof_ebin; ++ei) {
                     const auto& ob = cmmn->ebin[ei].bytecode;
                     if (ob.byte_code && ob.size >= 8) {
                         std::cout << "=== [Valhall ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
                         disassemble_valhall(stdout, ob.byte_code, ob.size, true, cmmn);
-                        disassembled = true;
                     }
                 }
             }
         }
-        if (disassembled) {
-            return 0;
-        }
+        return 0;
     }
     return (rc == 0) ? 0 : 1;
 }

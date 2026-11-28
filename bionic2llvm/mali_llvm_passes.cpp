@@ -89,6 +89,7 @@ struct LifterConfig {
     int closure_depth = 2;
     std::string seed_file = "";
     bool is_jit_module = false;
+    bool emit_debug_info = true;
     std::set<uint64_t> aot_known_funcs;
 };
 
@@ -3694,7 +3695,7 @@ public:
 
     void populateModuleHeader(IRModule &M, const std::set<uint64_t> &defined_funcs, bool is_runtime_chunk) {
         M.emit_horizon_runtime_decls = false;
-        M.emit_debug_info = !is_runtime_chunk;
+        M.emit_debug_info = !is_runtime_chunk && cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
         if (loader.has_dwarf_lines) {
             M.debug_line_map = loader.dwarf_lines;
@@ -4613,6 +4614,8 @@ struct MaliJitSessionState {
     ELF64LoaderAndCallGraphPass loader;
     std::map<std::string, size_t> plt_index_map;
     std::vector<void*> loaded_batch_handles;
+    std::unordered_map<std::string, void*> loaded_so_by_path;
+    std::unordered_map<uint64_t, std::string> cached_rva_to_base;
     uint32_t batch_counter = 0;
 };
 
@@ -4637,20 +4640,26 @@ int mali_jit_init_session(const char *so_path, const char *cache_dir) {
     LLVMInitializeX86AsmParser();
 
     sess.so_path = (so_path && so_path[0]) ? so_path : "ddk/libGLES_mali.so";
-    sess.cache_dir = (cache_dir && cache_dir[0]) ? cache_dir : "build-x86-64/jit_cache";
+    sess.cache_dir = (cache_dir && cache_dir[0]) ? cache_dir : ".mali_jit_cache";
     ::mkdir(sess.cache_dir.c_str(), 0755);
+    if (char *resolved = ::realpath(sess.cache_dir.c_str(), nullptr)) {
+        sess.cache_dir = resolved;
+        std::free(resolved);
+    }
 
-    // Validate persistent JIT cache against current r54p3_lifted.o.stamp
+    // Validate persistent JIT cache against current libGLES_mali.so + host binary.
+    // Using /proc/self/exe ensures rebuilding panthor_r54p3_oracle (e.g. with new
+    // aot_seeds.txt) invalidates stale batches while repeated invocations of the
+    // same binary reuse the cache cleanly.
     {
         std::string cur_stamp;
-        std::ifstream st_in("build-x86-64/r54p3_lifted.o.stamp");
-        if (st_in) {
-            std::getline(st_in, cur_stamp);
-        } else {
-            struct stat st_buf {};
-            if (::stat(sess.so_path.c_str(), &st_buf) == 0) {
-                cur_stamp = std::to_string(st_buf.st_size) + ":" + std::to_string(st_buf.st_mtime);
-            }
+        struct stat so_st {};
+        if (::stat(sess.so_path.c_str(), &so_st) == 0) {
+            cur_stamp = std::to_string(so_st.st_size) + ":" + std::to_string(so_st.st_mtime);
+        }
+        struct stat exe_st {};
+        if (::stat("/proc/self/exe", &exe_st) == 0) {
+            cur_stamp += "|exe:" + std::to_string(exe_st.st_size) + ":" + std::to_string(exe_st.st_mtime);
         }
         std::string stamp_file = sess.cache_dir + "/.aot_stamp";
         std::string prev_stamp;
@@ -4669,9 +4678,40 @@ int mali_jit_init_session(const char *so_path, const char *cache_dir) {
                 }
                 ::closedir(dp);
             }
-            std::ofstream sp_out(stamp_file);
-            if (sp_out) sp_out << cur_stamp << "\n";
+            std::string tmp_stamp = stamp_file + ".tmp." + std::to_string(::getpid());
+            {
+                std::ofstream sp_out(tmp_stamp);
+                if (sp_out) sp_out << cur_stamp << "\n";
+            }
+            std::rename(tmp_stamp.c_str(), stamp_file.c_str());
         }
+    }
+
+    // Build reverse index mapping every cached member RVA -> its batch base path
+    // so hitting a non-root member of an already-cached batch still hits cache.
+    sess.cached_rva_to_base.clear();
+    if (DIR *dp = ::opendir(sess.cache_dir.c_str())) {
+        while (struct dirent *de = ::readdir(dp)) {
+            std::string fname = de->d_name;
+            if (fname.size() > 14 && fname.rfind("jit_rva_", 0) == 0 &&
+                fname.compare(fname.size() - 6, 6, ".funcs") == 0) {
+                std::string stem = fname.substr(0, fname.size() - 6);
+                std::string base = sess.cache_dir + "/" + stem;
+                std::string so_cand = base + ".so";
+                struct stat so_st_chk {};
+                if (::stat(so_cand.c_str(), &so_st_chk) != 0 || !S_ISREG(so_st_chk.st_mode)) continue;
+                std::ifstream fin(base + ".funcs");
+                std::string line;
+                while (std::getline(fin, line)) {
+                    if (line.empty()) continue;
+                    uint64_t faddr = std::strtoull(line.c_str(), nullptr, 16);
+                    if (faddr != 0) {
+                        sess.cached_rva_to_base.emplace(faddr, base);
+                    }
+                }
+            }
+        }
+        ::closedir(dp);
     }
 
     if (!sess.loader.loadAndPrepareOnly(sess.so_path, 0x400000000ULL, false)) {
@@ -4736,37 +4776,89 @@ int mali_jit_compile_subgraph(
     if (max_batch_funcs < 1) max_batch_funcs = 1;
     if (max_depth < 0) max_depth = 0;
 
-    // Fast path: reuse persistent cached .so for this root_rva if valid
+    // Fast path: reuse persistent cached .so via direct root_rva or reverse member index.
     const char *no_cache_env = std::getenv("MALI_AOT_JIT_NO_CACHE");
+    const char *jit_log_env = std::getenv("MALI_AOT_JIT_LOG");
+    const char *icd_log_env = std::getenv("MALI_AOT_ICD_LOG");
+    const bool log_jit = (jit_log_env && jit_log_env[0] && std::strcmp(jit_log_env, "0") != 0) ||
+                         (icd_log_env && icd_log_env[0] && std::strcmp(icd_log_env, "0") != 0);
     if (!no_cache_env || std::strcmp(no_cache_env, "1") != 0) {
-        std::string rva_hex = AArch64ToLLVMIRLiftingPass::hex8(root_rva);
-        std::string cached_so = sess.cache_dir + "/jit_rva_" + rva_hex + ".so";
-        std::string cached_fn = sess.cache_dir + "/jit_rva_" + rva_hex + ".funcs";
-        std::ifstream fn_in(cached_fn);
-        if (fn_in && ::access(cached_so.c_str(), R_OK) == 0) {
-            void *dlh = dlopen(cached_so.c_str(), RTLD_NOW | RTLD_LOCAL);
-            if (dlh) {
-                sess.loaded_batch_handles.push_back(dlh);
-                int reg = 0;
-                std::string line;
-                while (std::getline(fn_in, line)) {
-                    if (line.empty()) continue;
-                    uint64_t faddr = std::strtoull(line.c_str(), nullptr, 16);
-                    if (faddr == 0) continue;
-                    if (query_rva_status && query_rva_status(faddr, user) != 0) continue;
-                    std::string sym = "aot_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
-                    void *fn_ptr = dlsym(dlh, sym.c_str());
-                    if (fn_ptr && on_compiled) {
-                        const char *fname = nullptr;
-                        uint32_t fsz = 0;
-                        mali_jit_get_func_info(faddr, &fname, &fsz);
-                        on_compiled(faddr, fn_ptr, fname ? fname : sym.c_str(), fsz, user);
-                        reg++;
+        std::vector<std::string> candidate_bases;
+        std::string direct_base = sess.cache_dir + "/jit_rva_" + AArch64ToLLVMIRLiftingPass::hex8(root_rva);
+        candidate_bases.push_back(direct_base);
+        auto it_idx = sess.cached_rva_to_base.find(root_rva);
+        if (it_idx != sess.cached_rva_to_base.end() && it_idx->second != direct_base) {
+            candidate_bases.push_back(it_idx->second);
+        }
+        uint64_t fst_cand = sess.loader.findFuncStart(root_rva);
+        if (fst_cand != 0 && fst_cand != root_rva) {
+            auto it_fst = sess.cached_rva_to_base.find(fst_cand);
+            if (it_fst != sess.cached_rva_to_base.end()) {
+                candidate_bases.push_back(it_fst->second);
+            }
+        }
+        for (const std::string &base : candidate_bases) {
+            std::string cached_so = base + ".so";
+            std::string cached_fn = base + ".funcs";
+            std::ifstream fn_in(cached_fn);
+            struct stat cached_so_st {};
+            bool so_ok = (::stat(cached_so.c_str(), &cached_so_st) == 0 && S_ISREG(cached_so_st.st_mode));
+            if (!fn_in || !so_ok) {
+                if (log_jit) {
+                    fprintf(stderr, "[MALI_JIT] Cache MISS probe (root=0x%08" PRIx64 "): base=%s fn_ok=%d so_ok=%d\n",
+                            root_rva, base.c_str(), fn_in ? 1 : 0, so_ok ? 1 : 0);
+                }
+                continue;
+            }
+            void *dlh = nullptr;
+            auto hit = sess.loaded_so_by_path.find(cached_so);
+            if (hit != sess.loaded_so_by_path.end()) {
+                dlh = hit->second;
+            } else {
+                dlh = dlopen(cached_so.c_str(), RTLD_NOW | RTLD_LOCAL);
+                if (!dlh) {
+                    if (log_jit) {
+                        fprintf(stderr, "[MALI_JIT] Cache dlopen failed for %s: %s\n",
+                                cached_so.c_str(), dlerror());
                     }
+                    continue;
                 }
-                if (reg > 0) {
-                    return reg;
+                sess.loaded_batch_handles.push_back(dlh);
+                sess.loaded_so_by_path[cached_so] = dlh;
+            }
+            int reg = 0;
+            bool resolved_root = false;
+            std::string line;
+            while (std::getline(fn_in, line)) {
+                if (line.empty()) continue;
+                uint64_t faddr = std::strtoull(line.c_str(), nullptr, 16);
+                if (faddr == 0) continue;
+                if (faddr == root_rva || (fst_cand != 0 && faddr == fst_cand)) {
+                    resolved_root = true;
                 }
+                if (query_rva_status && query_rva_status(faddr, user) != 0) continue;
+                std::string sym = "aot_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
+                void *fn_ptr = dlsym(dlh, sym.c_str());
+                if (fn_ptr && on_compiled) {
+                    const char *fname = nullptr;
+                    uint32_t fsz = 0;
+                    mali_jit_get_func_info(faddr, &fname, &fsz);
+                    on_compiled(faddr, fn_ptr, fname ? fname : sym.c_str(), fsz, user);
+                    reg++;
+                }
+            }
+            if (reg > 0 && resolved_root) {
+                if (log_jit) {
+                    auto t1 = std::chrono::steady_clock::now();
+                    double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                    fprintf(stderr, "[MALI_JIT] Cache HIT (root=0x%08" PRIx64 ", %d funcs) <- %s in %.2f ms\n",
+                            root_rva, reg, cached_so.c_str(), ms);
+                }
+                return reg;
+            }
+            if (log_jit) {
+                fprintf(stderr, "[MALI_JIT] Cache candidate rejected (root=0x%08" PRIx64 "): base=%s reg=%d resolved_root=%d\n",
+                        root_rva, base.c_str(), reg, resolved_root ? 1 : 0);
             }
         }
     }
@@ -4978,7 +5070,7 @@ int mali_jit_compile_subgraph(
         lifter.populateModuleHeader(M, sub_set, false);
         AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(M);
         slice_irs[s] = M.serialize();
-        slice_objs[s] = sess.cache_dir + "/" + mod_name + ".o";
+        slice_objs[s] = sess.cache_dir + "/" + mod_name + ".p" + std::to_string(::getpid()) + ".o";
         total_lifted_insns += lifter.stats.total_instructions;
     }
 
@@ -5025,11 +5117,15 @@ int mali_jit_compile_subgraph(
         if (any_failed) return -1;
     }
 
-    // Link PIC .o slices into shared library via ld -shared
+    // Link PIC .o slices into a temporary shared library and atomically rename
+    // into place so parallel invocations never observe partial cache files.
+    std::string pid_suffix = ".tmp." + std::to_string(::getpid());
+    std::string so_tmp = so_path + pid_suffix;
+    std::string funcs_tmp = funcs_path + pid_suffix;
     pid_t ld_pid = fork();
     if (ld_pid < 0) return -1;
     if (ld_pid == 0) {
-        std::vector<const char *> args = {"ld", "-shared", "--hash-style=gnu", "-o", so_path.c_str()};
+        std::vector<const char *> args = {"ld", "-shared", "--hash-style=gnu", "-o", so_tmp.c_str()};
         for (const auto &o : slice_objs) args.push_back(o.c_str());
         args.push_back(nullptr);
         execvp("ld", const_cast<char *const *>(args.data()));
@@ -5037,12 +5133,18 @@ int mali_jit_compile_subgraph(
     }
     int ld_status = 0;
     if (waitpid(ld_pid, &ld_status, 0) <= 0 || !WIFEXITED(ld_status) || WEXITSTATUS(ld_status) != 0) {
+        std::remove(so_tmp.c_str());
         fprintf(stderr, "[MALI_JIT] ld -shared failed for %s\n", so_path.c_str());
         return -1;
     }
     const char *keep_o = std::getenv("MALI_AOT_JIT_KEEP_OBJ");
     if (!keep_o || std::strcmp(keep_o, "1") != 0) {
         for (const auto &o : slice_objs) std::remove(o.c_str());
+    }
+    if (std::rename(so_tmp.c_str(), so_path.c_str()) != 0) {
+        std::remove(so_tmp.c_str());
+        fprintf(stderr, "[MALI_JIT] rename(%s -> %s) failed\n", so_tmp.c_str(), so_path.c_str());
+        return -1;
     }
 
     void *dlh = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -5051,21 +5153,29 @@ int mali_jit_compile_subgraph(
         return -1;
     }
     sess.loaded_batch_handles.push_back(dlh);
+    sess.loaded_so_by_path[so_path] = dlh;
 
+    std::string batch_base = sess.cache_dir + "/" + base_name;
     int registered = 0;
-    std::ofstream fn_out(funcs_path);
-    for (uint64_t faddr : batch_funcs) {
-        std::string sym = cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
-        void *fn_ptr = dlsym(dlh, sym.c_str());
-        if (fn_ptr && on_compiled) {
-            const char *fname = nullptr;
-            uint32_t fsz = 0;
-            mali_jit_get_func_info(faddr, &fname, &fsz);
-            on_compiled(faddr, fn_ptr, fname ? fname : sym.c_str(), fsz, user);
-            if (fn_out) fn_out << AArch64ToLLVMIRLiftingPass::hex8(faddr) << "\n";
-            registered++;
+    {
+        std::ofstream fn_out(funcs_tmp);
+        for (uint64_t faddr : batch_funcs) {
+            std::string sym = cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
+            void *fn_ptr = dlsym(dlh, sym.c_str());
+            if (fn_ptr) {
+                if (fn_out) fn_out << AArch64ToLLVMIRLiftingPass::hex8(faddr) << "\n";
+                sess.cached_rva_to_base[faddr] = batch_base;
+                if (on_compiled) {
+                    const char *fname = nullptr;
+                    uint32_t fsz = 0;
+                    mali_jit_get_func_info(faddr, &fname, &fsz);
+                    on_compiled(faddr, fn_ptr, fname ? fname : sym.c_str(), fsz, user);
+                }
+                registered++;
+            }
         }
     }
+    std::rename(funcs_tmp.c_str(), funcs_path.c_str());
 
     auto t1 = std::chrono::steady_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -5135,7 +5245,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
 
         ultrs::llvm_ir::Module M("dump_fn", "x86_64-unknown-linux-gnu");
         M.emit_horizon_runtime_decls = false;
-        M.emit_debug_info = true;
+        M.emit_debug_info = cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
         if (loader.has_dwarf_lines) M.debug_line_map = loader.dwarf_lines;
         auto *fn = M.create_function(cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr), faddr, faddr + fsize);
@@ -5505,6 +5615,12 @@ int mali_llvm_passes_main(int argc, char **argv) {
                        std::strcmp(argv[i], "--no-record-stackframes") == 0 ||
                        std::strcmp(argv[i], "--no-profile-functions") == 0) {
                 instrumentCalls = false;
+            } else if (std::strcmp(argv[i], "--no-debug-info") == 0) {
+                cfg.emit_debug_info = false;
+            } else if (std::strcmp(argv[i], "--optimized") == 0 ||
+                       std::strcmp(argv[i], "--release") == 0) {
+                instrumentCalls = false;
+                cfg.emit_debug_info = false;
             } else if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {
                 size_t parsed = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
                 if (parsed >= 1) jobs = parsed;

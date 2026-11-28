@@ -9,7 +9,7 @@
 #   -i, --input DIR     Directory holding cs_*.spv   (default: corpus_synth_probes)
 #   -o, --output DIR    Directory for per-file logs  (default: corpus_logs/<timestamp>)
 #   -b, --binary PATH   Oracle binary                (default: build/panthor_r54p3_oracle)
-#   -s, --stage STAGE   Shader stage                 (default: comp)
+#   -s, --stage STAGE   Shader stage                 (default: auto)
 #   -t, --timeout SEC   Per-file timeout in seconds  (default: 180; 0 = no timeout)
 #   -j, --jobs N        Run N files in parallel      (default: 1)
 #   -k, --keep-going    Keep going after a non-zero exit (default: on)
@@ -25,7 +25,7 @@ cd "$SCRIPT_DIR"
 INPUT_DIR="corpus_synth_probes"
 OUTPUT_DIR=""
 BINARY="build/panthor_r54p3_oracle"
-STAGE="comp"
+STAGE="auto"
 TIMEOUT=180
 JOBS=1
 KEEP_GOING=1

@@ -6,12 +6,26 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(MALI_ORACLE_OPTIMIZED
+    "Build panthor_r54p3_oracle without bionic2llvm call/BB tracing or DWARF debug info (release/CI mode)"
+    OFF)
+option(MALI_ORACLE_FULL_CLOSURE
+    "Lift full call-graph closure instead of minimal seed closure and strip runtime JIT"
+    OFF)
+
 # Common Valhall disassembler
 add_library(valhall_disasm STATIC
     disassemble.c
 )
 target_include_directories(valhall_disasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(valhall_disasm PRIVATE -Wall -O2 -fPIC)
+
+add_library(valhall_disasm_r54p3 STATIC
+    disassemble.c
+)
+target_include_directories(valhall_disasm_r54p3 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(valhall_disasm_r54p3 PRIVATE CMPBE_LAYOUT_R54P3=1)
+target_compile_options(valhall_disasm_r54p3 PRIVATE -Wall -O2 -fPIC)
 
 # r55p0 x86-64 Oracle Pass Runner
 add_executable(mali_r55p0_pass_runner
@@ -150,6 +164,16 @@ if(LLVM21_LINK_LIBS)
 
         set(LIFTED_OBJ "${AOT_GEN_DIR}/r54p3_lifted.o")
         set(AOT_INC_DIR "${AOT_GEN_DIR}")
+        set(_LIFT_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
+        set(_LIFT_DEPS bionic2llvm "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
+        if(MALI_ORACLE_FULL_CLOSURE)
+            set(_LIFT_CLOSURE_ARGS --closure-mode full)
+            set(_LIFT_DEPS bionic2llvm)
+        endif()
+        set(_LIFT_OPT_ARGS)
+        if(MALI_ORACLE_OPTIMIZED)
+            list(APPEND _LIFT_OPT_ARGS --optimized)
+        endif()
         add_custom_command(
             OUTPUT "${LIFTED_OBJ}"
                    "${AOT_GEN_DIR}/aot_fde_table.inc"
@@ -157,12 +181,12 @@ if(LLVM21_LINK_LIBS)
                    "${AOT_GEN_DIR}/r54p3_plt_imports.inc"
             COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_DDK_SO}" "${AOT_GEN_DIR}"
-                --closure-mode minimal --closure-depth 2
-                --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt"
+                ${_LIFT_CLOSURE_ARGS}
+                ${_LIFT_OPT_ARGS}
                 --hook-Vulkan-calls --emit-ll-only
             COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" -j 16
-            DEPENDS bionic2llvm "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt"
-            COMMENT "Lifting r54p3 cmpbe closure from ${MALI_DDK_SO} via bionic2llvm"
+            DEPENDS ${_LIFT_DEPS}
+            COMMENT "Lifting r54p3 cmpbe closure from ${MALI_DDK_SO} via bionic2llvm (optimized=${MALI_ORACLE_OPTIMIZED}, full_closure=${MALI_ORACLE_FULL_CLOSURE})"
         )
         add_custom_target(r54p3_lift_cmpbe DEPENDS "${LIFTED_OBJ}")
 
@@ -189,6 +213,7 @@ if(LLVM21_LINK_LIBS)
                 COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
                     $<TARGET_FILE:bionic2llvm> --lift-libcpp "${MALI_LIBCPP_SO}" "${AOT_GEN_DIR}"
                     --closure-mode minimal --closure-depth 2
+                    ${_LIFT_OPT_ARGS}
                     --emit-ll-only
                 COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/libcpp_ll_manifest.txt" "${LIBCPP_LIFTED_OBJ}" -j 16
                 DEPENDS bionic2llvm "${MALI_LIBCPP_SO}"
@@ -211,6 +236,7 @@ if(LLVM21_LINK_LIBS)
     # 4. panthor_r54p3_oracle (embedded AOT cmpbe + MBS2 oracle)
     add_executable(panthor_r54p3_oracle
         oracle_runtime/panthor_r54p3_oracle.cpp
+        oracle_runtime/r54p3_pass_hooks.cpp
         oracle_runtime/mali_icd_internal.cpp
         oracle_runtime/mali_plt_dispatch.cpp
         oracle_runtime/host_dispatcher.cpp
@@ -219,12 +245,23 @@ if(LLVM21_LINK_LIBS)
         "${LIFTED_OBJ}"
         ${PANTHOR_LIBCPP_OBJ}
     )
-    add_dependencies(panthor_r54p3_oracle r54p3_lift_cmpbe mali_jit)
+    if(MALI_ORACLE_FULL_CLOSURE)
+        add_dependencies(panthor_r54p3_oracle r54p3_lift_cmpbe)
+    else()
+        add_dependencies(panthor_r54p3_oracle r54p3_lift_cmpbe mali_jit)
+    endif()
     if(DEFINED PANTHOR_LIBCPP_DEP)
         add_dependencies(panthor_r54p3_oracle ${PANTHOR_LIBCPP_DEP})
     endif()
     target_compile_definitions(panthor_r54p3_oracle PRIVATE MALI_NO_VK_WSI=1)
-    target_compile_options(panthor_r54p3_oracle PRIVATE -O2)
+    if(MALI_ORACLE_FULL_CLOSURE)
+        target_compile_definitions(panthor_r54p3_oracle PRIVATE MALI_AOT_NO_JIT=1)
+    endif()
+    if(MALI_ORACLE_OPTIMIZED)
+        target_compile_options(panthor_r54p3_oracle PRIVATE -O3)
+    else()
+        target_compile_options(panthor_r54p3_oracle PRIVATE -O2)
+    endif()
     target_include_directories(panthor_r54p3_oracle PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
         "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
@@ -232,7 +269,7 @@ if(LLVM21_LINK_LIBS)
         "${VULKAN_INCLUDE_DIR}"
     )
     set_target_properties(panthor_r54p3_oracle PROPERTIES ENABLE_EXPORTS ON)
-    target_link_libraries(panthor_r54p3_oracle PRIVATE valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m)
+    target_link_libraries(panthor_r54p3_oracle PRIVATE valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
 endif()
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)

@@ -1000,8 +1000,10 @@ HostVkAllocatorTable g_host_vk_allocators;
 volatile sig_atomic_t g_mali_ia_sigsegv_guard = 0;
 
 extern "C" bool mali_dispatch_synth_plt_va(AOTCPUState* cpu, uint64_t target_va);
+extern "C" __attribute__((weak)) bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_va);
 
 // ============================================================================
+#ifndef MALI_AOT_NO_JIT
 // Runtime On-Demand JIT Dispatcher & Incremental Seed Profile Recorder
 // ============================================================================
 namespace {
@@ -1499,7 +1501,19 @@ extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
 }
 
 
+#else
+extern "C" void mali_jit_on_enter(AOTCPUState*, uint64_t) {}
+extern "C" void mali_jit_dump_profile() {}
+extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
+    aot_unhandled_plt(cpu, target_va);
+}
+#endif // MALI_AOT_NO_JIT
+
 extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
+    if (target_va >= 0x7FFE0000ULL && target_va < 0x7FFE2000ULL &&
+        r54p3_try_dispatch_pass_hook && r54p3_try_dispatch_pass_hook(cpu, target_va)) {
+        return;
+    }
     if (target_va >= LIBCPP_IMAGE_BASE && target_va < LIBCPP_IMAGE_BASE + 0x00400000ULL) {
         static thread_local int s_libcpp_depth = 0;
         if (s_libcpp_depth < 64) {

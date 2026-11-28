@@ -15,6 +15,7 @@ struct VkDeviceImageSubresourceInfo;
 struct VkSubresourceLayout2;
 struct VkRenderingAreaInfo;
 
+#include "r54p3_debug_symbols.h"
 #include "mali_aot_forwarders_autogen.h"
 
 VkResult aot_forward_vkEnumerateInstanceVersion(uint32_t* pApiVersion) {
@@ -2126,4 +2127,128 @@ void aot_forward_vkCmdEndConditionalRenderingEXT(VkCommandBuffer commandBuffer) 
         tctx.cpu, tctx.stack_mem, frame_stack_sz, aot_vkCmdEndConditionalRenderingEXT,
         reinterpret_cast<VkCommandBuffer>(resolveAotHandle(commandBuffer)));
     g_aot_rt.lifted_vk_calls_executed++;
+}
+
+extern "C" {
+    __attribute__((weak)) void aot_cmpbe_v2_init_options(AOTCPUState* cpu);
+    __attribute__((weak)) void aot_cmpbe_v2_set_option_value(AOTCPUState* cpu);
+    __attribute__((weak)) void aot_cmpbe_v2_deserialize_MBS2_to_C(AOTCPUState* cpu);
+}
+
+uint64_t aot_forward_cmpbe_v2_init_options(AOTCPUState* cpu, void* opts, uint32_t gpu_id, uint64_t feature_overrides) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(opts);
+    cpu->x[1] = static_cast<uint64_t>(gpu_id);
+    cpu->x[2] = static_cast<uint64_t>(feature_overrides);
+    cpu->x[30] = 0xF000FFF0ULL;
+    if (aot_cmpbe_v2_init_options) {
+        aot_cmpbe_v2_init_options(cpu);
+    }
+    return static_cast<uint64_t>(cpu->x[0]);
+}
+
+uint64_t aot_forward_cmpbe_v2_set_option_value(AOTCPUState* cpu, void* opts, uint32_t opt_id, uint64_t value) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(opts);
+    cpu->x[1] = static_cast<uint64_t>(opt_id);
+    cpu->x[2] = static_cast<uint64_t>(value);
+    cpu->x[30] = 0xF000FFF0ULL;
+    if (aot_cmpbe_v2_set_option_value) {
+        aot_cmpbe_v2_set_option_value(cpu);
+    }
+    return static_cast<uint64_t>(cpu->x[0]);
+}
+
+int aot_forward_cmpbe_v2_deserialize_MBS2_to_C(AOTCPUState* cpu, void* ctx, void* results, uint64_t* out_c_str) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(ctx);
+    cpu->x[1] = reinterpret_cast<uint64_t>(results);
+    cpu->x[2] = reinterpret_cast<uint64_t>(out_c_str);
+    cpu->x[30] = 0xF000FFF0ULL;
+    if (aot_cmpbe_v2_deserialize_MBS2_to_C) {
+        aot_cmpbe_v2_deserialize_MBS2_to_C(cpu);
+    }
+    return static_cast<int>(cpu->x[0]);
+}
+
+void aot_forward__essl_mempool_tracker_init(AOTCPUState* cpu, void* tracker, uint64_t alloc_fn, uint64_t free_fn) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(tracker);
+    cpu->x[1] = static_cast<uint64_t>(alloc_fn);
+    cpu->x[2] = static_cast<uint64_t>(free_fn);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("_essl_mempool_tracker_init");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+}
+
+int aot_forward__essl_mempool_init(AOTCPUState* cpu, void* mempool, uint64_t flags, void* tracker) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(mempool);
+    cpu->x[1] = static_cast<uint64_t>(flags);
+    cpu->x[2] = reinterpret_cast<uint64_t>(tracker);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("_essl_mempool_init");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+    return static_cast<int>(cpu->x[0]);
+}
+
+void aot_forward_cmpbe_chunk_stream_init_for_read(AOTCPUState* cpu, void* stream, uint64_t alloc_fn, uint64_t a2, uint64_t a3, uint64_t buf_ptr, uint64_t buf_len) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+    cpu->x[1] = static_cast<uint64_t>(alloc_fn);
+    cpu->x[2] = static_cast<uint64_t>(a2);
+    cpu->x[3] = static_cast<uint64_t>(a3);
+    cpu->x[4] = static_cast<uint64_t>(buf_ptr);
+    cpu->x[5] = static_cast<uint64_t>(buf_len);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("cmpbe_chunk_stream_init_for_read");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+}
+
+int aot_forward_cmpbe_chunk_read_MBS2(AOTCPUState* cpu, void* stream, uint64_t* out_mbs2) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+    cpu->x[1] = reinterpret_cast<uint64_t>(out_mbs2);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("cmpbe_chunk_read_MBS2");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+    return static_cast<int>(cpu->x[0]);
+}
+
+void aot_forward_llvm_module_print(AOTCPUState* cpu, const void* mod, void* os, void* aaw, uint32_t preserve_use_list_order, uint32_t is_for_debug) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(mod);
+    cpu->x[1] = reinterpret_cast<uint64_t>(os);
+    cpu->x[2] = reinterpret_cast<uint64_t>(aaw);
+    cpu->x[3] = static_cast<uint64_t>(preserve_use_list_order);
+    cpu->x[4] = static_cast<uint64_t>(is_for_debug);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("llvm::Module::print(llvm::raw_ostream&, llvm::AssemblyAnnotationWriter*, bool, bool) const");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+}
+
+void aot_forward_llvm_function_print(AOTCPUState* cpu, const void* fn, void* os, void* aaw, uint32_t preserve_use_list_order, uint32_t is_for_debug) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(fn);
+    cpu->x[1] = reinterpret_cast<uint64_t>(os);
+    cpu->x[2] = reinterpret_cast<uint64_t>(aaw);
+    cpu->x[3] = static_cast<uint64_t>(preserve_use_list_order);
+    cpu->x[4] = static_cast<uint64_t>(is_for_debug);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("llvm::Function::print(llvm::raw_ostream&, llvm::AssemblyAnnotationWriter*, bool, bool) const");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
+}
+
+void aot_forward_llvm_machine_function_print(AOTCPUState* cpu, const void* mf, void* os, const void* slots) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(mf);
+    cpu->x[1] = reinterpret_cast<uint64_t>(os);
+    cpu->x[2] = reinterpret_cast<uint64_t>(slots);
+    cpu->x[30] = 0xF000FFF0ULL;
+    static const uint64_t rva = r54p3_rva_by_name("llvm::MachineFunction::print(llvm::raw_ostream&, llvm::SlotIndexes const*) const");
+    if (rva != 0) {
+        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);
+    }
 }

@@ -194,6 +194,64 @@ DEVICE_COMMANDS = [
 ]
 
 
+
+# Internal r54p3 compiler/LLVM functions invoked from host_dispatcher.cpp and
+# r54p3_pass_hooks.cpp. Each entry generates a typed `aot_forward_<c_name>(AOTCPUState* cpu, ...)`
+# wrapper in mali_aot_forwarders_autogen.{h,cpp}, eliminating manual register
+# marshaling and raw aot_indirect_dispatch calls at call sites.
+# Tuple format: (c_name, ret_type, symbol_name_or_None, weak_aot_sym_or_None, [(type, name), ...])
+CMPBE_INTERNAL_FORWARDERS: list[tuple[str, str, str | None, str | None, list[tuple[str, str]]]] = [
+    (
+        "cmpbe_v2_init_options", "uint64_t", None, "aot_cmpbe_v2_init_options",
+        [("void*", "opts"), ("uint32_t", "gpu_id"), ("uint64_t", "feature_overrides")],
+    ),
+    (
+        "cmpbe_v2_set_option_value", "uint64_t", None, "aot_cmpbe_v2_set_option_value",
+        [("void*", "opts"), ("uint32_t", "opt_id"), ("uint64_t", "value")],
+    ),
+    (
+        "cmpbe_v2_deserialize_MBS2_to_C", "int", None, "aot_cmpbe_v2_deserialize_MBS2_to_C",
+        [("void*", "ctx"), ("void*", "results"), ("uint64_t*", "out_c_str")],
+    ),
+    (
+        "_essl_mempool_tracker_init", "void", "_essl_mempool_tracker_init", None,
+        [("void*", "tracker"), ("uint64_t", "alloc_fn"), ("uint64_t", "free_fn")],
+    ),
+    (
+        "_essl_mempool_init", "int", "_essl_mempool_init", None,
+        [("void*", "mempool"), ("uint64_t", "flags"), ("void*", "tracker")],
+    ),
+    (
+        "cmpbe_chunk_stream_init_for_read", "void", "cmpbe_chunk_stream_init_for_read", None,
+        [("void*", "stream"), ("uint64_t", "alloc_fn"), ("uint64_t", "a2"), ("uint64_t", "a3"),
+         ("uint64_t", "buf_ptr"), ("uint64_t", "buf_len")],
+    ),
+    (
+        "cmpbe_chunk_read_MBS2", "int", "cmpbe_chunk_read_MBS2", None,
+        [("void*", "stream"), ("uint64_t*", "out_mbs2")],
+    ),
+    (
+        "llvm_module_print", "void",
+        "llvm::Module::print(llvm::raw_ostream&, llvm::AssemblyAnnotationWriter*, bool, bool) const",
+        None,
+        [("const void*", "mod"), ("void*", "os"), ("void*", "aaw"),
+         ("uint32_t", "preserve_use_list_order"), ("uint32_t", "is_for_debug")],
+    ),
+    (
+        "llvm_function_print", "void",
+        "llvm::Function::print(llvm::raw_ostream&, llvm::AssemblyAnnotationWriter*, bool, bool) const",
+        None,
+        [("const void*", "fn"), ("void*", "os"), ("void*", "aaw"),
+         ("uint32_t", "preserve_use_list_order"), ("uint32_t", "is_for_debug")],
+    ),
+    (
+        "llvm_machine_function_print", "void",
+        "llvm::MachineFunction::print(llvm::raw_ostream&, llvm::SlotIndexes const*) const",
+        None,
+        [("const void*", "mf"), ("void*", "os"), ("const void*", "slots")],
+    ),
+]
+
 def load_vk_commands(xml_path: Path) -> dict[str, tuple[str, list[tuple[str, str]]]]:
     tree = ET.parse(xml_path)
     root = tree.getroot()
@@ -372,7 +430,9 @@ def emit_forwarders(cmds: dict[str, tuple[str, list[tuple[str, str]]]]) -> None:
         "// DO NOT EDIT. Typed <vulkan/vulkan.h> forwarding declarations into r54p3_lifted.o.",
         "// ============================================================================",
         "#pragma once",
+        "#include <cstdint>",
         "#include <vulkan/vulkan.h>",
+        "struct AOTCPUState;",
         "",
     ]
     cpp_lines = [
@@ -393,6 +453,7 @@ def emit_forwarders(cmds: dict[str, tuple[str, list[tuple[str, str]]]]) -> None:
         "struct VkSubresourceLayout2;",
         "struct VkRenderingAreaInfo;",
         "",
+        '#include "r54p3_debug_symbols.h"',
         '#include "mali_aot_forwarders_autogen.h"',
         "",
     ]
@@ -442,6 +503,39 @@ def emit_forwarders(cmds: dict[str, tuple[str, list[tuple[str, str]]]]) -> None:
             cpp_lines.append(f"        {arg_names});")
             cpp_lines.append("    g_aot_rt.lifted_vk_calls_executed++;")
             cpp_lines.append("    return r;")
+        cpp_lines.append("}")
+        cpp_lines.append("")
+
+    h_lines.append("")
+    h_lines.append("// Typed forwarders for internal r54p3 compiler & LLVM functions")
+    cpp_lines.append("extern \"C\" {")
+    for c_name, _, _, weak_sym, _ in CMPBE_INTERNAL_FORWARDERS:
+        if weak_sym:
+            cpp_lines.append(f"    __attribute__((weak)) void {weak_sym}(AOTCPUState* cpu);")
+    cpp_lines.append("}")
+    cpp_lines.append("")
+
+    for c_name, ret_type, sym_name, weak_sym, params in CMPBE_INTERNAL_FORWARDERS:
+        param_sig = ", ".join(["AOTCPUState* cpu"] + [f"{t} {n}" for t, n in params])
+        h_lines.append(f"{ret_type} aot_forward_{c_name}({param_sig});")
+        cpp_lines.append(f"{ret_type} aot_forward_{c_name}({param_sig}) {{")
+        for idx, (ptype, pname) in enumerate(params):
+            if "*" in ptype:
+                cpp_lines.append(f"    cpu->x[{idx}] = reinterpret_cast<uint64_t>({pname});")
+            else:
+                cpp_lines.append(f"    cpu->x[{idx}] = static_cast<uint64_t>({pname});")
+        cpp_lines.append("    cpu->x[30] = 0xF000FFF0ULL;")
+        if weak_sym:
+            cpp_lines.append(f"    if ({weak_sym}) {{")
+            cpp_lines.append(f"        {weak_sym}(cpu);")
+            cpp_lines.append("    }")
+        else:
+            cpp_lines.append(f'    static const uint64_t rva = r54p3_rva_by_name("{sym_name}");')
+            cpp_lines.append("    if (rva != 0) {")
+            cpp_lines.append("        aot_indirect_dispatch(cpu, IMAGE_BASE + rva);")
+            cpp_lines.append("    }")
+        if ret_type != "void":
+            cpp_lines.append(f"    return static_cast<{ret_type}>(cpu->x[0]);")
         cpp_lines.append("}")
         cpp_lines.append("")
 

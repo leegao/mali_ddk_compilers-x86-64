@@ -747,8 +747,12 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                break;
             }
          }
-         if (!matched_meta) {
+         if (!matched_meta && ctx->suni.symb && ctx->suni.count < 4096) {
             for (uint32_t i = 0; i < ctx->suni.count; i++) {
+               uintptr_t rloc_u = (uintptr_t)ctx->suni.symb[i].rloc;
+               if (!rloc_u || rloc_u < 0x100000000ULL || (rloc_u & 3ULL) != 0 ||
+                   ctx->suni.symb[i].nof_rloc > 1024)
+                  continue;
                for (uint32_t r = 0; r < ctx->suni.symb[i].nof_rloc; r++) {
                   uint32_t start = ctx->suni.symb[i].rloc[r].reg_offset;
                   uint32_t end = start + ctx->suni.symb[i].rloc[r].size;
@@ -756,8 +760,11 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                      uint32_t internal_offset = byte_offset - start;
                      const char *member_name = NULL;
                      uint32_t member_base = 0;
-                     if (ctx->suni.symb[i].type.tpib) {
-                        const cmpbe_chunk_TPIB *tpib = ctx->suni.symb[i].type.tpib;
+                     const cmpbe_chunk_TPIB *tpib = ctx->suni.symb[i].type.tpib;
+                     uintptr_t tpib_u = (uintptr_t)tpib;
+                     if (tpib && tpib_u >= 0x100000000ULL && (tpib_u & 7ULL) == 0 &&
+                         tpib->nof_members > 0 && tpib->nof_members < 1024 &&
+                         (uintptr_t)tpib->tpse >= 0x100000000ULL && ((uintptr_t)tpib->tpse & 7ULL) == 0) {
                         for (uint32_t m = 0; m < tpib->nof_members; m++) {
                            if (internal_offset >= tpib->tpse[m].offset && tpib->tpse[m].offset >= member_base) {
                               member_name = (const char*)tpib->tpse[m].name.data;

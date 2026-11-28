@@ -3,7 +3,9 @@
 // DO NOT EDIT. Typed <vulkan/vulkan.h> forwarding declarations into r54p3_lifted.o.
 // ============================================================================
 #pragma once
+#include <cstdint>
 #include <vulkan/vulkan.h>
+struct AOTCPUState;
 
 VkResult aot_forward_vkEnumerateInstanceVersion(uint32_t* pApiVersion);
 VkResult aot_forward_vkEnumerateInstanceLayerProperties(uint32_t* pPropertyCount, VkLayerProperties* pProperties);
@@ -150,3 +152,15 @@ void aot_forward_vkCmdSetStencilReference(VkCommandBuffer commandBuffer, VkStenc
 void aot_forward_vkCmdSetStencilWriteMask(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask, uint32_t writeMask);
 void aot_forward_vkCmdBeginConditionalRenderingEXT(VkCommandBuffer commandBuffer, const VkConditionalRenderingBeginInfoEXT* pConditionalRenderingBegin);
 void aot_forward_vkCmdEndConditionalRenderingEXT(VkCommandBuffer commandBuffer);
+
+// Typed forwarders for internal r54p3 compiler & LLVM functions
+uint64_t aot_forward_cmpbe_v2_init_options(AOTCPUState* cpu, void* opts, uint32_t gpu_id, uint64_t feature_overrides);
+uint64_t aot_forward_cmpbe_v2_set_option_value(AOTCPUState* cpu, void* opts, uint32_t opt_id, uint64_t value);
+int aot_forward_cmpbe_v2_deserialize_MBS2_to_C(AOTCPUState* cpu, void* ctx, void* results, uint64_t* out_c_str);
+void aot_forward__essl_mempool_tracker_init(AOTCPUState* cpu, void* tracker, uint64_t alloc_fn, uint64_t free_fn);
+int aot_forward__essl_mempool_init(AOTCPUState* cpu, void* mempool, uint64_t flags, void* tracker);
+void aot_forward_cmpbe_chunk_stream_init_for_read(AOTCPUState* cpu, void* stream, uint64_t alloc_fn, uint64_t a2, uint64_t a3, uint64_t buf_ptr, uint64_t buf_len);
+int aot_forward_cmpbe_chunk_read_MBS2(AOTCPUState* cpu, void* stream, uint64_t* out_mbs2);
+void aot_forward_llvm_module_print(AOTCPUState* cpu, const void* mod, void* os, void* aaw, uint32_t preserve_use_list_order, uint32_t is_for_debug);
+void aot_forward_llvm_function_print(AOTCPUState* cpu, const void* fn, void* os, void* aaw, uint32_t preserve_use_list_order, uint32_t is_for_debug);
+void aot_forward_llvm_machine_function_print(AOTCPUState* cpu, const void* mf, void* os, const void* slots);
