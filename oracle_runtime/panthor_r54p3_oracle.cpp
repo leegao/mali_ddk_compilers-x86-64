@@ -1,0 +1,199 @@
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <sys/stat.h>
+#include <signal.h>
+#include <execinfo.h>
+#include <unistd.h>
+
+#include "mali_icd_internal.h"
+#include "r54p3_cmpbe_boundary.hpp"
+
+extern "C" {
+void disassemble_valhall(FILE *fp, const uint8_t *code, size_t size, bool verbose, uint64_t *stats);
+
+// Host-side dispatcher (from host_dispatcher.cpp)
+int host_dispatch_compile_and_deserialize(AOTCPUState* cpu, uint64_t ctx, uint64_t opts,
+                                          const void* spv, size_t spv_len,
+                                          const char* stage,
+                                          uint64_t* c_str_out);
+}
+
+using MaliPltFn = void (*)(AOTCPUState*);
+extern "C" MaliPltFn g_aot_plt_table[];
+static constexpr uint64_t STOP_MAGIC = 0xF000FFF0ULL;
+
+extern "C" {
+int mali_kbase_emu_open_direct(const char*, int) { return -1; }
+int mali_kbase_emu_close_direct(int) { return 0; }
+int mali_kbase_emu_ioctl_direct(int, unsigned long, void*) { return -1; }
+void* mali_kbase_emu_mmap_direct(void*, size_t, int, int, int, off_t) { return (void*)-1; }
+int mali_kbase_emu_munmap_direct(void*, size_t) { return 0; }
+ssize_t mali_kbase_emu_read_direct(int, void*, size_t) { return -1; }
+int mali_kbase_emu_poll_direct(void*, unsigned long, int) { return 0; }
+int mali_kbase_emu_fstat_direct(int, struct stat*) { return -1; }
+int mali_kbase_emu_stat_direct(const char*, struct stat*) { return -1; }
+int mali_kbase_emu_access_direct(const char*, int) { return -1; }
+void mali_kbase_emu_register_csf_job_hook(mali_kbase_emu_csf_job_hook_fn, void*) {}
+
+void __mali_hook_vkQueuePresentKHR(AOTCPUState*) {}
+void __mali_hook_vkCreateWaylandSurfaceKHR(AOTCPUState*) {}
+void __mali_hook_vkCreateXlibSurfaceKHR(AOTCPUState*) {}
+void __mali_hook_vkCreateXcbSurfaceKHR(AOTCPUState*) {}
+}
+
+std::vector<uint32_t> ValhallISAToSpirvTranslator::translateObjcToSpirv(const uint64_t*, size_t, std::vector<ValhallDecodedInstr>*) {
+    return {};
+}
+
+struct LibcxxString {
+    uint64_t w0, w1, w2;
+    bool isLong() const { return (w0 & 1ULL) != 0; }
+    size_t size() const { return isLong() ? static_cast<size_t>(w1) : static_cast<size_t>((reinterpret_cast<const uint8_t*>(this)[0]) >> 1); }
+    const char* c_str() const { return isLong() ? reinterpret_cast<const char*>(w2) : (reinterpret_cast<const char*>(this) + 1); }
+    void destroy() { if (isLong() && w2) std::free(reinterpret_cast<void*>(w2)); w0 = w1 = w2 = 0; }
+    void setFromSpan(const char* src, size_t len) {
+        std::string tmp(src ? src : "", len);
+        destroy();
+        if (len <= 22) {
+            uint8_t* b = reinterpret_cast<uint8_t*>(this);
+            b[0] = static_cast<uint8_t>(len << 1);
+            if (len > 0) std::memcpy(b + 1, tmp.data(), len);
+            b[1 + len] = '\0';
+        } else {
+            size_t cap = (len + 16) & ~15ULL;
+            if ((cap & 1ULL) == 0) cap |= 1ULL;
+            char* buf = static_cast<char*>(std::malloc(cap + 1));
+            std::memcpy(buf, tmp.data(), len);
+            buf[len] = '\0';
+            w0 = cap | 1ULL; w1 = len; w2 = reinterpret_cast<uint64_t>(buf);
+        }
+    }
+    std::string toStdString() const { return std::string(c_str(), size()); }
+};
+
+static void shim_str_append_n(AOTCPUState* st) {
+    auto* s = reinterpret_cast<LibcxxString*>(st->x[0]);
+    std::string cur = s->toStdString();
+    cur.append(reinterpret_cast<const char*>(st->x[1]), st->x[2]);
+    s->setFromSpan(cur.data(), cur.size());
+}
+static void shim_str_assign_str(AOTCPUState* st) {
+    auto* dst = reinterpret_cast<LibcxxString*>(st->x[0]);
+    const auto* src = reinterpret_cast<const LibcxxString*>(st->x[1]);
+    if (dst != src) dst->setFromSpan(src->c_str(), src->size());
+}
+static void shim_new_aligned(AOTCPUState* st) {
+    size_t sz = std::max<size_t>(st->x[0], 16);
+    size_t align = std::max<size_t>(st->x[1], sizeof(void*));
+    void* p = nullptr;
+    if (posix_memalign(&p, align, sz) != 0) p = std::calloc(1, sz);
+    else std::memset(p, 0, sz);
+    st->x[0] = reinterpret_cast<uint64_t>(p);
+}
+
+static void on_segv(int sig) {
+    void* bt[32]; int n = backtrace(bt, 32);
+    std::fprintf(stderr, "CRASH sig=%d\n", sig);
+    backtrace_symbols_fd(bt, n, 2);
+    _exit(128 + sig);
+}
+int main(int argc, char** argv) {
+    signal(SIGSEGV, on_segv);
+    std::string spirv_path;
+    std::string stage_str = "fragment";
+    std::string dump_mbs2_path;
+    bool print_mbs2 = false;
+    uint32_t gpu_id = 0x1c0000;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--spirv" && i + 1 < argc) spirv_path = argv[++i];
+        else if (a == "--stage" && i + 1 < argc) stage_str = argv[++i];
+        else if (a == "--mbs2") print_mbs2 = true;
+        else if (a == "--dump-mbs2" && i + 1 < argc) dump_mbs2_path = argv[++i];
+        else if (spirv_path.empty() && a[0] != '-') spirv_path = a;
+    }
+    if (spirv_path.empty()) {
+        std::cerr << "Usage: " << argv[0] << " --spirv <shader.spv> [--stage vertex|fragment|compute|...] [--mbs2] [--dump-mbs2 <out.mbs2>]\n";
+        return 1;
+    }
+    std::ifstream in(spirv_path, std::ios::binary);
+    if (!in) {
+        std::cerr << "ERROR: cannot open " << spirv_path << "\n";
+        return 1;
+    }
+    std::vector<uint8_t> spv((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    auto& rt = g_aot_rt;
+    if (!rt.ensureInitialized()) {
+        std::cerr << "ERROR: panthor2kbase AOT runtime failed to load libGLES_mali.so\n";
+        return 1;
+    }
+    // Patch missing libc++ PLT entries in g_aot_plt_table
+    g_aot_plt_table[49]  = shim_str_append_n;
+    g_aot_plt_table[63]  = shim_str_assign_str;
+    g_aot_plt_table[159] = shim_new_aligned;
+
+    std::fprintf(stderr, "After ensureInitialized\n");
+    alignas(16) uint8_t opts[256]{};
+    alignas(16) uint8_t ctx[512]{};
+    *reinterpret_cast<uint64_t*>(ctx + 0x78) = IMAGE_BASE + 0x01adf470ULL;
+    *reinterpret_cast<uint64_t*>(ctx + 0x80) = IMAGE_BASE + 0x01adf480ULL;
+    *reinterpret_cast<uint32_t*>(ctx + 0x98) = gpu_id;
+    ctx[0x64] = 1;
+    ctx[0xd6] = 1;
+
+    // Single combined call: init options + compile + deserialize, all in
+    // guest context. The stream produced by compile contains guest pointers
+    // that only deserialize can follow (and only in the same guest context),
+    // so they must be called together.
+    uint64_t c_str_ptr = 0;
+    AOTCPUState st = rt.cpu;
+    int rc = host_dispatch_compile_and_deserialize(
+        &st,
+        reinterpret_cast<uint64_t>(ctx),
+        reinterpret_cast<uint64_t>(opts),
+        spv.data(), spv.size(),
+        stage_str.c_str(),
+        &c_str_ptr);
+
+    std::cout << "=== [panthor2kbase AOT+JIT r54p3 Oracle] rc=" << rc
+              << " c_str=0x" << std::hex << c_str_ptr << std::dec << " ===\n";
+
+    if (rc == 0 && c_str_ptr) {
+        // The c_str is a guest pointer (in the mmap'd IMAGE_BASE region).
+        // We can read it directly since the guest memory is host-mapped.
+        const char* c_str = reinterpret_cast<const char*>(c_str_ptr);
+        std::string mbs2_c(c_str);
+        size_t mbs2_len = mbs2_c.size();
+        const uint8_t* mbs2 = reinterpret_cast<const uint8_t*>(mbs2_c.data());
+        if (!dump_mbs2_path.empty()) {
+            std::ofstream mbs2_out(dump_mbs2_path, std::ios::binary);
+            if (mbs2_out) {
+                mbs2_out.write(mbs2_c.data(), static_cast<std::streamsize>(mbs2_len));
+                std::cout << "=== [Dumped MBS2 Execution Context: " << dump_mbs2_path
+                          << " (" << mbs2_len << " bytes)] ===\n";
+            }
+        }
+        if (print_mbs2) {
+            std::cout << "=== [MBS2 Deserialized C Struct] ===\n" << mbs2_c << "\n";
+        }
+        // Scan for OBJC chunk in the C struct string
+        for (size_t off = 0; off + 8 <= mbs2_len; off += 4) {
+            if (std::memcmp(mbs2 + off, "OBJC", 4) == 0) {
+                uint32_t chunk_sz = *reinterpret_cast<const uint32_t*>(mbs2 + off + 4);
+                if (chunk_sz >= 16 && off + 8 + chunk_sz <= mbs2_len) {
+                    const uint8_t* code = mbs2 + off + 8;
+                    std::cout << "=== [Valhall ISA (OBJC " << chunk_sz << " bytes / " << (chunk_sz / 8) << " instructions)] ===\n";
+                    disassemble_valhall(stdout, code, chunk_sz, true, nullptr);
+                }
+            }
+        }
+    }
+    return (rc == 0) ? 0 : 1;
+}

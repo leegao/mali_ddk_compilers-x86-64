@@ -1,0 +1,238 @@
+cmake_minimum_required(VERSION 3.16)
+project(mali_oracles LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Common Valhall disassembler
+add_library(valhall_disasm STATIC
+    disassemble.c
+)
+target_include_directories(valhall_disasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(valhall_disasm PRIVATE -Wall -O2 -fPIC)
+
+# r55p0 x86-64 Oracle Pass Runner
+add_executable(mali_r55p0_pass_runner
+    mali_r55p0_pass_runner.cpp
+)
+target_compile_options(mali_r55p0_pass_runner PRIVATE -Wall -Wextra -O2)
+target_link_libraries(mali_r55p0_pass_runner PRIVATE valhall_disasm ${CMAKE_DL_LIBS} pthread)
+
+if(NOT LLVM21_LINK_LIBS)
+    if(NOT DEFINED LLVM_DIR)
+        find_program(LLVM21_CONFIG NAMES llvm-config-21 llvm-config)
+        if(LLVM21_CONFIG)
+            execute_process(COMMAND "${LLVM21_CONFIG}" --cmakedir
+                OUTPUT_VARIABLE LLVM21_CMAKE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+            if(LLVM21_CMAKE_DIR AND EXISTS "${LLVM21_CMAKE_DIR}/LLVMConfig.cmake")
+                set(LLVM_DIR "${LLVM21_CMAKE_DIR}")
+            endif()
+        endif()
+    endif()
+    find_package(LLVM CONFIG QUIET)
+    if(LLVM_FOUND AND NOT LLVM_VERSION_MAJOR EQUAL 21)
+        set(LLVM_FOUND FALSE)
+    endif()
+    if(LLVM_FOUND)
+        set(LLVM21_INC_DIR "${LLVM_INCLUDE_DIRS}")
+        # Prefer the monolithic dylib (matches `llvm-config --libs` -> -lLLVM-21).
+        # Fall back to the full component list when LLVM was built without it.
+        if(TARGET LLVM)
+            set(LLVM21_LINK_LIBS LLVM)
+        else()
+            set(LLVM21_LINK_LIBS ${LLVM_AVAILABLE_LIBS})
+        endif()
+        message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION} via CMake package (${LLVM_INSTALL_PREFIX})")
+    endif()
+
+    if(NOT LLVM21_LINK_LIBS)
+        if(NOT LLVM21_CONFIG)
+            find_program(LLVM21_CONFIG NAMES llvm-config-21 llvm-config)
+        endif()
+        if(LLVM21_CONFIG)
+            execute_process(COMMAND "${LLVM21_CONFIG}" --includedir
+                OUTPUT_VARIABLE LLVM21_INC_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+            execute_process(COMMAND "${LLVM21_CONFIG}" --libs
+                OUTPUT_VARIABLE LLVM21_LINK_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+            separate_arguments(LLVM21_LINK_LIBS NATIVE_COMMAND "${LLVM21_LINK_LIBS}")
+            message(STATUS "Found LLVM via ${LLVM21_CONFIG} (${LLVM21_LINK_LIBS})")
+        else()
+            message(STATUS "LLVM 21 not found (no LLVM21_LINK_LIBS, no CMake package, no llvm-config-21); "
+                "panthor2kbase r54p3 oracle targets will be skipped")
+        endif()
+    endif()
+endif()
+
+if(LLVM21_LINK_LIBS)
+    file(GLOB BIONIC2LLVM_LOWERING_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lowering/*.cpp")
+    set(BIONIC2LLVM_PASS_SRCS
+        bionic2llvm/mali_llvm_passes.cpp
+        bionic2llvm/llvm_backend.cpp
+        bionic2llvm/aarch64/aarch64_lifter.cpp
+        bionic2llvm/passes.cpp
+        ${BIONIC2LLVM_LOWERING_SRCS}
+    )
+
+    find_library(ZLIB_LIB NAMES z libz.so.1)
+    find_library(ZSTD_LIB NAMES zstd libzstd.so.1)
+    set(_ext_libs ${CMAKE_DL_LIBS} pthread m)
+    if(ZLIB_LIB)
+        list(APPEND _ext_libs "${ZLIB_LIB}")
+    endif()
+    if(ZSTD_LIB)
+        list(APPEND _ext_libs "${ZSTD_LIB}")
+    endif()
+
+    # 1. bionic2llvm (trimmed .so AArch64->x86-64 AOT lifter)
+    add_executable(bionic2llvm
+        bionic2llvm/main.cpp
+        ${BIONIC2LLVM_PASS_SRCS}
+    )
+    set_target_properties(bionic2llvm PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(bionic2llvm PRIVATE HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)
+    target_compile_options(bionic2llvm PRIVATE -O2 -fPIC)
+    target_include_directories(bionic2llvm PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_libraries(bionic2llvm PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+
+    # 2. libmali_jit.so (runtime fallback JIT)
+    add_library(mali_jit SHARED ${BIONIC2LLVM_PASS_SRCS})
+    set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(mali_jit PRIVATE HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)
+    target_compile_options(mali_jit PRIVATE -O2 -fPIC)
+    target_include_directories(mali_jit PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
+    target_link_libraries(mali_jit PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+
+    # 3. Lift r54p3 cmpbe closure from libGLES_mali.so -> r54p3_lifted.o
+    set(AOT_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen")
+    file(MAKE_DIRECTORY "${AOT_GEN_DIR}")
+
+    if(DEFINED MALI_PRELIFTED_DIR AND EXISTS "${MALI_PRELIFTED_DIR}/r54p3_lifted.o")
+        set(LIFTED_OBJ "${MALI_PRELIFTED_DIR}/r54p3_lifted.o")
+        set(AOT_INC_DIR "${MALI_PRELIFTED_DIR}")
+        add_custom_target(r54p3_lift_cmpbe)
+    else()
+        if(NOT DEFINED MALI_DDK_SO)
+            if(DEFINED ENV{MALI_DDK_LIB} AND EXISTS "$ENV{MALI_DDK_LIB}")
+                set(MALI_DDK_SO "$ENV{MALI_DDK_LIB}")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libGLES_mali.so")
+                set(MALI_DDK_SO "${CMAKE_CURRENT_SOURCE_DIR}/libGLES_mali.so")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libGLES_mali.so")
+                set(MALI_DDK_SO "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libGLES_mali.so")
+            elseif(EXISTS "${CMAKE_SOURCE_DIR}/libGLES_mali.so")
+                set(MALI_DDK_SO "${CMAKE_SOURCE_DIR}/libGLES_mali.so")
+            elseif(EXISTS "${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so")
+                set(MALI_DDK_SO "${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so")
+            endif()
+        endif()
+
+        # Hard guarantee: if we still don't have the .so, fail configure with a
+        # clear message instead of letting the custom command fail opaquely.
+        if(NOT DEFINED MALI_DDK_SO OR NOT EXISTS "${MALI_DDK_SO}")
+            message(FATAL_ERROR
+                "libGLES_mali.so not found. Place it at one of:\n"
+                "  ${CMAKE_CURRENT_SOURCE_DIR}/libGLES_mali.so        (oracles/ submodule-local)\n"
+                "  ${CMAKE_CURRENT_SOURCE_DIR}/ddk/libGLES_mali.so\n"
+                "  ${CMAKE_SOURCE_DIR}/libGLES_mali.so                (top-level project)\n"
+                "  ${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so\n"
+                "or set -DMALI_DDK_SO=/abs/path/to/libGLES_mali.so, or export MALI_DDK_LIB=...")
+        endif()
+        message(STATUS "Using libGLES_mali.so: ${MALI_DDK_SO}")
+
+        set(LIFTED_OBJ "${AOT_GEN_DIR}/r54p3_lifted.o")
+        set(AOT_INC_DIR "${AOT_GEN_DIR}")
+        add_custom_command(
+            OUTPUT "${LIFTED_OBJ}"
+                   "${AOT_GEN_DIR}/aot_fde_table.inc"
+                   "${AOT_GEN_DIR}/aot_globals.inc"
+                   "${AOT_GEN_DIR}/r54p3_plt_imports.inc"
+            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_DDK_SO}" "${AOT_GEN_DIR}"
+                --closure-mode minimal --closure-depth 2
+                --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt"
+                --hook-Vulkan-calls --emit-ll-only
+            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" -j 16
+            DEPENDS bionic2llvm "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt"
+            COMMENT "Lifting r54p3 cmpbe closure from ${MALI_DDK_SO} via bionic2llvm"
+        )
+        add_custom_target(r54p3_lift_cmpbe DEPENDS "${LIFTED_OBJ}")
+
+        # 3b. Lift libc++_shared.so -> r54p3_libcpp_{plt_imports,exports}.inc
+        #     (consumed by oracle_runtime/mali_plt_dispatch.cpp). Mirrors the
+        #     runtime lookup order in mali_icd_internal.h: $MALI_AOT_LIBCPP_SO,
+        #     then <oracles>/ddk/libc++_shared.so, then <oracles>/libc++_shared.so.
+        if(NOT DEFINED MALI_LIBCPP_SO)
+            if(DEFINED ENV{MALI_AOT_LIBCPP_SO} AND EXISTS "$ENV{MALI_AOT_LIBCPP_SO}")
+                set(MALI_LIBCPP_SO "$ENV{MALI_AOT_LIBCPP_SO}")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libc++_shared.so")
+                set(MALI_LIBCPP_SO "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libc++_shared.so")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libc++_shared.so")
+                set(MALI_LIBCPP_SO "${CMAKE_CURRENT_SOURCE_DIR}/libc++_shared.so")
+            endif()
+        endif()
+        if(DEFINED MALI_LIBCPP_SO AND EXISTS "${MALI_LIBCPP_SO}")
+            message(STATUS "Using libc++_shared.so: ${MALI_LIBCPP_SO}")
+            set(LIBCPP_LIFTED_OBJ "${AOT_GEN_DIR}/r54p3_libcpp_lifted.o")
+            add_custom_command(
+                OUTPUT "${AOT_GEN_DIR}/r54p3_libcpp_plt_imports.inc"
+                       "${AOT_GEN_DIR}/r54p3_libcpp_exports.inc"
+                       "${LIBCPP_LIFTED_OBJ}"
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+                    $<TARGET_FILE:bionic2llvm> --lift-libcpp "${MALI_LIBCPP_SO}" "${AOT_GEN_DIR}"
+                    --closure-mode minimal --closure-depth 2
+                    --emit-ll-only
+                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/libcpp_ll_manifest.txt" "${LIBCPP_LIFTED_OBJ}" -j 16
+                DEPENDS bionic2llvm "${MALI_LIBCPP_SO}"
+                COMMENT "Lifting libc++_shared.so PLT/exports from ${MALI_LIBCPP_SO} via bionic2llvm"
+            )
+            add_custom_target(r54p3_lift_libcpp DEPENDS
+                "${AOT_GEN_DIR}/r54p3_libcpp_plt_imports.inc"
+                "${AOT_GEN_DIR}/r54p3_libcpp_exports.inc"
+                "${LIBCPP_LIFTED_OBJ}")
+            set(PANTHOR_LIBCPP_DEP r54p3_lift_libcpp)
+            set(PANTHOR_LIBCPP_OBJ "${LIBCPP_LIFTED_OBJ}")
+        else()
+            message(WARNING
+                "libc++_shared.so not found; panthor_r54p3_oracle will fail to compile "
+                "(missing r54p3_libcpp_plt_imports.inc / r54p3_libcpp_exports.inc). "
+                "Place it at oracles/ddk/libc++_shared.so or set -DMALI_LIBCPP_SO=...")
+        endif()
+    endif()
+
+    # 4. panthor_r54p3_oracle (embedded AOT cmpbe + MBS2 oracle)
+    add_executable(panthor_r54p3_oracle
+        oracle_runtime/panthor_r54p3_oracle.cpp
+        oracle_runtime/mali_icd_internal.cpp
+        oracle_runtime/mali_plt_dispatch.cpp
+        oracle_runtime/host_dispatcher.cpp
+        oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
+        oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+        "${LIFTED_OBJ}"
+        ${PANTHOR_LIBCPP_OBJ}
+    )
+    add_dependencies(panthor_r54p3_oracle r54p3_lift_cmpbe mali_jit)
+    if(DEFINED PANTHOR_LIBCPP_DEP)
+        add_dependencies(panthor_r54p3_oracle ${PANTHOR_LIBCPP_DEP})
+    endif()
+    target_compile_definitions(panthor_r54p3_oracle PRIVATE MALI_NO_VK_WSI=1)
+    target_compile_options(panthor_r54p3_oracle PRIVATE -O2)
+    target_include_directories(panthor_r54p3_oracle PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+        "${AOT_INC_DIR}"
+        "${VULKAN_INCLUDE_DIR}"
+    )
+    set_target_properties(panthor_r54p3_oracle PROPERTIES ENABLE_EXPORTS ON)
+    target_link_libraries(panthor_r54p3_oracle PRIVATE valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m)
+endif()
+
+install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
