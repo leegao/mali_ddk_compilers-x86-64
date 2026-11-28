@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <execinfo.h>
 #include <unistd.h>
+#include <ucontext.h>
 
 #define CMPBE_LAYOUT_R54P3 1
 #include "mali_icd_internal.h"
@@ -97,14 +98,39 @@ static void shim_new_aligned(AOTCPUState* st) {
     st->x[0] = guest_heap_alloc(sz, align);
 }
 
-static void on_segv(int sig) {
+static void on_segv(int sig, siginfo_t* si, void* ucv) {
     void* bt[32]; int n = backtrace(bt, 32);
-    std::fprintf(stderr, "CRASH sig=%d\n", sig);
+    std::fprintf(stderr, "CRASH sig=%d addr=%p\n", sig, si ? si->si_addr : nullptr);
+    if (ucv) {
+        auto* uc = reinterpret_cast<ucontext_t*>(ucv);
+        auto* g = uc->uc_mcontext.gregs;
+        std::fprintf(stderr,
+            "  RAX=%016llx RBX=%016llx RCX=%016llx RDX=%016llx\n"
+            "  RSI=%016llx RDI=%016llx RBP=%016llx RSP=%016llx\n"
+            "  R8 =%016llx R9 =%016llx R10=%016llx R11=%016llx\n"
+            "  R12=%016llx R13=%016llx R14=%016llx R15=%016llx\n"
+            "  RIP=%016llx EFL=%016llx\n",
+            (unsigned long long)g[REG_RAX], (unsigned long long)g[REG_RBX],
+            (unsigned long long)g[REG_RCX], (unsigned long long)g[REG_RDX],
+            (unsigned long long)g[REG_RSI], (unsigned long long)g[REG_RDI],
+            (unsigned long long)g[REG_RBP], (unsigned long long)g[REG_RSP],
+            (unsigned long long)g[REG_R8],  (unsigned long long)g[REG_R9],
+            (unsigned long long)g[REG_R10], (unsigned long long)g[REG_R11],
+            (unsigned long long)g[REG_R12], (unsigned long long)g[REG_R13],
+            (unsigned long long)g[REG_R14], (unsigned long long)g[REG_R15],
+            (unsigned long long)g[REG_RIP], (unsigned long long)g[REG_EFL]);
+    }
+    aot_so_dump_ring(stderr);
     backtrace_symbols_fd(bt, n, 2);
     _exit(128 + sig);
 }
 int main(int argc, char** argv) {
-    signal(SIGSEGV, on_segv);
+    struct sigaction sa{};
+    sa.sa_sigaction = on_segv;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
     std::string spirv_path;
     std::string stage_str = "fragment";
     std::string dump_mbs2_path;

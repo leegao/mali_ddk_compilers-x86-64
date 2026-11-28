@@ -56,6 +56,8 @@ void aot_so_dump_stacktrace(FILE* out);
 void aot_so_dump_profile(FILE* out);
 void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
 void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
+void aot_so_dump_ring(FILE* out);
+void aot_so_ring_reset(void);
 
 } // extern "C"
 
@@ -88,6 +90,43 @@ static thread_local uint32_t g_so_call_depth = 0;
 static thread_local uint32_t g_so_max_call_depth = 0;
 static AotSoFnProfileEntry g_so_profile_table[AOT_SO_MAX_PROFILE_FUNCS]{};
 static size_t g_so_profile_count = 0;
+
+// Bounded, always-on ring buffer of the most recent lifted calls. Unlike the
+// TRACE_CALLS path (which prints every call and can produce multi-GB logs /
+// OOM), this records a fixed-size window in memory and is only flushed to a
+// FILE* on demand (e.g. from the SIGSEGV handler). Recording is cheap: a few
+// stores per call, no allocation, no name resolution (names are resolved at
+// dump time). Disable with AOT_SO_NO_RING=1.
+static constexpr size_t SO_RING_SIZE = 8192;
+struct SoRingEntry {
+    uint64_t fn_va;
+    uint64_t x0, x1, x2, x3;
+    uint64_t sp, lr;
+    uint64_t ret_x0;
+    uint32_t depth;
+    uint32_t is_exit;
+};
+static thread_local SoRingEntry g_so_ring[SO_RING_SIZE]{};
+static thread_local size_t g_so_ring_head = 0;
+static thread_local size_t g_so_ring_count = 0;
+static bool g_so_ring_enabled = true;
+
+static inline void ring_record(uint64_t fn_va, const RawAotCpuPrefix* cpu, uint32_t depth, uint32_t is_exit) {
+    if (!g_so_ring_enabled) return;
+    SoRingEntry& e = g_so_ring[g_so_ring_head];
+    e.fn_va = fn_va;
+    e.x0 = cpu ? cpu->x[0] : 0ULL;
+    e.x1 = cpu ? cpu->x[1] : 0ULL;
+    e.x2 = cpu ? cpu->x[2] : 0ULL;
+    e.x3 = cpu ? cpu->x[3] : 0ULL;
+    e.sp = cpu ? cpu->sp : 0ULL;
+    e.lr = cpu ? cpu->x[30] : 0ULL;
+    e.ret_x0 = cpu ? cpu->x[0] : 0ULL;
+    e.depth = depth;
+    e.is_exit = is_exit;
+    g_so_ring_head = (g_so_ring_head + 1U) % SO_RING_SIZE;
+    if (g_so_ring_count < SO_RING_SIZE) g_so_ring_count++;
+}
 
 static inline uint64_t monotonic_ns() {
     struct timespec ts{};
@@ -131,6 +170,9 @@ static inline void ensure_env_initialized() {
     }
     if (env_flag_on("MALI_SO_TRACE_STD") || env_flag_on("AOT_SO_TRACE_STD")) {
         g_so_trace_std = true;
+    }
+    if (env_flag_on("AOT_SO_NO_RING") || env_flag_on("MALI_SO_NO_RING")) {
+        g_so_ring_enabled = false;
     }
     if (flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS)) {
         flags |= AOT_SO_DEBUG_RECORD_STACKFRAMES;
@@ -303,6 +345,9 @@ static void aot_so_auto_dump_profile_on_exit(void) {
 
 void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
     aot_so_prof_detail::ensure_env_initialized();
+    aot_so_prof_detail::ring_record(fn_va,
+        static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+        aot_so_prof_detail::g_so_call_depth, 0U);
     uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) return;
 
@@ -420,7 +465,15 @@ void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
 
 void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
     uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
-    if (__builtin_expect(flags == 0U, 1)) return;
+    if (__builtin_expect(flags == 0U, 1)) {
+        aot_so_prof_detail::ring_record(fn_va,
+            static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+            aot_so_prof_detail::g_so_call_depth > 0U ? aot_so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
+        return;
+    }
+    aot_so_prof_detail::ring_record(fn_va,
+        static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+        aot_so_prof_detail::g_so_call_depth > 0U ? aot_so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
 
     fn_name = aot_so_resolve_debug_name(fn_va, fn_name);
     auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
@@ -474,6 +527,41 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
                      fn_name ? fn_name : "<sub_unknown>",
                      static_cast<unsigned long long>(ret_x0),
                      static_cast<unsigned long long>(elapsed_ns));
+    }
+}
+
+void aot_so_ring_reset(void) {
+    aot_so_prof_detail::g_so_ring_head = 0;
+    aot_so_prof_detail::g_so_ring_count = 0;
+}
+
+void aot_so_dump_ring(FILE* out) {
+    if (!out) out = stderr;
+    const size_t count = aot_so_prof_detail::g_so_ring_count;
+    const size_t head = aot_so_prof_detail::g_so_ring_head;
+    std::fprintf(out, "[AOT_SO_RING] last %zu lifted calls (ring capacity %zu):\n",
+                 count, aot_so_prof_detail::SO_RING_SIZE);
+    const size_t start = (count < aot_so_prof_detail::SO_RING_SIZE) ? 0 : head;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t idx = (start + i) % aot_so_prof_detail::SO_RING_SIZE;
+        const aot_so_prof_detail::SoRingEntry& e = aot_so_prof_detail::g_so_ring[idx];
+        const char* name = aot_so_resolve_debug_name(e.fn_va, nullptr);
+        if (e.is_exit) {
+            std::fprintf(out, "  [%zu] <- %s = 0x%llx (depth=%u)\n",
+                         i, name, static_cast<unsigned long long>(e.ret_x0), e.depth);
+        } else {
+            std::fprintf(out,
+                         "  [%zu] -> %s(x0=0x%llx, x1=0x%llx, x2=0x%llx, x3=0x%llx) [va=0x%llx sp=0x%llx lr=0x%llx depth=%u]\n",
+                         i, name,
+                         static_cast<unsigned long long>(e.x0),
+                         static_cast<unsigned long long>(e.x1),
+                         static_cast<unsigned long long>(e.x2),
+                         static_cast<unsigned long long>(e.x3),
+                         static_cast<unsigned long long>(e.fn_va),
+                         static_cast<unsigned long long>(e.sp),
+                         static_cast<unsigned long long>(e.lr),
+                         e.depth);
+        }
     }
 }
 
