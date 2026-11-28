@@ -14,6 +14,7 @@
 
 #define CMPBE_LAYOUT_R54P3 1
 #include "mali_icd_internal.h"
+#include "aot_debug_line.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
 #include "cmpbe_chunks.h"
 
@@ -60,7 +61,7 @@ struct LibcxxString {
     bool isLong() const { return (w0 & 1ULL) != 0; }
     size_t size() const { return isLong() ? static_cast<size_t>(w1) : static_cast<size_t>((reinterpret_cast<const uint8_t*>(this)[0]) >> 1); }
     const char* c_str() const { return isLong() ? reinterpret_cast<const char*>(w2) : (reinterpret_cast<const char*>(this) + 1); }
-    void destroy() { w0 = w1 = w2 = 0; }
+    void destroy() { if (isLong() && guest_heap_owns(w2)) guest_heap_free(w2); w0 = w1 = w2 = 0; }
     void setFromSpan(const char* src, size_t len) {
         std::string tmp(src ? src : "", len);
         destroy();
@@ -120,8 +121,50 @@ static void on_segv(int sig, siginfo_t* si, void* ucv) {
             (unsigned long long)g[REG_R14], (unsigned long long)g[REG_R15],
             (unsigned long long)g[REG_RIP], (unsigned long long)g[REG_EFL]);
     }
+    uint64_t fault_addr = si ? reinterpret_cast<uint64_t>(si->si_addr) : 0ULL;
+    if (fault_addr >= IMAGE_BASE && fault_addr < IMAGE_BASE + 0x04000000ULL && !g_aot_rt.mapper.base) {
+        std::fprintf(stderr, "[DIAG] Fault address 0x%llx is in libGLES_mali.so VA range (0x%llx), which is NOT mapped.\n",
+                     static_cast<unsigned long long>(fault_addr), static_cast<unsigned long long>(IMAGE_BASE));
+    } else if (fault_addr >= LIBCPP_IMAGE_BASE && fault_addr < LIBCPP_IMAGE_BASE + 0x00400000ULL && !g_aot_rt.libcpp_mapper.base) {
+        std::fprintf(stderr, "[DIAG] Fault address 0x%llx is in libc++_shared.so VA range (0x%llx), which is NOT mapped.\n",
+                     static_cast<unsigned long long>(fault_addr), static_cast<unsigned long long>(LIBCPP_IMAGE_BASE));
+    } else if (fault_addr < 0x1000ULL) {
+        std::fprintf(stderr, "[DIAG] Low-address fault (0x%llx): likely null/small-integer pointer dereference.\n",
+                     static_cast<unsigned long long>(fault_addr));
+    }
+    if (ucv) {
+        auto* uc = reinterpret_cast<ucontext_t*>(ucv);
+        void* rip_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]));
+        auto loc = aot_debug_line::resolve_host_pc(rip_ptr);
+        if (loc.found) {
+            if (loc.is_guest_rva) {
+                std::fprintf(stderr, "[GUEST_LOC] RIP=%p -> %s guest_rva=0x%08llx (va=0x%llx)\n",
+                             rip_ptr, loc.file,
+                             static_cast<unsigned long long>(loc.guest_rva),
+                             static_cast<unsigned long long>(IMAGE_BASE + loc.guest_rva));
+            } else {
+                std::fprintf(stderr, "[GUEST_LOC] RIP=%p -> %s:%u:%u\n",
+                             rip_ptr, loc.file, loc.line, loc.column);
+            }
+        }
+    }
     aot_so_dump_ring(stderr);
-    backtrace_symbols_fd(bt, n, 2);
+    aot_so_dump_bb_ring(stderr);
+    char** syms = backtrace_symbols(bt, n);
+    for (int i = 0; i < n; ++i) {
+        auto loc = aot_debug_line::resolve_host_pc(bt[i]);
+        const char* sym = (syms && syms[i]) ? syms[i] : "<unknown>";
+        if (loc.found && loc.is_guest_rva) {
+            std::fprintf(stderr, "  #%d %s [guest_rva=0x%08llx]\n",
+                         i, sym, static_cast<unsigned long long>(loc.guest_rva));
+        } else if (loc.found) {
+            std::fprintf(stderr, "  #%d %s [%s:%u]\n",
+                         i, sym, loc.file, loc.line);
+        } else {
+            std::fprintf(stderr, "  #%d %s\n", i, sym);
+        }
+    }
+    if (syms) std::free(syms);
     _exit(128 + sig);
 }
 int main(int argc, char** argv) {

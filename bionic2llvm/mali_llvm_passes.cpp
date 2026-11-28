@@ -57,6 +57,10 @@
 
 #include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
+#include <llvm-c/Disassembler.h>
+#include <llvm/DebugInfo/DWARF/DWARFContext.h>
+#include <llvm/Object/ObjectFile.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm-c/Error.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
@@ -68,6 +72,7 @@
 #include "passes.hpp"
 #include <chrono>
 #include <dlfcn.h>
+#include <elf.h>
 #include <mutex>
 #include <sys/stat.h>
 #include <dirent.h>
@@ -308,6 +313,7 @@ public:
 
         discoverVulkanAndKbaseEntries();
         detectCtxMallocOffset();
+        loadDwarfDebugLines();
         return true;
     }
 
@@ -1288,6 +1294,54 @@ private:
         closure_funcs.assign(visited.begin(), visited.end());
     }
 
+public:
+    std::unordered_map<uint64_t, ultrs::llvm_ir::Module::DebugLocInfo> dwarf_lines;
+    bool has_dwarf_lines = false;
+private:
+
+    void loadDwarfDebugLines() {
+        if (raw.size() < sizeof(Elf64_Ehdr)) return;
+        const auto *eh = reinterpret_cast<const Elf64_Ehdr *>(raw.data());
+        if (eh->e_shoff == 0 || eh->e_shstrndx >= eh->e_shnum) return;
+        if (eh->e_shoff + static_cast<uint64_t>(eh->e_shnum) * sizeof(Elf64_Shdr) > raw.size()) return;
+        bool found_debug_line = false;
+        const auto *shdrs = reinterpret_cast<const Elf64_Shdr *>(raw.data() + eh->e_shoff);
+        if (shdrs[eh->e_shstrndx].sh_offset + shdrs[eh->e_shstrndx].sh_size > raw.size()) return;
+        const char *shstr = reinterpret_cast<const char *>(raw.data() + shdrs[eh->e_shstrndx].sh_offset);
+        size_t shstr_sz = shdrs[eh->e_shstrndx].sh_size;
+        for (uint16_t i = 0; i < eh->e_shnum; ++i) {
+            if (shdrs[i].sh_name < shstr_sz && std::strcmp(shstr + shdrs[i].sh_name, ".debug_line") == 0) {
+                found_debug_line = true;
+                break;
+            }
+        }
+        if (!found_debug_line) return;
+
+        auto mem = llvm::MemoryBuffer::getMemBuffer(
+            llvm::StringRef(reinterpret_cast<const char *>(raw.data()), raw.size()),
+            "", /*RequiresNullTerminator=*/false);
+        auto obj_or_err = llvm::object::ObjectFile::createObjectFile(mem->getMemBufferRef());
+        if (!obj_or_err) {
+            llvm::consumeError(obj_or_err.takeError());
+            return;
+        }
+        auto ctx = llvm::DWARFContext::create(*obj_or_err.get());
+        if (!ctx) return;
+
+        for (uint64_t faddr : closure_funcs) {
+            uint64_t fsize = getFuncExtent(faddr);
+            if (fsize == 0) fsize = 4;
+            for (uint64_t pc = faddr; pc < faddr + fsize; pc += 4) {
+                llvm::object::SectionedAddress sa{pc, llvm::object::SectionedAddress::UndefSection};
+                auto info = ctx->getLineInfoForAddress(sa);
+                if (info && info->Line != 0 && !info->FileName.empty() && info->FileName != "<invalid>") {
+                    dwarf_lines[pc] = ultrs::llvm_ir::Module::DebugLocInfo{info->FileName, info->Line, info->Column};
+                    has_dwarf_lines = true;
+                }
+            }
+        }
+    }
+
     void detectCtxMallocOffset() {
         if (!addr_by_name.count("cmpbe_v2_deserialize_MBS2_to_C")) return;
         uint64_t entry = addr_by_name["cmpbe_v2_deserialize_MBS2_to_C"];
@@ -1848,6 +1902,97 @@ public:
         return targets;
     }
 
+    struct JtVerifyFinding {
+        uint64_t fn_rva = 0;
+        uint64_t br_rva = 0;
+        bool     resolved = false;
+        bool     looks_like_pic_jt = false;
+        size_t   target_count = 0;
+    };
+
+    std::vector<JtVerifyFinding> verifyJumpTablesInFunction(uint64_t faddr) {
+        std::vector<JtVerifyFinding> findings;
+        uint64_t fsize = loader.getFuncExtent(faddr);
+        if (fsize == 0) fsize = 4;
+        uint64_t end_addr = faddr + fsize;
+        std::set<uint64_t> leaders = {faddr};
+        std::vector<uint64_t> br_pcs;
+        for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
+            uint32_t insn = readU32(loader.elf, pc);
+            unsigned top6 = (insn >> 26) & 0x3F;
+            if (top6 == 0x05) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
+                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+                if (pc + 4 < end_addr) leaders.insert(pc + 4);
+            } else if (((insn >> 24) & 0xFF) == 0x54 || ((insn >> 25) & 0x3F) == 0x1A) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64((insn >> 5) & 0x7FFFFU, 19) << 2));
+                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+                if (pc + 4 < end_addr) leaders.insert(pc + 4);
+            } else if (((insn >> 25) & 0x3F) == 0x1B) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64((insn >> 5) & 0x3FFFU, 14) << 2));
+                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+                if (pc + 4 < end_addr) leaders.insert(pc + 4);
+            } else if ((insn & 0xFE000000U) == 0xD6000000U) {
+                unsigned opc = (insn >> 21) & 0xF;
+                if (opc == 0 || opc == 2 || opc == 4) {
+                    if (opc == 0) br_pcs.push_back(pc);
+                    if (pc + 4 < end_addr) leaders.insert(pc + 4);
+                }
+            }
+        }
+        if (br_pcs.empty()) return findings;
+        std::vector<uint64_t> cfg_leaders(leaders.begin(), leaders.end());
+        std::map<uint64_t, std::vector<uint64_t>> preds;
+        for (size_t i = 0; i < cfg_leaders.size(); ++i) {
+            uint64_t bstart = cfg_leaders[i];
+            uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
+            if (bend <= bstart) continue;
+            uint64_t last_pc = bend - 4;
+            uint32_t insn = readU32(loader.elf, last_pc);
+            unsigned top6 = (insn >> 26) & 0x3F;
+            bool falls_through = true;
+            if (top6 == 0x05) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
+                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+                falls_through = false;
+            } else if (((insn >> 24) & 0xFF) == 0x54 || ((insn >> 25) & 0x3F) == 0x1A) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x7FFFFU, 19) << 2));
+                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+            } else if (((insn >> 25) & 0x3F) == 0x1B) {
+                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x3FFFU, 14) << 2));
+                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+            } else if ((insn & 0xFE000000U) == 0xD6000000U) {
+                unsigned opc = (insn >> 21) & 0xF;
+                if (opc == 0 || opc == 4) falls_through = false;
+            }
+            if (falls_through && bend < end_addr) preds[bend].push_back(bstart);
+        }
+        for (uint64_t pc : br_pcs) {
+            JtVerifyFinding f;
+            f.fn_rva = faddr;
+            f.br_rva = pc;
+            auto jt = detectPicJumpTable(faddr, end_addr, pc, cfg_leaders, preds);
+            if (!jt.empty()) {
+                f.resolved = true;
+                f.looks_like_pic_jt = true;
+                f.target_count = jt.size();
+            } else {
+                // Check if nearby instructions contain both ADR <br_reg> and LDRB/LDRH/LDRSW (indicating a PIC JT whose base resolution failed).
+                unsigned br_reg = (readU32(loader.elf, pc) >> 5) & 0x1FU;
+                bool saw_ldr = false, saw_adr = false;
+                for (uint64_t back = 4; back <= 128 && pc >= faddr + back; back += 4) {
+                    uint32_t w = readU32(loader.elf, pc - back);
+                    if ((w & 0xFFE00C00U) == 0x38600800U || (w & 0xFFE00C00U) == 0x78600800U ||
+                        (w & 0xFFE00C00U) == 0xB8600800U || (w & 0xFFE00C00U) == 0xB8A00800U) saw_ldr = true;
+                    if ((w & 0x9F00001FU) == (0x10000000U | br_reg)) saw_adr = true;
+                }
+                f.looks_like_pic_jt = (saw_ldr && saw_adr);
+            }
+            findings.push_back(f);
+        }
+        return findings;
+    }
+
     void liftFunction(uint64_t faddr, IRModule &M, IRFunction *fn) {
         uint64_t fsize = loader.getFuncExtent(faddr);
         if (fsize == 0) fsize = 4;
@@ -2014,10 +2159,19 @@ public:
             B->CreateVoidCall("mali_jit_on_enter",
                               {cpu, IRValue::imm_u64(faddr)});
         }
+        std::string bb_trace_flag_reg;
         if (instrument_calls) {
             B->CreateVoidCall("aot_so_trace_fn_enter",
                               {cpu, IRValue::imm_u64(cfg.image_base + faddr),
                                IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
+            std::string tr_val = fn->next_reg("bb_tr_v");
+            std::string tr_eq  = fn->next_reg("bb_tr_eq");
+            std::string tr_all = fn->next_reg("bb_tr_all");
+            bb_trace_flag_reg  = fn->next_reg("bb_tr_on");
+            B->emit_raw(tr_val + " = load i64, ptr @g_aot_so_trace_bb_target, align 8");
+            B->emit_raw(tr_eq + " = icmp eq i64 " + tr_val + ", " + std::to_string(cfg.image_base + faddr));
+            B->emit_raw(tr_all + " = icmp eq i64 " + tr_val + ", -1");
+            B->emit_raw(bb_trace_flag_reg + " = or i1 " + tr_eq + ", " + tr_all);
         }
         B->CreateBr("bb_" + hex8(faddr), faddr);
 
@@ -2026,10 +2180,25 @@ public:
             uint64_t b_stop = (bi + 1 < sorted_leaders.size()) ? sorted_leaders[bi + 1] : end_addr;
             IRBasicBlock *cur_bb = fn->create_block("bb_" + hex8(b_start), b_start);
             B->set_insert_point(cur_bb);
+            if (instrument_calls && !bb_trace_flag_reg.empty()) {
+                std::string tr_lbl   = "bb_" + hex8(b_start) + "_tr";
+                std::string body_lbl = "bb_" + hex8(b_start) + "_body";
+                B->emit_raw("br i1 " + bb_trace_flag_reg + ", label %" + tr_lbl + ", label %" + body_lbl, IROpTag::CondBranch);
+                IRBasicBlock *tr_bb = fn->create_block(tr_lbl, b_start);
+                B->set_insert_point(tr_bb);
+                flushState(0x00000003U, true, 0);
+                B->CreateVoidCall("aot_so_trace_bb",
+                                  {cpu, IRValue::imm_u64(cfg.image_base + faddr),
+                                   IRValue::imm_u64(cfg.image_base + b_start)});
+                B->CreateBr(body_lbl, b_start);
+                cur_bb = fn->create_block(body_lbl, b_start);
+                B->set_insert_point(cur_bb);
+            }
             bool terminated = false;
 
             for (uint64_t pc = b_start; pc < b_stop; pc += 4) {
                 uint32_t insn = readU32(loader.elf, pc);
+                B->emit_guest_marker(pc, insn);
                 stats.total_instructions++;
                 if (insn == 0) {
                     B->CreateBr("exit_ret", end_addr);
@@ -2246,6 +2415,10 @@ public:
                                 B->CreateSwitch(tgt, def_lbl, cases);
                                 IRBasicBlock *def_bb = fn->create_block(def_lbl, pc);
                                 B->set_insert_point(def_bb);
+                                B->CreateVoidCall("aot_so_warn_jt_miss",
+                                                  {IRValue::imm_u64(cfg.image_base + faddr),
+                                                   IRValue::imm_u64(cfg.image_base + pc),
+                                                   tgt});
                                 flushState(0x7FFF01FFU, true, 16);
                                 B->CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
                                 reloadState(0x000001FFU, false, 8);
@@ -3506,6 +3679,11 @@ public:
 
     void populateModuleHeader(IRModule &M, const std::set<uint64_t> &defined_funcs, bool is_runtime_chunk) {
         M.emit_horizon_runtime_decls = false;
+        M.emit_debug_info = !is_runtime_chunk;
+        M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
+        if (loader.has_dwarf_lines) {
+            M.debug_line_map = loader.dwarf_lines;
+        }
         M.needs_noalias_md = true;
         M.target_triple = "x86_64-pc-linux-gnu";
         M.data_layout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128";
@@ -3559,8 +3737,11 @@ public:
             "declare void @aot_unhandled_plt(ptr, i64)",
             "declare void @mali_jit_dispatch(ptr, i64)",
             "declare void @mali_jit_on_enter(ptr, i64)",
+            "@g_aot_so_trace_bb_target = external global i64",
             "declare void @aot_so_trace_fn_enter(ptr, i64, ptr)",
             "declare void @aot_so_trace_fn_exit(ptr, i64, ptr)",
+            "declare void @aot_so_trace_bb(ptr, i64, i64) cold",
+            "declare void @aot_so_warn_jt_miss(i64, i64, i64) cold",
             "declare i32 @llvm.fshr.i32(i32, i32, i32)",
             "declare i64 @llvm.fshr.i64(i64, i64, i64)",
             "declare <4 x i32> @llvm.fshr.v4i32(<4 x i32>, <4 x i32>, <4 x i32>)",
@@ -4190,24 +4371,31 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats) {
                         LLVMBuildCall2(B, memsetFnTy, fnIntr, args, 4, "");
                         storeReg64(cpu, 0, x0);
                     } else if (sym == "malloc" || sym == "_Znwm" || sym == "_ZnwmRKSt9nothrow_t" ||
-                               sym == "_Znam" || sym == "_ZnamRKSt9nothrow_t" || sym == "_ZnwmSt11align_val_t") {
+                               sym == "_Znam" || sym == "_ZnamRKSt9nothrow_t") {
                         LLVMValueRef x0 = loadReg64(cpu, 0);
-                        // Call __mali_guest_malloc(size) -> guest heap pointer
                         LLVMValueRef guestMallocFn = getOrCreateFunction(M, "__mali_guest_malloc", ptrTy, {i64Ty});
                         LLVMTypeRef gmParams[1] = {i64Ty};
                         LLVMTypeRef gmTy = LLVMFunctionType(ptrTy, gmParams, 1, 0);
                         LLVMValueRef args[1] = {x0};
                         LLVMValueRef resPtr = LLVMBuildCall2(B, gmTy, guestMallocFn, args, 1, "");
                         storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
+                    } else if (sym == "_ZnwmSt11align_val_t" || sym == "_ZnamSt11align_val_t") {
+                        LLVMValueRef x0 = loadReg64(cpu, 0);
+                        LLVMValueRef x1 = loadReg64(cpu, 1);
+                        LLVMValueRef fn = getOrCreateFunction(M, "__mali_guest_aligned_alloc", ptrTy, {i64Ty, i64Ty});
+                        LLVMTypeRef params[2] = {i64Ty, i64Ty};
+                        LLVMTypeRef fTy = LLVMFunctionType(ptrTy, params, 2, 0);
+                        LLVMValueRef args[2] = {x0, x1};
+                        LLVMValueRef resPtr = LLVMBuildCall2(B, fTy, fn, args, 2, "");
+                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
                     } else if (sym == "calloc") {
                         LLVMValueRef x0 = loadReg64(cpu, 0);
                         LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef sz = LLVMBuildMul(B, x0, x1, "");
-                        LLVMValueRef guestMallocFn = getOrCreateFunction(M, "__mali_guest_malloc", ptrTy, {i64Ty});
-                        LLVMTypeRef gmParams[1] = {i64Ty};
-                        LLVMTypeRef gmTy = LLVMFunctionType(ptrTy, gmParams, 1, 0);
-                        LLVMValueRef args[1] = {sz};
-                        LLVMValueRef resPtr = LLVMBuildCall2(B, gmTy, guestMallocFn, args, 1, "");
+                        LLVMValueRef guestCallocFn = getOrCreateFunction(M, "__mali_guest_calloc", ptrTy, {i64Ty, i64Ty});
+                        LLVMTypeRef gcParams[2] = {i64Ty, i64Ty};
+                        LLVMTypeRef gcTy = LLVMFunctionType(ptrTy, gcParams, 2, 0);
+                        LLVMValueRef args[2] = {x0, x1};
+                        LLVMValueRef resPtr = LLVMBuildCall2(B, gcTy, guestCallocFn, args, 2, "");
                         storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
                     } else if (sym == "realloc") {
                         LLVMValueRef p0 = LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, "");
@@ -4219,9 +4407,15 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats) {
                         LLVMValueRef resPtr = LLVMBuildCall2(B, grTy, guestReallocFn, args, 2, "");
                         storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
                     } else if (sym == "free" || sym == "_ZdlPv" || sym == "_ZdlPvm" ||
-                               sym == "_ZdaPv" || sym == "_ZdaPvm") {
-                        // Guest heap is a bump allocator: free is a no-op.
-                        // (void)ptr;
+                               sym == "_ZdaPv" || sym == "_ZdaPvm" ||
+                               sym == "_ZdlPvSt11align_val_t" || sym == "_ZdlPvmSt11align_val_t" ||
+                               sym == "_ZdaPvSt11align_val_t" || sym == "_ZdaPvmSt11align_val_t") {
+                        LLVMValueRef x0 = loadReg64(cpu, 0);
+                        LLVMValueRef guestFreeFn = getOrCreateFunction(M, "__mali_guest_free", voidTy, {i64Ty});
+                        LLVMTypeRef gfParams[1] = {i64Ty};
+                        LLVMTypeRef gfTy = LLVMFunctionType(voidTy, gfParams, 1, 0);
+                        LLVMValueRef args[1] = {x0};
+                        LLVMBuildCall2(B, gfTy, guestFreeFn, args, 1, "");
                     } else if (sym == "strlen" || sym == "__strlen_chk") {
                         LLVMValueRef x0 = loadReg64(cpu, 0);
                         LLVMValueRef ptr = LLVMBuildIntToPtr(B, x0, ptrTy, "");
@@ -4872,6 +5066,151 @@ int mali_jit_compile_subgraph(
 } // extern "C"
 
 int mali_llvm_passes_main(int argc, char **argv) {
+    if (argc >= 4 && std::strcmp(argv[1], "--dump-fn") == 0) {
+        std::string soPath = argv[2];
+        uint64_t rva = std::strtoull(argv[3], nullptr, 16);
+        bool asmOnly = false, irOnly = false, runOpt = false;
+        for (int i = 4; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--asm-only") == 0) asmOnly = true;
+            else if (std::strcmp(argv[i], "--ir-only") == 0) irOnly = true;
+            else if (std::strcmp(argv[i], "--opt") == 0) runOpt = true;
+        }
+        LifterConfig cfg;
+        if (rva >= 0x500000000ULL) {
+            cfg.is_libcpp = true; cfg.prefix = "libcpp"; cfg.image_base = 0x500000000ULL;
+            rva -= 0x500000000ULL;
+        } else if (rva >= 0x400000000ULL) {
+            rva -= 0x400000000ULL;
+        }
+
+        ELF64LoaderAndCallGraphPass loader;
+        loader.closure_mode = "minimal";
+        loader.closure_depth = 0;
+        if (!loader.run(soPath, cfg.image_base, false)) return 1;
+        uint64_t faddr = loader.findFuncStart(rva);
+        if (faddr == 0) faddr = rva;
+        uint64_t fsize = loader.getFuncExtent(faddr);
+        if (fsize == 0) fsize = 4;
+
+        std::string sym_name = loader.func_by_addr.count(faddr) ? loader.func_by_addr.at(faddr).first : ("sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr));
+        printf("=== bionic2llvm --dump-fn: %s (rva=0x%08" PRIx64 ", va=0x%" PRIx64 ", size=0x%" PRIx64 ") ===\n",
+               sym_name.c_str(), faddr, cfg.image_base + faddr, fsize);
+
+        LLVMInitializeAArch64TargetInfo();
+        LLVMInitializeAArch64TargetMC();
+        LLVMInitializeAArch64Disassembler();
+        LLVMDisasmContextRef dc = LLVMCreateDisasm("aarch64-linux-gnu", nullptr, 0, nullptr, nullptr);
+
+        std::map<std::string, size_t> plt_index_map;
+        size_t pidx = 0;
+        for (const auto &kv : loader.closure_plts) {
+            if (!isHotInlinePltSym(kv.second) && !plt_index_map.count(kv.second)) plt_index_map[kv.second] = pidx++;
+        }
+        AArch64ToLLVMIRLiftingPass lifter(loader, cfg, plt_index_map, false);
+        auto jt_findings = lifter.verifyJumpTablesInFunction(faddr);
+        if (!jt_findings.empty()) {
+            printf("Jump tables / BR sites (%zu):\n", jt_findings.size());
+            for (const auto &jf : jt_findings) {
+                printf("  br @ 0x%08" PRIx64 ": %s (targets=%zu)\n",
+                       jf.br_rva,
+                       jf.resolved ? "RESOLVED_PIC_JT" : (jf.looks_like_pic_jt ? "UNRESOLVED_PIC_JT" : "INDIRECT_BR"),
+                       jf.target_count);
+            }
+        }
+
+        ultrs::llvm_ir::Module M("dump_fn", "x86_64-unknown-linux-gnu");
+        M.emit_horizon_runtime_decls = false;
+        M.emit_debug_info = true;
+        M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
+        if (loader.has_dwarf_lines) M.debug_line_map = loader.dwarf_lines;
+        auto *fn = M.create_function(cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr), faddr, faddr + fsize);
+        lifter.liftFunction(faddr, M, fn);
+
+        if (runOpt) {
+            std::string raw_ir = M.serialize();
+            LLVMContextRef C = LLVMContextCreate();
+            LLVMMemoryBufferRef mb = LLVMCreateMemoryBufferWithMemoryRangeCopy(raw_ir.data(), raw_ir.size(), "dump_fn");
+            LLVMModuleRef LM = nullptr;
+            char *errMsg = nullptr;
+            if (LLVMParseIRInContext(C, mb, &LM, &errMsg) == 0) {
+                std::string tmpOut = "/tmp/bionic2llvm_dump_fn_opt.ll";
+                runLoweringAndCodegenOnModule(LM, tmpOut.c_str(), true, true, nullptr);
+                std::ifstream optf(tmpOut);
+                std::string line;
+                while (std::getline(optf, line)) printf("%s\n", line.c_str());
+                std::remove(tmpOut.c_str());
+                LLVMDisposeModule(LM);
+            } else {
+                fprintf(stderr, "IR parse error: %s\n", errMsg ? errMsg : "unknown");
+            }
+            LLVMContextDispose(C);
+            if (dc) LLVMDisasmDispose(dc);
+            return 0;
+        }
+
+        for (const auto &bb : fn->blocks) {
+            printf("\n%s: (start_rva=0x%08" PRIx64 ")\n", bb->name.c_str(), bb->start_pc);
+            for (const auto &inst : bb->insts) {
+                if (inst.dead) continue;
+                if (inst.tag == ultrs::llvm_ir::OpTag::GuestInsnMarker) {
+                    if (!irOnly) {
+                        uint8_t bytes[4];
+                        std::memcpy(bytes, &inst.insn_word, 4);
+                        char dis[160] = "<invalid>";
+                        if (dc) LLVMDisasmInstruction(dc, bytes, 4, inst.guest_pc, dis, sizeof(dis));
+                        std::string dwarf_tag;
+                        if (loader.has_dwarf_lines && loader.dwarf_lines.count(inst.guest_pc)) {
+                            const auto &dl = loader.dwarf_lines.at(inst.guest_pc);
+                            dwarf_tag = "  [" + dl.file + ":" + std::to_string(dl.line) + "]";
+                        }
+                        printf("  ; [0x%08" PRIx64 "] %08x %s%s\n", inst.guest_pc, inst.insn_word, dis, dwarf_tag.c_str());
+                    }
+                    continue;
+                }
+                if (!asmOnly && !inst.text.empty()) {
+                    printf("    %s\n", inst.text.c_str());
+                }
+            }
+        }
+        if (dc) LLVMDisasmDispose(dc);
+        return 0;
+    }
+
+    if (argc >= 3 && std::strcmp(argv[1], "--verify-jtables") == 0) {
+        std::string soPath = argv[2];
+        ELF64LoaderAndCallGraphPass loader;
+        loader.closure_mode = "minimal";
+        loader.closure_depth = 2;
+        for (int i = 3; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--closure-mode") == 0 && i + 1 < argc) loader.closure_mode = argv[++i];
+            else if (std::strcmp(argv[i], "--closure-depth") == 0 && i + 1 < argc) loader.closure_depth = std::atoi(argv[++i]);
+            else if (std::strcmp(argv[i], "--seed-file") == 0 && i + 1 < argc) loader.seed_file = argv[++i];
+        }
+        LifterConfig cfg;
+        if (!loader.run(soPath, cfg.image_base, loader.closure_mode == "full")) return 1;
+        std::map<std::string, size_t> plt_index_map;
+        AArch64ToLLVMIRLiftingPass lifter(loader, cfg, plt_index_map, false);
+        size_t total_br = 0, resolved_jt = 0, unresolved_pic = 0, indirect_br = 0;
+        for (uint64_t faddr : loader.closure_funcs) {
+            auto findings = lifter.verifyJumpTablesInFunction(faddr);
+            for (const auto &jf : findings) {
+                total_br++;
+                if (jf.resolved) {
+                    resolved_jt++;
+                } else if (jf.looks_like_pic_jt) {
+                    unresolved_pic++;
+                    std::string fn_name = loader.func_by_addr.count(faddr) ? loader.func_by_addr.at(faddr).first : ("sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr));
+                    printf("[VERIFY_JT] UNRESOLVED PIC JT: fn=0x%08" PRIx64 " (%s) br=0x%08" PRIx64 "\n",
+                           jf.fn_rva, fn_name.c_str(), jf.br_rva);
+                } else {
+                    indirect_br++;
+                }
+            }
+        }
+        printf("[VERIFY_JT] Summary: %zu funcs scanned, %zu BR sites (%zu resolved PIC JTs, %zu UNRESOLVED PIC JTs, %zu non-JT indirect BRs)\n",
+               loader.closure_funcs.size(), total_br, resolved_jt, unresolved_pic, indirect_br);
+        return unresolved_pic == 0 ? 0 : 2;
+    }
     LLVMInitializeX86TargetInfo();
     LLVMInitializeX86Target();
     LLVMInitializeX86TargetMC();

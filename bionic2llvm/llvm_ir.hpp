@@ -440,8 +440,17 @@ struct Module {
     std::vector<std::string> global_defs;
     std::vector<std::string> extra_raw_functions; // e.g. @f_<pc>_nce Static NCE ABI entry points
     ChunkMetadata chunk_meta;
+    struct DebugLocInfo {
+        std::string file;
+        uint32_t    line = 0;
+        uint32_t    col  = 0;
+    };
     bool needs_noalias_md = true;
     bool emit_horizon_runtime_decls = true;
+    bool emit_debug_info = false;
+    bool emit_guest_markers = false;
+    std::string debug_default_file = "libGLES_mali.so";
+    std::unordered_map<uint64_t, DebugLocInfo> debug_line_map;
     bool uses_aarch64_intrinsics = false;
     bool uses_x86_pause = false;
     bool uses_x86_crc32 = false;
@@ -822,16 +831,140 @@ struct Module {
         }
         os << "\n";
 
+        int md_next_idx = needs_noalias_md ? 7 : 0;
+        int dbg_cu_id = -1;
+        int dbg_dwarf_ver_id = -1;
+        int dbg_di_ver_id = -1;
+        int dbg_subr_ty_id = -1;
+        int dbg_empty_md_id = -1;
+        std::unordered_map<std::string, int> dbg_file_ids;
+        std::vector<std::string> dbg_md_lines;
+
+        auto escape_di_str = [](const std::string& str) -> std::string {
+            std::string out;
+            out.reserve(str.size());
+            for (unsigned char ch : str) {
+                if (ch == '\\') out += "\\\\";
+                else if (ch == '"') out += "\\\"";
+                else if (ch >= 0x20 && ch < 0x7f) out.push_back(static_cast<char>(ch));
+            }
+            return out;
+        };
+        auto get_di_file = [&](const std::string& fname) -> int {
+            auto it = dbg_file_ids.find(fname);
+            if (it != dbg_file_ids.end()) return it->second;
+            int id = md_next_idx++;
+            dbg_file_ids[fname] = id;
+            dbg_md_lines.push_back("!" + std::to_string(id) + " = !DIFile(filename: \"" + escape_di_str(fname) + "\", directory: \"\")");
+            return id;
+        };
+
+        if (emit_debug_info && !functions.empty()) {
+            dbg_dwarf_ver_id = md_next_idx++;
+            dbg_md_lines.push_back("!" + std::to_string(dbg_dwarf_ver_id) + " = !{i32 7, !\"Dwarf Version\", i32 4}");
+            dbg_di_ver_id = md_next_idx++;
+            dbg_md_lines.push_back("!" + std::to_string(dbg_di_ver_id) + " = !{i32 2, !\"Debug Info Version\", i32 3}");
+            int cu_file_id = get_di_file(debug_default_file);
+            dbg_cu_id = md_next_idx++;
+            dbg_md_lines.push_back("!" + std::to_string(dbg_cu_id) +
+                " = distinct !DICompileUnit(language: DW_LANG_C, file: !" + std::to_string(cu_file_id) +
+                ", producer: \"bionic2llvm\", isOptimized: true, runtimeVersion: 0, emissionKind: LineTablesOnly)");
+            dbg_empty_md_id = md_next_idx++;
+            dbg_md_lines.push_back("!" + std::to_string(dbg_empty_md_id) + " = !{}");
+            dbg_subr_ty_id = md_next_idx++;
+            dbg_md_lines.push_back("!" + std::to_string(dbg_subr_ty_id) + " = !DISubroutineType(types: !" + std::to_string(dbg_empty_md_id) + ")");
+        }
+
         for (const auto& fn : functions) {
+            int sp_id = -1;
+            int sp_file_id = -1;
+            std::unordered_map<int, int> lex_file_scopes;
+            std::unordered_map<uint64_t, int> loc_cache;
+            if (emit_debug_info && dbg_cu_id >= 0) {
+                std::string sp_file = debug_default_file;
+                uint32_t sp_line = static_cast<uint32_t>(fn->entry_pc & 0xFFFFFFFFULL);
+                auto dit = debug_line_map.find(fn->entry_pc);
+                if (dit != debug_line_map.end() && !dit->second.file.empty() && dit->second.line > 0) {
+                    sp_file = dit->second.file;
+                    sp_line = dit->second.line;
+                }
+                sp_file_id = get_di_file(sp_file);
+                sp_id = md_next_idx++;
+                dbg_md_lines.push_back("!" + std::to_string(sp_id) +
+                    " = distinct !DISubprogram(name: \"" + escape_di_str(fn->name) +
+                    "\", scope: !" + std::to_string(sp_file_id) +
+                    ", file: !" + std::to_string(sp_file_id) +
+                    ", line: " + std::to_string(sp_line) +
+                    ", type: !" + std::to_string(dbg_subr_ty_id) +
+                    ", scopeLine: " + std::to_string(sp_line) +
+                    ", spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !" + std::to_string(dbg_cu_id) + ")");
+            }
+
             os << "define " << fn->linkage << " void @" << fn->name
                << "(ptr noalias noundef nonnull align 16 dereferenceable(1024) %c)"
-               << (fn->is_inline_clone ? " alwaysinline nounwind" : " nounwind") << " {\n";
+               << (fn->is_inline_clone ? " alwaysinline nounwind" : " nounwind");
+            if (sp_id >= 0) os << " !dbg !" << sp_id;
+            os << " {\n";
+
             for (const auto& bb : fn->blocks) {
                 os << bb->name << ":\n";
+                uint64_t active_pc = (bb->name == "entry" || bb->name == "exit_ret") ? 0ULL : bb->start_pc;
                 for (const auto& inst : bb->insts) {
                     if (inst.dead) continue;
+                    if (inst.tag == OpTag::GuestInsnMarker) {
+                        if (inst.guest_pc != 0) active_pc = inst.guest_pc;
+                        if (emit_guest_markers && !inst.text.empty()) {
+                            os << "  " << inst.text << "\n";
+                        }
+                        continue;
+                    }
+                    if (inst.guest_pc != 0) active_pc = inst.guest_pc;
                     if (!inst.text.empty()) {
-                        os << "  " << inst.text << "\n";
+                        bool can_attach_dbg = (sp_id >= 0 && active_pc != 0 &&
+                                               inst.text.find('\n') == std::string::npos &&
+                                               inst.text.find(" = alloca ") == std::string::npos &&
+                                               inst.text.find(" = phi ") == std::string::npos &&
+                                               inst.text.front() != ';');
+                        if (can_attach_dbg) {
+                            auto lcit = loc_cache.find(active_pc);
+                            int loc_id = -1;
+                            if (lcit != loc_cache.end()) {
+                                loc_id = lcit->second;
+                            } else {
+                                std::string lfile = debug_default_file;
+                                uint32_t lline = static_cast<uint32_t>(active_pc & 0xFFFFFFFFULL);
+                                uint32_t lcol = 0;
+                                auto dit = debug_line_map.find(active_pc);
+                                if (dit != debug_line_map.end() && !dit->second.file.empty() && dit->second.line > 0) {
+                                    lfile = dit->second.file;
+                                    lline = dit->second.line;
+                                    lcol = dit->second.col;
+                                }
+                                int f_id = get_di_file(lfile);
+                                int scope_id = sp_id;
+                                if (f_id != sp_file_id) {
+                                    auto lsit = lex_file_scopes.find(f_id);
+                                    if (lsit != lex_file_scopes.end()) {
+                                        scope_id = lsit->second;
+                                    } else {
+                                        scope_id = md_next_idx++;
+                                        lex_file_scopes[f_id] = scope_id;
+                                        dbg_md_lines.push_back("!" + std::to_string(scope_id) +
+                                            " = !DILexicalBlockFile(scope: !" + std::to_string(sp_id) +
+                                            ", file: !" + std::to_string(f_id) + ", discriminator: 0)");
+                                    }
+                                }
+                                loc_id = md_next_idx++;
+                                loc_cache[active_pc] = loc_id;
+                                dbg_md_lines.push_back("!" + std::to_string(loc_id) +
+                                    " = !DILocation(line: " + std::to_string(lline) +
+                                    ", column: " + std::to_string(lcol) +
+                                    ", scope: !" + std::to_string(scope_id) + ")");
+                            }
+                            os << "  " << inst.text << ", !dbg !" << loc_id << "\n";
+                        } else {
+                            os << "  " << inst.text << "\n";
+                        }
                     }
                 }
                 if (!bb->has_terminator()) {
@@ -848,7 +981,6 @@ struct Module {
             os << attr << "\n";
         }
 
-        int md_next_idx = 0;
         if (needs_noalias_md) {
             os << "!0 = !{!\"ultratears.aa.domain\"}\n";
             os << "!1 = !{!\"ultratears.aa.cpu_state\", !0}\n";
@@ -857,7 +989,13 @@ struct Module {
             os << "!4 = !{!2}\n";
             os << "!5 = !{!\"ultratears.aa.guest_stack\", !0}\n";
             os << "!6 = !{!5}\n";
-            md_next_idx = 7;
+        }
+        if (dbg_cu_id >= 0) {
+            os << "!llvm.dbg.cu = !{!" << dbg_cu_id << "}\n";
+            os << "!llvm.module.flags = !{!" << dbg_dwarf_ver_id << ", !" << dbg_di_ver_id << "}\n";
+            for (const auto& ml : dbg_md_lines) {
+                os << ml << "\n";
+            }
         }
 
         // Emit LLVM named metadata for benchmark chunk serialization

@@ -13,7 +13,9 @@ int main(int argc, char** argv) {
     if ((argc >= 4 && (std::string(argv[1]) == "--lift-so" ||
                        std::string(argv[1]) == "--lift-libcpp" ||
                        std::string(argv[1]) == "--compile-ll-dir" ||
-                       std::string(argv[1]) == "--jit-fn")) ||
+                       std::string(argv[1]) == "--jit-fn" ||
+                       std::string(argv[1]) == "--dump-fn")) ||
+        (argc >= 3 && std::string(argv[1]) == "--verify-jtables") ||
         (argc >= 3 && argv[1][0] != '-')) {
         extern int mali_llvm_passes_main(int argc, char **argv);
         return mali_llvm_passes_main(argc, argv);
@@ -47,11 +49,13 @@ int main(int argc, char** argv) {
 
     std::printf("bionic2llvm (AArch64-to-LLVM-IR & Native Object Lifter for Android Bionic libGLES_mali.so)\n"
                 "Usage:\n"
-                "  %s --lift-so <libGLES_mali.so> <out_dir> [--hook-Vulkan-calls] [--emit-ll-only] [-j N]\n"
+                "  %s --lift-so <libGLES_mali.so> <out_dir> [--hook-Vulkan-calls] [--emit-ll-only] [--verify-jtables] [-j N]\n"
                 "  %s --lift-libcpp <libc++_shared.so> <out_dir> [--emit-ll-only] [-j N]\n"
+                "  %s --dump-fn <libGLES_mali.so> <rva> [--asm-only] [--ir-only] [--opt]\n"
+                "  %s --verify-jtables <libGLES_mali.so> [--seed-file <file>] [--closure-mode minimal|full]\n"
                 "  %s --compile-ll-dir <manifest.txt> <out.o> [-j N]\n"
                 "  %s --compile-ir <in.ll> <out.o> [-O0|-O2] [--target-triple TRIPLE]\n"
                 "  %s <in.ll> <out.o|out.ll> [--emit-llvm] [-O0|-O2]\n",
-                argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
+                argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
     return 0;
 }

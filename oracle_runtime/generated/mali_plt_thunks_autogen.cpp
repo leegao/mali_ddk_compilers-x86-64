@@ -257,6 +257,10 @@ static void __mali_plt_thunk_fread(AOTCPUState* cpu) {
     auto r = ::fread(a0, a1, a2, a3); cpu->x[0] = static_cast<uint64_t>(r);
 }
 static void __mali_plt_thunk_free(AOTCPUState* cpu) {
+    if (guest_heap_owns(cpu->x[0])) {
+        guest_heap_free(cpu->x[0]);
+        return;
+    }
     void * a0 = reinterpret_cast<void *>(static_cast<uintptr_t>(cpu->x[0]));
     ::free(a0);
 }

@@ -51,6 +51,7 @@
 #include "../emulator/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "aot_so_profiler.hpp"
+#include "guest_heap_allocator.hpp"
 #include "../emulator/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
 #include "generated/mali_vk_dispatch_table_autogen.h"
@@ -1006,9 +1007,7 @@ struct MaliAotGlobalRuntime {
     // Guest malloc/calloc/realloc return pointers into this region so that
     // streams produced by cmpbe_v2_compile_multiple_shaders contain guest
     // pointers that cmpbe_v2_deserialize_MBS2_to_C can dereference.
-    uint8_t*             guest_heap_base = nullptr;
-    size_t               guest_heap_size = 0;
-    size_t               guest_heap_cursor = 0;
+    GuestHeapAllocator   guest_heap;
     uint64_t             hwvulkan_device_va = 0;
     uint32_t             aot_queried_api_version = (1U << 22) | (3U << 12) | 250U;
     uint8_t              template_mbs2[256]{};
@@ -1102,10 +1101,29 @@ struct MaliAotGlobalRuntime {
 
         mali_init_plt_tables();
 
+        std::string libcpp_dir_so, libcpp_up1_so, libcpp_up2_so, libcpp_up3_so;
+        {
+            Dl_info lc_dli{};
+            if (dladdr(reinterpret_cast<void*>(&mali_aot_icd_onload), &lc_dli) && lc_dli.dli_fname) {
+                std::string p(lc_dli.dli_fname);
+                size_t sl = p.find_last_of('/');
+                if (sl != std::string::npos) {
+                    std::string d = p.substr(0, sl);
+                    libcpp_dir_so = d + "/ddk/libc++_shared.so";
+                    libcpp_up1_so = d + "/../ddk/libc++_shared.so";
+                    libcpp_up2_so = d + "/../../ddk/libc++_shared.so";
+                    libcpp_up3_so = d + "/../../../ddk/libc++_shared.so";
+                }
+            }
+        }
         const char* libcpp_cands[] = {
             getenv("MALI_AOT_LIBCPP_SO"),
             "ddk/libc++_shared.so",
-            "libc++_shared.so"
+            "libc++_shared.so",
+            libcpp_dir_so.empty() ? nullptr : libcpp_dir_so.c_str(),
+            libcpp_up1_so.empty() ? nullptr : libcpp_up1_so.c_str(),
+            libcpp_up2_so.empty() ? nullptr : libcpp_up2_so.c_str(),
+            libcpp_up3_so.empty() ? nullptr : libcpp_up3_so.c_str()
         };
         bool libcpp_mapped = false;
         for (const char* lc : libcpp_cands) {
@@ -1113,6 +1131,13 @@ struct MaliAotGlobalRuntime {
                 libcpp_mapped = true;
                 break;
             }
+        }
+        if (!libcpp_mapped) {
+            std::fprintf(stderr,
+                "[MALI_ICD] ERROR: Failed to locate/map libc++_shared.so at 0x%llx. "
+                "Set MALI_AOT_LIBCPP_SO or place it at ddk/libc++_shared.so.\n",
+                static_cast<unsigned long long>(LIBCPP_IMAGE_BASE));
+            return false;
         }
 
         const char* env_ddk = getenv("MALI_DDK_LIB");
@@ -1189,19 +1214,10 @@ struct MaliAotGlobalRuntime {
         cpu.x[29]     = cpu.sp;
         cpu.tpidr_el0 = reinterpret_cast<uint64_t>(tls_mem);
 
-        // Guest heap: 256MB bump allocator at 0x800000000 (MAP_FIXED).
-        // Guest malloc/calloc/realloc return pointers into this region.
-        guest_heap_size = 0x10000000ULL; // 256MB
-        guest_heap_base = static_cast<uint8_t*>(mmap(
-            reinterpret_cast<void*>(0x800000000ULL), guest_heap_size,
-            PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
-        if (guest_heap_base == MAP_FAILED) {
-            std::fprintf(stderr, "[MALI_ICD] Failed to map guest heap at 0x800000000.\n");
-            guest_heap_base = nullptr;
-            guest_heap_size = 0;
-        } else {
-            guest_heap_cursor = 0;
+        // Guest heap: segregated free-list + multi-slab allocator starting at 0x800000000.
+        if (!guest_heap.init(GuestHeapAllocator::kDefaultBaseAddr, GuestHeapAllocator::kDefaultSlabSize)) {
+            std::fprintf(stderr, "[MALI_ICD] Failed to initialize guest heap at 0x800000000.\n");
+            return false;
         }
 
         {
@@ -1441,22 +1457,21 @@ struct MaliAotGlobalRuntime {
 
 extern MaliAotGlobalRuntime g_aot_rt;
 
-// ---- Guest heap bump allocator ----
-// Returns a guest pointer (in the 0x800000000 region) for the given size.
-// Returns 0 on exhaustion. Alignment is always 16 bytes.
+// ---- Flexible guest heap allocator (freeing + multi-slab growth) ----
 static inline uint64_t guest_heap_alloc(size_t size, size_t align = 16) {
-    auto& rt = g_aot_rt;
-    if (!rt.guest_heap_base || size == 0) return 0;
-    if (align < 16) align = 16;
-    size_t aligned_cursor = (rt.guest_heap_cursor + align - 1) & ~(align - 1);
-    size_t new_cursor = aligned_cursor + size;
-    if (new_cursor > rt.guest_heap_size) {
-        std::fprintf(stderr, "[GUEST_HEAP] OOM: requested %zu bytes, %zu/%zu used\n",
-                     size, rt.guest_heap_cursor, rt.guest_heap_size);
-        return 0;
-    }
-    rt.guest_heap_cursor = new_cursor;
-    return reinterpret_cast<uint64_t>(rt.guest_heap_base + aligned_cursor);
+    return g_aot_rt.guest_heap.alloc(size, align);
+}
+static inline uint64_t guest_heap_calloc(size_t nmemb, size_t size) {
+    return g_aot_rt.guest_heap.calloc(nmemb, size);
+}
+static inline void guest_heap_free(uint64_t ptr) {
+    g_aot_rt.guest_heap.free(ptr);
+}
+static inline uint64_t guest_heap_realloc(uint64_t ptr, size_t size) {
+    return g_aot_rt.guest_heap.realloc(ptr, size);
+}
+static inline bool guest_heap_owns(uint64_t ptr) {
+    return g_aot_rt.guest_heap.owns(ptr);
 }
 
 extern "C" {

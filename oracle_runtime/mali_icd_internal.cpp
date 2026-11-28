@@ -1528,7 +1528,9 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
     }
     if (target_va == IMAGE_BASE + 0x01c650e0ULL) {
         // cctx hash-table free callback (0x01c650e0: bti c; b free@PLT)
-        if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < IMAGE_BASE) {
+        if (guest_heap_owns(cpu->x[0])) {
+            guest_heap_free(cpu->x[0]);
+        } else if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < IMAGE_BASE) {
             std::free(reinterpret_cast<void*>(cpu->x[0]));
         }
         cpu->x[0] = 0;
@@ -1572,7 +1574,13 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
         return;
     }
     if (target_va == IMAGE_BASE + 0x01c68150ULL) {
-        // cmemp_hoard_back_hmem_free (bump allocator: no-op)
+        // cmemp_hoard_back_hmem_free(x0, x1=hunk*)
+        auto* hunk = reinterpret_cast<uint64_t*>(cpu->x[1]);
+        if (hunk && guest_heap_owns(hunk[1])) {
+            guest_heap_free(hunk[1]);
+            hunk[1] = 0;
+            hunk[3] = 0;
+        }
         cpu->x[0] = 0;
         return;
     }

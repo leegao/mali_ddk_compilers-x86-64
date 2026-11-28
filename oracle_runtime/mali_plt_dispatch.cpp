@@ -1082,28 +1082,15 @@ void mali_init_plt_tables() {
 
 static constexpr uint64_t SYNTH_GLOB_VA_BASE = 0x600010000ULL;
 
-static void thunk_glob_free(AOTCPUState* cpu) { (void)cpu; /* bump allocator: no-op */ }
+static void thunk_glob_free(AOTCPUState* cpu) {
+    if (guest_heap_owns(cpu->x[0])) guest_heap_free(cpu->x[0]);
+}
 static void thunk_glob_malloc(AOTCPUState* cpu) { cpu->x[0] = guest_heap_alloc(static_cast<size_t>(cpu->x[0])); }
 static void thunk_glob_calloc(AOTCPUState* cpu) {
-    size_t sz = static_cast<size_t>(cpu->x[0]) * static_cast<size_t>(cpu->x[1]);
-    uint64_t p = guest_heap_alloc(sz);
-    if (p) std::memset(reinterpret_cast<void*>(p), 0, sz);
-    cpu->x[0] = p;
+    cpu->x[0] = guest_heap_calloc(static_cast<size_t>(cpu->x[0]), static_cast<size_t>(cpu->x[1]));
 }
 static void thunk_glob_realloc(AOTCPUState* cpu) {
-    // Bump allocator: allocate new, copy old data (old region is leaked but
-    // that's fine for a short-lived oracle process).
-    uint64_t old_p = cpu->x[0];
-    size_t new_sz = static_cast<size_t>(cpu->x[1]);
-    uint64_t new_p = guest_heap_alloc(new_sz);
-    if (new_p && old_p) {
-        // We don't know the old size, so copy a conservative amount.
-        // The guest realloc semantics require the old size, but the bump
-        // allocator doesn't track it. Copy up to the new size (safe since
-        // old region is at least as large as the original malloc).
-        std::memcpy(reinterpret_cast<void*>(new_p), reinterpret_cast<void*>(old_p), new_sz);
-    }
-    cpu->x[0] = new_p;
+    cpu->x[0] = guest_heap_realloc(cpu->x[0], static_cast<size_t>(cpu->x[1]));
 }
 
 template <double (*Fn)(double)>

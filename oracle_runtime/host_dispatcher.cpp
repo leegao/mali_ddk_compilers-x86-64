@@ -52,13 +52,20 @@ uint64_t __mali_guest_malloc(uint64_t size) {
     return guest_heap_alloc(static_cast<size_t>(size));
 }
 
+uint64_t __mali_guest_aligned_alloc(uint64_t size, uint64_t align) {
+    return guest_heap_alloc(static_cast<size_t>(size), static_cast<size_t>(align));
+}
+
+uint64_t __mali_guest_calloc(uint64_t nmemb, uint64_t size) {
+    return guest_heap_calloc(static_cast<size_t>(nmemb), static_cast<size_t>(size));
+}
+
 uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
-    uint64_t new_p = guest_heap_alloc(static_cast<size_t>(size));
-    if (new_p && ptr) {
-        std::memcpy(reinterpret_cast<void*>(new_p), reinterpret_cast<void*>(ptr),
-                    static_cast<size_t>(size));
-    }
-    return new_p;
+    return guest_heap_realloc(ptr, static_cast<size_t>(size));
+}
+
+void __mali_guest_free(uint64_t ptr) {
+    guest_heap_free(ptr);
 }
 
 // Full pipeline: init options, compile SPIR-V, deserialize the stream,

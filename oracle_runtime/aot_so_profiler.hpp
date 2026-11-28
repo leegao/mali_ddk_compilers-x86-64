@@ -58,6 +58,11 @@ void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
 void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
 void aot_so_dump_ring(FILE* out);
 void aot_so_ring_reset(void);
+void aot_so_trace_bb(void* cpu_ptr, uint64_t fn_va, uint64_t bb_va);
+void aot_so_dump_bb_ring(FILE* out);
+void aot_so_bb_ring_reset(void);
+void aot_so_warn_jt_miss(uint64_t fn_va, uint64_t br_va, uint64_t target_va);
+extern uint64_t g_aot_so_trace_bb_target;
 
 } // extern "C"
 
@@ -91,12 +96,8 @@ static thread_local uint32_t g_so_max_call_depth = 0;
 static AotSoFnProfileEntry g_so_profile_table[AOT_SO_MAX_PROFILE_FUNCS]{};
 static size_t g_so_profile_count = 0;
 
-// Bounded, always-on ring buffer of the most recent lifted calls. Unlike the
-// TRACE_CALLS path (which prints every call and can produce multi-GB logs /
-// OOM), this records a fixed-size window in memory and is only flushed to a
-// FILE* on demand (e.g. from the SIGSEGV handler). Recording is cheap: a few
-// stores per call, no allocation, no name resolution (names are resolved at
-// dump time). Disable with AOT_SO_NO_RING=1.
+// Bounded, opt-in ring buffer of the most recent lifted calls. Enable with
+// AOT_SO_RING=1 (or MALI_SO_RING=1); flushed on demand (e.g. SIGSEGV handler).
 static constexpr size_t SO_RING_SIZE = 8192;
 struct SoRingEntry {
     uint64_t fn_va;
@@ -109,7 +110,25 @@ struct SoRingEntry {
 static thread_local SoRingEntry g_so_ring[SO_RING_SIZE]{};
 static thread_local size_t g_so_ring_head = 0;
 static thread_local size_t g_so_ring_count = 0;
-static bool g_so_ring_enabled = true;
+static bool g_so_ring_enabled = false;
+
+// Bounded, opt-in rolling ring buffer for intra-function basic-block tracing.
+// Enable with AOT_SO_TRACE_BB=<hex_rva_or_va[,...]> or AOT_SO_TRACE_BB=all.
+static constexpr size_t SO_BB_RING_SIZE = 16384;
+static constexpr size_t SO_BB_MAX_TARGETS = 16;
+struct SoBbRingEntry {
+    uint64_t fn_va;
+    uint64_t bb_va;
+    uint64_t x0;
+    uint64_t x1;
+    uint64_t sp;
+};
+static thread_local SoBbRingEntry g_so_bb_ring[SO_BB_RING_SIZE]{};
+static thread_local size_t g_so_bb_ring_head = 0;
+static thread_local size_t g_so_bb_ring_count = 0;
+static uint64_t g_so_bb_targets[SO_BB_MAX_TARGETS]{};
+static size_t g_so_bb_target_count = 0;
+static bool g_so_bb_trace_all = false;
 
 static inline void ring_record(uint64_t fn_va, const RawAotCpuPrefix* cpu, uint32_t depth, uint32_t is_exit) {
     if (!g_so_ring_enabled) return;
@@ -171,8 +190,36 @@ static inline void ensure_env_initialized() {
     if (env_flag_on("MALI_SO_TRACE_STD") || env_flag_on("AOT_SO_TRACE_STD")) {
         g_so_trace_std = true;
     }
+    if (env_flag_on("AOT_SO_RING") || env_flag_on("MALI_SO_RING")) {
+        g_so_ring_enabled = true;
+    }
     if (env_flag_on("AOT_SO_NO_RING") || env_flag_on("MALI_SO_NO_RING")) {
         g_so_ring_enabled = false;
+    }
+    const char* bb_env = std::getenv("AOT_SO_TRACE_BB");
+    if (!bb_env || !bb_env[0]) bb_env = std::getenv("MALI_SO_TRACE_BB");
+    if (bb_env && bb_env[0] && std::strcmp(bb_env, "0") != 0 && std::strcmp(bb_env, "false") != 0) {
+        if (std::strcmp(bb_env, "all") == 0 || std::strcmp(bb_env, "*") == 0) {
+            g_so_bb_trace_all = true;
+            g_aot_so_trace_bb_target = ~0ULL;
+        } else {
+            const char* p = bb_env;
+            while (*p && g_so_bb_target_count < SO_BB_MAX_TARGETS) {
+                while (*p == ' ' || *p == ',' || *p == ';') ++p;
+                if (!*p) break;
+                char* endp = nullptr;
+                uint64_t v = std::strtoull(p, &endp, 16);
+                if (endp == p) break;
+                if (v > 0 && v < 0x400000000ULL) v += 0x400000000ULL;
+                g_so_bb_targets[g_so_bb_target_count++] = v;
+                p = endp;
+            }
+            if (g_so_bb_target_count == 1) {
+                g_aot_so_trace_bb_target = g_so_bb_targets[0];
+            } else if (g_so_bb_target_count > 1) {
+                g_aot_so_trace_bb_target = ~0ULL;
+            }
+        }
     }
     if (flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS)) {
         flags |= AOT_SO_DEBUG_RECORD_STACKFRAMES;
@@ -205,7 +252,19 @@ static inline bool is_std_trace_suppressed(const char* fn_name) {
 
 } // namespace aot_so_prof_detail
 
+__attribute__((constructor)) static void aot_so_profiler_ctor(void) {
+    aot_so_prof_detail::ensure_env_initialized();
+}
+
+__attribute__((destructor)) static void aot_so_profiler_dtor(void) {
+    if (aot_so_prof_detail::env_flag_on("AOT_SO_TRACE_BB_DUMP_EXIT")) {
+        aot_so_dump_bb_ring(stderr);
+    }
+}
+
 extern "C" {
+
+uint64_t g_aot_so_trace_bb_target = 0ULL;
 
 void aot_so_set_debug_flags(uint32_t flags) {
     aot_so_prof_detail::ensure_env_initialized();
@@ -537,6 +596,10 @@ void aot_so_ring_reset(void) {
 
 void aot_so_dump_ring(FILE* out) {
     if (!out) out = stderr;
+    if (!aot_so_prof_detail::g_so_ring_enabled && aot_so_prof_detail::g_so_ring_count == 0) {
+        std::fprintf(out, "[AOT_SO_RING] disabled (set AOT_SO_RING=1 to enable call ring buffer)\n");
+        return;
+    }
     const size_t count = aot_so_prof_detail::g_so_ring_count;
     const size_t head = aot_so_prof_detail::g_so_ring_head;
     std::fprintf(out, "[AOT_SO_RING] last %zu lifted calls (ring capacity %zu):\n",
@@ -563,6 +626,67 @@ void aot_so_dump_ring(FILE* out) {
                          e.depth);
         }
     }
+}
+
+void aot_so_trace_bb(void* cpu_ptr, uint64_t fn_va, uint64_t bb_va) {
+    aot_so_prof_detail::ensure_env_initialized();
+    if (!aot_so_prof_detail::g_so_bb_trace_all) {
+        bool matched = false;
+        for (size_t i = 0; i < aot_so_prof_detail::g_so_bb_target_count; ++i) {
+            if (aot_so_prof_detail::g_so_bb_targets[i] == fn_va) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) return;
+    }
+    auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+    aot_so_prof_detail::SoBbRingEntry& e = aot_so_prof_detail::g_so_bb_ring[aot_so_prof_detail::g_so_bb_ring_head];
+    e.fn_va = fn_va;
+    e.bb_va = bb_va;
+    e.x0 = cpu ? cpu->x[0] : 0ULL;
+    e.x1 = cpu ? cpu->x[1] : 0ULL;
+    e.sp = cpu ? cpu->sp : 0ULL;
+    aot_so_prof_detail::g_so_bb_ring_head = (aot_so_prof_detail::g_so_bb_ring_head + 1U) % aot_so_prof_detail::SO_BB_RING_SIZE;
+    if (aot_so_prof_detail::g_so_bb_ring_count < aot_so_prof_detail::SO_BB_RING_SIZE) {
+        aot_so_prof_detail::g_so_bb_ring_count++;
+    }
+}
+
+void aot_so_bb_ring_reset(void) {
+    aot_so_prof_detail::g_so_bb_ring_head = 0;
+    aot_so_prof_detail::g_so_bb_ring_count = 0;
+}
+
+void aot_so_dump_bb_ring(FILE* out) {
+    if (!out) out = stderr;
+    const size_t count = aot_so_prof_detail::g_so_bb_ring_count;
+    if (count == 0) return;
+    const size_t head = aot_so_prof_detail::g_so_bb_ring_head;
+    std::fprintf(out, "[AOT_SO_BB_RING] last %zu basic blocks (ring capacity %zu):\n",
+                 count, aot_so_prof_detail::SO_BB_RING_SIZE);
+    const size_t start = (count < aot_so_prof_detail::SO_BB_RING_SIZE) ? 0 : head;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t idx = (start + i) % aot_so_prof_detail::SO_BB_RING_SIZE;
+        const auto& e = aot_so_prof_detail::g_so_bb_ring[idx];
+        const char* name = aot_so_resolve_debug_name(e.fn_va, nullptr);
+        std::fprintf(out, "  [%zu] %s bb=0x%llx (fn+0x%llx) x0=0x%llx x1=0x%llx sp=0x%llx\n",
+                     i, name,
+                     static_cast<unsigned long long>(e.bb_va),
+                     static_cast<unsigned long long>(e.bb_va >= e.fn_va ? (e.bb_va - e.fn_va) : 0ULL),
+                     static_cast<unsigned long long>(e.x0),
+                     static_cast<unsigned long long>(e.x1),
+                     static_cast<unsigned long long>(e.sp));
+    }
+}
+
+void aot_so_warn_jt_miss(uint64_t fn_va, uint64_t br_va, uint64_t target_va) {
+    const char* name = aot_so_resolve_debug_name(fn_va, nullptr);
+    std::fprintf(stderr, "[AOT_JT_MISS] %s (va=0x%llx) br=0x%llx missed switch table -> target=0x%llx (falling back to indirect_dispatch)\n",
+                 name,
+                 static_cast<unsigned long long>(fn_va),
+                 static_cast<unsigned long long>(br_va),
+                 static_cast<unsigned long long>(target_va));
 }
 
 } // extern "C"
