@@ -74,3 +74,4 @@ mali_r55p0_pass_runner
 mkarchive.sh
 archive.zip
 corpus_logs/
+docs/*.md
