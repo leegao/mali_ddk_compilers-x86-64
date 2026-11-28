@@ -12,7 +12,7 @@ struct R54p3DebugSymbolEntry {
 
 static constexpr size_t kR54p3DebugSymbolCount = 64066;
 
-static const R54p3DebugSymbolEntry kR54p3DebugSymbols[kR54p3DebugSymbolCount] = {
+static constexpr R54p3DebugSymbolEntry kR54p3DebugSymbols[kR54p3DebugSymbolCount] = {
     {0x00920000U, "__on_dlclose"},
     {0x00920010U, "__emutls_unregister_key"},
     {0x00920020U, "__on_dlclose_late"},
@@ -64096,4 +64096,36 @@ static inline const char* r54p3_lookup_debug_symbol_by_va(uint64_t fn_va) {
         else hi = mid;
     }
     return nullptr;
+}
+
+// Compile-time name -> RVA resolution.
+//
+// The table above is sorted by RVA (not by name), so a name lookup cannot
+// binary-search; this is a constexpr linear scan instead. Because it is
+// constexpr, `r54p3_rva_by_name("foo")` used in a constant expression (e.g.
+// `IMAGE_BASE + r54p3_rva_by_name("foo")`) is evaluated at compile time — the
+// 64k-entry scan never runs at runtime.
+//
+// Returns 0 when the name is not present. 0 is not a valid RVA in this image,
+// so a missing/typo'd symbol yields IMAGE_BASE + 0 and fails loudly at the call
+// rather than silently dispatching to the wrong function.
+namespace r54p3_detail {
+
+constexpr bool r54p3_str_eq(const char* a, const char* b) {
+    while (*a != '\0' && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+constexpr uint32_t r54p3_find_rva(const char* name) {
+    for (size_t i = 0; i < kR54p3DebugSymbolCount; ++i) {
+        if (r54p3_str_eq(kR54p3DebugSymbols[i].name, name))
+            return kR54p3DebugSymbols[i].rva;
+    }
+    return 0;
+}
+
+} // namespace r54p3_detail
+
+constexpr uint32_t r54p3_rva_by_name(const char* name) {
+    return r54p3_detail::r54p3_find_rva(name);
 }

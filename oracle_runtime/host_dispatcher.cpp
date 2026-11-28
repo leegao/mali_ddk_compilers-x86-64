@@ -13,6 +13,7 @@
 #define CMPBE_LAYOUT_R54P3 1
 #include "mali_icd_internal.h"
 #include "cmpbe_chunks.h"
+#include "generated/r54p3_debug_symbols.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -152,29 +153,29 @@ int host_dispatch_compile_and_deserialize(
             cpu->x[1] = alloc_fn;
             cpu->x[2] = free_fn;
             cpu->x[30] = 0xF000FFF0ULL;
-            aot_indirect_dispatch(cpu, IMAGE_BASE + 0x01e09ea0ULL); // _essl_mempool_tracker_init
+            aot_indirect_dispatch(cpu, IMAGE_BASE + r54p3_rva_by_name("_essl_mempool_tracker_init"));
 
             cpu->x[0] = reinterpret_cast<uint64_t>(mempool);
             cpu->x[1] = 0;
             cpu->x[2] = reinterpret_cast<uint64_t>(tracker);
             cpu->x[30] = 0xF000FFF0ULL;
-            aot_indirect_dispatch(cpu, IMAGE_BASE + 0x01e09b80ULL); // _essl_mempool_init
+            aot_indirect_dispatch(cpu, IMAGE_BASE + r54p3_rva_by_name("_essl_mempool_init"));
 
             if (cpu->x[0] == 0) {
                 cpu->x[0] = reinterpret_cast<uint64_t>(stream);
-                cpu->x[1] = IMAGE_BASE + 0x01e09d10ULL;
+                cpu->x[1] = IMAGE_BASE + r54p3_rva_by_name("_essl_mempool_alloc");
                 cpu->x[2] = 0;
                 cpu->x[3] = 0;
                 cpu->x[4] = mbs2_ptr;
                 cpu->x[5] = mbs2_len;
                 cpu->x[30] = 0xF000FFF0ULL;
-                aot_indirect_dispatch(cpu, IMAGE_BASE + 0x02f0bf40ULL); // cmpbe_chunk_stream_init_for_read
+                aot_indirect_dispatch(cpu, IMAGE_BASE + r54p3_rva_by_name("cmpbe_chunk_stream_init_for_read"));
 
                 *reinterpret_cast<uint64_t*>(stream + 0x20) = reinterpret_cast<uint64_t>(mempool);
                 cpu->x[0] = reinterpret_cast<uint64_t>(stream);
                 cpu->x[1] = reinterpret_cast<uint64_t>(&parsed_mbs2);
                 cpu->x[30] = 0xF000FFF0ULL;
-                aot_indirect_dispatch(cpu, IMAGE_BASE + 0x02f0bf80ULL); // cmpbe_chunk_read_MBS2
+                aot_indirect_dispatch(cpu, IMAGE_BASE + r54p3_rva_by_name("cmpbe_chunk_read_MBS2"));
 
                 if (cpu->x[0] == 0) {
                     *mbs2_out = reinterpret_cast<const cmpbe_chunk_MBS2*>(parsed_mbs2);
