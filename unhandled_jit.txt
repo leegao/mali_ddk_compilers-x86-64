@@ -1,22 +1,32 @@
 # <rva> <name> <hits> <first_lr> <caller_rva>
+0x009562f0 vulkan::begin_input::~begin_input()      1        0x00aceb00 0x00aceaa0
 0x00956340 hal::halp::command_list_base::~command_list_base() 1        0x024fafb8 0x024fac98
 0x00acd4b0 llvm::detail::PassModel<llvm::Function, llvm::EarlyCSEPass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) 1        0x02df28e4 0x02df2748
 0x00acd4d0 llvm::detail::PassModel<llvm::Function, llvm::EarlyCSEPass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::name(...) 2        0x00aced60 0x00acecd0
+0x00acd9c0 llvm::SetVector<llvm::BasicBlock*, std::__1::vector<llvm::BasicBlock*, std::__1::allocator<llvm::BasicBlock*> >, llvm::DenseSet<llvm::BasicBlock*, llvm::DenseMapInfo<llvm::BasicBlock*, void> > >::~SetVector(...) 2        0x01ea8c98 0x01ea8a90
 0x00ad0fd0 llvm::IRBuilderBase::CreateAlloca(llvm::Type*, llvm::Value*, llvm::Twine const&) 9        0x01c8e100 0x01c8e090
 0x00ad2300 llvm::IRBuilderBase::CreateMul(llvm::Value*, llvm::Value*, llvm::Twine const&, bool, bool) 10       0x022ba424 0x022b8340
 0x00afee40 llvm::IRBuilderBase::CreateAlignedLoad(...) 205      0x01c9111c 0x01c90f20
 0x00b29b30 llvm::IRBuilderBase::CreatePHI(llvm::Type*, unsigned int, llvm::Twine const&) 60       0x01c9672c 0x01c966a0
+0x00b2a7c0 bool llvm::DenseMapBase<llvm::DenseMap<clang::Type const*, clang::TypeInfo, llvm::DenseMapInfo<clang::Type const*, void>, llvm::detail::DenseMapPair<clang::Type const*, clang::TypeInfo> >, clang::Type const*, clang::TypeInfo, llvm::DenseMapInfo<clang::Type const*, void>, llvm::detail::DenseMapPair<clang::Type const*, clang::TypeInfo> >::LookupBucketFor<clang::Type const*>(...) 203      0x02bdfd0c 0x02bdfc40
 0x00b2b230 llvm::IRBuilderBase::CreateAnd(llvm::Value*, llvm::Value*, llvm::Twine const&) 2        0x022d7294 0x022d06e0
 0x00b50510 llvm::IRBuilderBase::CreateXor(llvm::Value*, llvm::Value*, llvm::Twine const&) 1        0x01c8d868 0x01c8d810
 0x00b50650 llvm::IRBuilderBase::CreateNot(llvm::Value*, llvm::Twine const&) 2        0x01c8d710 0x01c8d6e0
+0x00c08710 llvm::SetVector<clang::Module*, std::__1::vector<clang::Module*, std::__1::allocator<clang::Module*> >, llvm::DenseSet<clang::Module*, llvm::DenseMapInfo<clang::Module*, void> > >::insert(...) 72       0x01ea8c48 0x01ea8a90
+0x00c64fe0 llvm::DataLayout::getTypeAllocSize(llvm::Type*) const 12       0x022658d0 0x02264410
+0x00c70b40 llvm::IRBuilderBase::CreateInBoundsGEP(...) 14       0x02266458 0x02264410
 0x00c77cf0 llvm::IRBuilderBase::CreatePointerBitCastOrAddrSpaceCast(...) 11       0x022869c0 0x02286920
 0x00c82250 llvm::IRBuilderBase::CreateCall(...)     8        0x02de9f50 0x02de9e6c
 0x00c82890 llvm::IRBuilderBase::InsertPointGuard::~InsertPointGuard() 91       0x022ba54c 0x022b8340
 0x00c9ad30 llvm::IRBuilderBase::CreateLShr(llvm::Value*, llvm::Value*, llvm::Twine const&, bool) 229      0x01c86cac 0x01c86c50
 0x00c9b020 llvm::IRBuilderBase::CreateAShr(llvm::Value*, llvm::Value*, llvm::Twine const&, bool) 194      0x01c869ec 0x01c86990
+0x00c9b630 llvm::IRBuilderBase::CreateGEP(...)      2        0x02266420 0x02264410
 0x00cb14b0 llvm::IRBuilderBase::CreateGEP(llvm::Type*, llvm::Value*, llvm::Value*, llvm::Twine const&) 7        0x01c85924 0x01c85880
+0x00cc7070 llvm::SmallVectorImpl<clang::Stmt const*>::resize(unsigned long) 288      0x0270dc20 0x0270cf80
 0x00cc7380 bool llvm::DenseMapBase<llvm::SmallDenseMap<clang::VarDecl const*, clang::FieldDecl*, 4u, llvm::DenseMapInfo<clang::VarDecl const*, void>, llvm::detail::DenseMapPair<clang::VarDecl const*, clang::FieldDecl*> >, clang::VarDecl const*, clang::FieldDecl*, llvm::DenseMapInfo<clang::VarDecl const*, void>, llvm::detail::DenseMapPair<clang::VarDecl const*, clang::FieldDecl*> >::LookupBucketFor<clang::VarDecl const*>(...) 1        0x0291cb88 0x0291c5c0
 0x00ce8480 llvm::SlotIndex& llvm::SmallVectorTemplateBase<llvm::SlotIndex, true>::growAndEmplaceBack<llvm::SlotIndex&>(...) 1        0x028b6be8 0x028b67f0
+0x00ce88e0 llvm::DenseMap<clang::Decl const*, clang::CodeGen::Address, llvm::DenseMapInfo<clang::Decl const*, void>, llvm::detail::DenseMapPair<clang::Decl const*, clang::CodeGen::Address> >::shrink_and_clear(...) 92       0x025884f4 0x025884c0
+0x00d42b80 clang::AtomicScopeHIPModel::getFallBackValue() const 2        0x02786300 0x027861c0
 0x00d61be0 std::__1::pair<llvm::DenseMapIterator<clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*> >, clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) 17       0x029129d8 0x02912880
 0x00d6d740 std::__1::pair<llvm::DenseMapIterator<llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int> >, llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int> >::try_emplace<unsigned int>(...) 1        0x02ba3918 0x02ba3860
 0x00d87460 llvm::APInt::getSignedMaxValue(unsigned int) 15       0x02c06c60 0x02c05b90
@@ -26,6 +36,7 @@
 0x00da3030 llvm::operator-(llvm::APInt)             87       0x02b067a0 0x02b04e90
 0x00ecb8c0 llvm::AAResults::Model<llvm::SCEVAAResult>::getArgModRefInfo(...) 90       0x02afaf68 0x02afacf0
 0x00ede660 char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<unsigned int>(...) 1918     0x024fe6d0 0x024fe6a4
+0x00f61b80 llvm::SmallVectorTemplateBase<clang::SourceLocation, true>::push_back(clang::SourceLocation) 5        0x01ea0a90 0x01e9ee70
 0x0103a1e0 llvm::Attribute* llvm::SmallVectorImpl<llvm::Attribute>::insert_one_impl<llvm::Attribute>(...) 16       0x02cef56c 0x02cef480
 0x010a4b70 llvm::APInt::isPowerOf2() const          6        0x0229d19c 0x0229cad0
 0x010acd40 llvm::APInt::operator==(unsigned long) const 1247     0x0228ed94 0x0228ea60
@@ -33,6 +44,7 @@
 0x010b85c0 llvm::APInt::isStrictlyPositive() const  133      0x02c0a000 0x02c09970
 0x010c2650 llvm::APInt::isMaxSignedValue() const    12       0x02b518c4 0x02b51710
 0x010c3420 llvm::APInt::logBase2() const            133      0x02c0a2d8 0x02c09970
+0x01199160 llvm::DenseMapBase<llvm::DenseMap<clang::EnumDecl const*, llvm::APInt, llvm::DenseMapInfo<clang::EnumDecl const*, void>, llvm::detail::DenseMapPair<clang::EnumDecl const*, llvm::APInt> >, clang::EnumDecl const*, llvm::APInt, llvm::DenseMapInfo<clang::EnumDecl const*, void>, llvm::detail::DenseMapPair<clang::EnumDecl const*, llvm::APInt> >::grow(...) 203      0x02bdfcfc 0x02bdfc40
 0x01331670 llvm::operator^(llvm::APInt, llvm::APInt const&) 20       0x02cfa368 0x02cf92c0
 0x0139d5e0 llvm::Optional<llvm::APInt>::operator=(llvm::APInt&&) 49       0x02b0687c 0x02b04e90
 0x01473f40 bool llvm::DenseMapBase<llvm::SmallDenseMap<clang::DeclContext*, llvm::detail::DenseSetEmpty, 16u, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >, clang::DeclContext*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >::LookupBucketFor<clang::DeclContext*>(...) 63       0x01473f18 0x01473da0
@@ -42,6 +54,7 @@
 0x01789c80 llvm::APInt::isSameValue(llvm::APInt const&, llvm::APInt const&) 1271     0x02b56ae8 0x02b56150
 0x0187d750 char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<unsigned long>(...) 1596     0x02d22010 0x02d21f70
 0x0190e710 llvm::APInt::abs() const                 419      0x02b5e460 0x02b5e0d0
+0x01951260 clang::ParentMap::~ParentMap()           1        0x02865d9c 0x028643c0
 0x01c80dd0 LIR2LLVMConverter::CreateOvlIntrinsicCall(...) 2        0x01c9aac0 0x01c9a8f0
 0x01c80ea0 LIR2LLVMConverter::CreateOvlIntrinsicCall(...) 3        0x01c86b3c 0x01c86ae0
 0x01c86350 LIR2LLVMConverter::convert_minmax(cmpbe_node const*) 12       0x01c83ebc 0x01c83d10
@@ -140,6 +153,9 @@
 0x01dc9230 cmpbe_build_symbol_init                  6        0x01d36c70 0x01d36590
 0x01dc9bb0 cmpbe_bytes_to_type_bits                 30       0x01d37be0 0x01d36590
 0x01dd7360 cutils_math_gcd                          16       0x01d38428 0x01d38380
+0x01dddec0 cmpbe_chunk_cpp_print_TPGE               11       0x01dddc28 0x01ddd790
+0x01dde530 cmpbe_chunk_cpp_print_TPSE               11       0x01dddc60 0x01ddd790
+0x01dde660 cmpbe_chunk_cpp_print_FCST               41       0x01dde804 0x01dde710
 0x01ddfac0 spir2lir::SPIR2LIR::build_remainder(...) 1        0x01deaa5c 0x01de9190
 0x01ddfe50 spir2lir::SPIR2LIR::build_shift(unsigned int, spv::Op, cmpbe_node*, cmpbe_node*) 48       0x01deae20 0x01de9190
 0x01de2530 spir2lir::SPIR2LIR::create_simple_node(spv::Op, cmpbe_bb*, unsigned int) 2        0x01de26e8 0x01de25d0
@@ -159,10 +175,69 @@
 0x01e05f30 spir2lir::SPIR2LIR::expand_memcpy(unsigned int, unsigned int, unsigned int, bool) 102      0x01deee3c 0x01de9190
 0x01e08aa0 code_to_str                              1        0x01e091e0 0x01e09040
 0x01e26550 gen2(...)                                1        0x01c7c81c 0x01c7c140
+0x01e4e0f0 (anonymous namespace)::ValhallAsmPrinter::emitGlobalVariable(llvm::GlobalVariable const*) 6        0x023bb0a4 0x023baef0
 0x01e65df0 llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > >, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > > > >, llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > >, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > > > >::moveFromOldBuckets(...) 16       0x01e65d50 0x01e65ce0
+0x01e74920 std::__1::pair<llvm::Valhall::DepSlot, llvm::Mali::LiveRange>& llvm::SmallVectorTemplateBase<std::__1::pair<llvm::Valhall::DepSlot, llvm::Mali::LiveRange>, false>::growAndEmplaceBack<llvm::Valhall::DepSlot, llvm::Mali::LiveRange const&>(...) 1        0x01e6bda8 0x01e6bc10
+0x01e7cdb0 llvm::DenseMapBase<llvm::DenseMap<llvm::MachineBasicBlock const*, llvm::SmallVector<llvm::Valhall::InstrData, 8u>, llvm::DenseMapInfo<llvm::MachineBasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::MachineBasicBlock const*, llvm::SmallVector<llvm::Valhall::InstrData, 8u> > >, llvm::MachineBasicBlock const*, llvm::SmallVector<llvm::Valhall::InstrData, 8u>, llvm::DenseMapInfo<llvm::MachineBasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::MachineBasicBlock const*, llvm::SmallVector<llvm::Valhall::InstrData, 8u> > >::moveFromOldBuckets(...) 1        0x01e6ca64 0x01e6bc10
+0x01e7cf70 llvm::SmallVectorImpl<llvm::Valhall::InstrData>::operator=(...) 47       0x01e7cee8 0x01e7cdb0
+0x01e85a40 llvm::df_iterator<llvm::Inverse<llvm::MachineBasicBlock*>, llvm::df_iterator_default_set<llvm::MachineBasicBlock*, 8u>, false, llvm::GraphTraits<llvm::Inverse<llvm::MachineBasicBlock*> > >::skipChildren(...) 33       0x023fd23c 0x023fcea0
+0x01e8c3b0 decltype(...)                            3        0x01f423c4 0x01f42230
+0x01e8f300 decltype(...)                            2        0x01e8dc8c 0x01e8cfb0
+0x01e8f3f0 decltype(...)                            10       0x01e8d774 0x01e8cfb0
+0x01e8f450 decltype(...)                            8        0x01e8d774 0x01e8cfb0
+0x01e8f490 decltype(...)                            10       0x01e8f438 0x01e8f3f0
+0x01e8f540 (anonymous namespace)::OpdSubReg& llvm::SmallVectorTemplateBase<(anonymous namespace)::OpdSubReg, true>::growAndEmplaceBack<llvm::MachineOperand*&, unsigned int&>(llvm::MachineOperand*&, unsigned int&) 2        0x01e8dabc 0x01e8cfb0
+0x01e90ff0 (anonymous namespace)::AllocationConstraints::resolve(llvm::Valhall::NewFAUAllocation&, llvm::Valhall::ConstantLimits const&, llvm::TargetInstrInfo const&, llvm::TargetRegisterInfo const&) const::$_0::operator()(llvm::Valhall::NewFAUAllocation&, llvm::Valhall::ConstantLimits&, (anonymous namespace)::AllocationConstraint const&, (anonymous namespace)::AllocationConstraint const&) const 12       0x01e8e730 0x01e8cfb0
+0x01e91970 decltype(...)                            12       0x01e8e0e0 0x01e8cfb0
+0x01e91fd0 decltype(...)                            12       0x01e91248 0x01e90ff0
+0x01e92c00 llvm::Valhall::getCommonFAUSuperReg(...) 6        0x01e8d860 0x01e8cfb0
+0x01e948d0 decltype(...)                            18       0x01e94844 0x01e947c0
+0x01e948f0 decltype(...)                            22       0x01e94844 0x01e947c0
+0x01e9ed40 (anonymous namespace)::getConstant(llvm::MachineOperand const&, llvm::MachineRegisterInfo const*) 251      0x01e99d5c 0x01e98e50
+0x01ea6540 (anonymous namespace)::ValhallGlobalOutputModifiers::analyzeNegate(llvm::MachineInstr&, llvm::Valhall::FamId, llvm::Valhall::ModId) 10       0x01ea4988 0x01ea36a0
+0x01ea78b0 (anonymous namespace)::attachClampModifier(llvm::MachineInstr&, llvm::Valhall::ModId) 4        0x01ea38bc 0x01ea36a0
+0x01ea7b50 bool (...)                               4        0x01ea3864 0x01ea36a0
+0x01ea7ed0 std::__1::__function::__func<(...)       4        0x01ea7c68 0x01ea7b50
+0x01ea8a90 llvm::Valhall::isConstant(...)           145      0x01ea5c68 0x01ea36a0
+0x01ea8ed0 llvm::Valhall::isConstant(...)           2        0x01ea8c70 0x01ea8a90
+0x01ea8f50 void llvm::SetVector<llvm::MachineInstr*, std::__1::vector<llvm::MachineInstr*, std::__1::allocator<llvm::MachineInstr*> >, llvm::DenseSet<llvm::MachineInstr*, llvm::DenseMapInfo<llvm::MachineInstr*, void> > >::insert<std::__1::__wrap_iter<llvm::MachineInstr* const*> >(...) 1        0x01ea8c84 0x01ea8a90
+0x01eb45c0 llvm::ValhallTargetLowering::LowerBitwiseOp64(llvm::SDValue, llvm::SelectionDAG&) const 2        0x01eae4d4 0x01ead6e0
+0x01eb72f0 llvm::ValhallTargetLowering::LowerGlobalID(llvm::SDValue, llvm::SelectionDAG&) const 3        0x01eb27a0 0x01eb1700
+0x01eb8680 llvm::Mali::FormatConvIntrinsic::isSigned(unsigned int) 8        0x01eb17f8 0x01eb1700
+0x01eb9f30 llvm::APInt llvm::Valhall::ModWrapper::encodeAPInt<llvm::Valhall::ModId>(llvm::Valhall::ModId) 53       0x01f7e838 0x01f7e780
+0x01ebfba0 llvm::ValhallTargetLowering::BuildSDIVPow2(...) 4        0x0260e564 0x0260e230
+0x01ec0120 llvm::ValhallTargetLowering::isCheapToSpeculateCtlz() const 2        0x02704cdc 0x02703d90
+0x01ec01d0 llvm::TargetLoweringBase::hasAndNot(llvm::SDValue) const 7        0x0261e2fc 0x0261dc80
+0x01ec0c00 llvm::TargetLowering::isReassocProfitable(...) 33       0x0260bb38 0x0260ba00
+0x01ed05c0 selectMoveImm64(llvm::Valhall::ValhallMIBuilder&, unsigned int, long) 1        0x01ecdd04 0x01ec40e0
 0x01ed0f20 _ZNSt3__14nextB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_NS_15iterator_traitsIS6_E15difference_typeE 1        0x02826d70 0x02826880
 0x01ef1190 llvm::MachineRegisterInfo::use_nodbg_empty(llvm::Register) const 1        0x0282743c 0x02826880
+0x01efb2d0 llvm::Valhall::ValhallInstrInfo::isWorthBreakingCriticalEdge(...) 8        0x027dcb90 0x027dcb50
+0x01efe010 llvm::Valhall::ValhallInstrInfo::areMemAccessesDisjoint(...) 38       0x027a1898 0x027a16b0
+0x01efe060 llvm::Valhall::ValhallInstrInfo::needsWarpInvariance(...) 11332    0x01efe284 0x01efe1b0
+0x01efe1b0 llvm::Valhall::ValhallInstrInfo::cantChangeControlDependency(...) 5815     0x02786770 0x027861c0
+0x01efee70 llvm::Valhall::ValhallInstrInfo::canAttachClampModifier(...) 4        0x01ea7ef8 0x01ea7ed0
+0x01eff750 llvm::TargetInstrInfo::getMemOperandAACheckLimit() const 38       0x027a1990 0x027a16b0
+0x01eff7f0 llvm::TargetInstrInfo::createPHIDestinationCopy(...) 45       0x027e7ae4 0x027e6bf0
+0x01eff8f0 llvm::TargetInstrInfo::createPHISourceCopy(...) 204      0x027e8de8 0x027e6bf0
+0x01f07610 void std::__1::__stable_sort<std::__1::_ClassicAlgPolicy, llvm::ValhallFrameLowering::orderFrameObjects(...) 1        0x01f065b4 0x01f064f0
+0x01f15a70 llvm::Mali::detail::MatchOperand<llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch> >::match(...) 82       0x01f210f0 0x01f201f0
 0x01f15ec0 llvm::MachineRegisterInfo::use_nodbg_operands(llvm::Register) const 1        0x02827470 0x02826880
+0x01f1ad50 bool llvm::Mali::Binder<llvm::MachineOperand*, llvm::Mali::Binder<llvm::MachineInstr*, llvm::Mali::MatchOneUse<llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::BinderRegSubReg<std::__1::tuple<llvm::Register&, unsigned int&>, llvm::Mali::MatchSrc<llvm::Mali::MatchRegister> >&, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > > > >::match<llvm::MachineOperand&>(...) 10       0x01f0fcd4 0x01f0bba0
+0x01f1afd0 llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > llvm::Mali::m_MInstr<llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >(...) 82       0x01f0e7bc 0x01f0bba0
+0x01f1b150 llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > llvm::Mali::m_MInstr<llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >(...) 82       0x01f0ebe0 0x01f0bba0
+0x01f1b2b0 llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::MachineInstr*, llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > llvm::Mali::m_MInstr<llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::MachineInstr*, llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >(...) 27       0x01f10878 0x01f0bba0
+0x01f1b460 bool llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >::match<llvm::MachineInstr*&>(...) 41       0x01f0e88c 0x01f0bba0
+0x01f1b840 bool llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >::match<llvm::MachineInstr*&>(...) 55       0x01f0ebf0 0x01f0bba0
+0x01f1ba00 llvm::Mali::detail::MatchOperand<llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >::match(...) 27       0x01f0ebf0 0x01f0bba0
+0x01f1bc40 bool llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<llvm::Register, llvm::Mali::MatchSrc<llvm::Mali::MatchNoSubregister> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::Binder<llvm::MachineInstr*, llvm::Mali::MatchMI<llvm::Mali::MatchOpcode, llvm::Mali::Binder<unsigned long, llvm::Mali::MatchSrc<llvm::Mali::MatchImmediate> >, llvm::Mali::MatchModifier<llvm::Mali::IdentityMatch>, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > > >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> >, llvm::Mali::MatchModifier<llvm::Mali::MatchDefaultMod<llvm::Valhall::ModWrapper> > >::match<llvm::MachineInstr*&>(...) 27       0x01f10888 0x01f0bba0
+0x01f27db0 (anonymous namespace)::ValhallPeepholeOptimizer::optimizeCSEL(llvm::MachineInstr&)::$_3::operator()(llvm::MachineOperand const&, llvm::MachineInstr&, unsigned int) const 106      0x01f2281c 0x01f201f0
+0x01f27fc0 (anonymous namespace)::ValhallPeepholeOptimizer::rewriteFMUL(llvm::MachineInstr&)::$_1::operator()(unsigned long, float) const 8        0x01f23ec4 0x01f201f0
+0x01f30650 llvm::SmallVectorImpl<llvm::IntervalMapImpl::NodeRef>::swap(...) 24       0x0274c920 0x0274c810
+0x01f43fb0 (anonymous namespace)::tryConstrainReg(llvm::MachineInstr&, unsigned int, llvm::Valhall::OperandMapping::OperandKind, llvm::Valhall::OperandMapping::OperandKind) 4        0x01f43264 0x01f42ad0
+0x01f486f0 (anonymous namespace)::Vectorize::all(llvm::Valhall::ValhallInstrInfo const&, llvm::Valhall::ValhallRegisterInfo const&, llvm::SmallVectorImpl<(anonymous namespace)::MemInfo> const&, llvm::BitVector&) 456      0x01f45930 0x01f448c0
+0x01f49160 (anonymous namespace)::commitVecs(llvm::MachineFunction&, llvm::MachineFrameInfo&, llvm::ValhallFrameLowering const&, llvm::Mali::MaliMachineFunctionInfo const*, llvm::Valhall::ValhallInstrInfo const&, llvm::Valhall::ValhallRegisterInfo const&, (anonymous namespace)::State&, llvm::SmallVectorImpl<(anonymous namespace)::Vectorize::VecInfo> const&, llvm::SmallVectorImpl<int>&, llvm::SmallVectorImpl<int>&) 456      0x01f45968 0x01f448c0
+0x01f59420 llvm::ValhallTargetMachine::hasTLSAddressHashingSupport() const 23       0x026c51b4 0x026c5130
 0x01f62e20 llvm::detail::PassModel<llvm::Function, llvm::Mali::MaliStoreLoadForwarding, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) 1        0x02df28e4 0x02df2748
 0x01f62ec0 llvm::detail::PassModel<llvm::Function, llvm::Mali::MaliStoreLoadForwarding, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::name(...) 2        0x00aced60 0x00acecd0
 0x01f641b0 llvm::detail::PassModel<llvm::Function, llvm::LoopVectorizePass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) 1        0x02df28e4 0x02df2748
@@ -171,10 +246,30 @@
 0x01f67e20 llvm::TargetTransformInfo::Model<ValhallTTIImpl>::isProfitableToHoist(llvm::Instruction*) 4        0x02a63dec 0x02a63af0
 0x01f684f0 llvm::TargetTransformInfo::Model<ValhallTTIImpl>::getCmpSelInstrCost(...) 1        0x02bf5358 0x02bf5340
 0x01f69a20 llvm::TargetTransformInfo::Model<ValhallTTIImpl>::hasClampOutputModifier(...) 24       0x02279944 0x02279360
+0x01f6a100 llvm::TargetLoweringBase::rangeFitsInWord(...) 11       0x028ad3cc 0x028ad1dc
 0x01f6bc10 llvm::BasicTTIImplBase<llvm::Mali::MaliTTIImpl>::getCmpSelInstrCost(...) 431      0x01f68500 0x01f684f0
 0x01f6c0b0 llvm::BasicTTIImplBase<llvm::Mali::MaliTTIImpl>::getMemoryOpCost(...) 7        0x01f6dbc4 0x01f6d440
+0x01f7a530 (anonymous namespace)::ValhallDAGToDAGISel::SelectVectorCode(llvm::SDValue)::$_0::operator()(unsigned int, unsigned int, unsigned int) const 1        0x01f73a88 0x01f730a0
+0x01f7aad0 selectBuildVector4x8(...)                1        0x01f74680 0x01f730a0
+0x01f7bd10 mkvec2x8(...)                            2        0x01f7b13c 0x01f7aad0
+0x01f7dec0 (anonymous namespace)::ValhallDAGToDAGISel::shouldHaveEIStream(llvm::SDNode const*) const 19       0x01f75d94 0x01f75570
+0x01f7e780 (anonymous namespace)::ValhallDAGToDAGISel::SelectCSelIntCC(llvm::SDValue, (anonymous namespace)::ValhallDAGToDAGISel::Sign, unsigned int, llvm::SDValue&) 94       0x025cccc8 0x025c9e30
+0x01f896d0 llvm::DenseMap<unsigned int, unsigned int, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseMapPair<unsigned int, unsigned int> >::shrink_and_clear(...) 81       0x01f850dc 0x01f85080
 0x01f9a770 llvm::SelectInst* llvm::IRBuilderBase::Insert<llvm::SelectInst>(...) 33       0x022eee58 0x022edfd0
+0x01f9d840 bool llvm::DenseMapBase<llvm::DenseMap<llvm::SUnit const*, llvm::BitVector, llvm::DenseMapInfo<llvm::SUnit const*, void>, llvm::detail::DenseMapPair<llvm::SUnit const*, llvm::BitVector> >, llvm::SUnit const*, llvm::BitVector, llvm::DenseMapInfo<llvm::SUnit const*, void>, llvm::detail::DenseMapPair<llvm::SUnit const*, llvm::BitVector> >::LookupBucketFor<llvm::SUnit const*>(...) 3        0x02855458 0x02854010
+0x01f9d8e0 llvm::DenseMapBase<llvm::DenseMap<llvm::SUnit const*, llvm::BitVector, llvm::DenseMapInfo<llvm::SUnit const*, void>, llvm::detail::DenseMapPair<llvm::SUnit const*, llvm::BitVector> >, llvm::SUnit const*, llvm::BitVector, llvm::DenseMapInfo<llvm::SUnit const*, void>, llvm::detail::DenseMapPair<llvm::SUnit const*, llvm::BitVector> >::grow(...) 3        0x02855448 0x02854010
+0x01fba210 llvm::Valhall::NewFAUAllocation::set(llvm::Valhall::RangeTy, llvm::Valhall::RangeTy) 1        0x01fbd8a8 0x01fbd320
+0x01fba5e0 llvm::Valhall::NewFAUAllocation::MCRegRangeFAUMemIterator::initFAUMemIter() 11       0x01e8df10 0x01e8cfb0
+0x01fba6b0 llvm::Valhall::NewFAUAllocation::find_begin(...) 2        0x01fc0f74 0x01fc0f20
+0x01fbb5f0 llvm::Valhall::NewFAUAllocation::allocImpl(...) 10       0x01fc0ddc 0x01fc0cb0
+0x01fbd320 llvm::Valhall::NewFAUAllocation::join(...) 12       0x01e920a0 0x01e91fd0
+0x01fc08f0 llvm::Valhall::NewFAUAllocation::MCRegisterIterator::operator++() 1        0x01fc1030 0x01fc0f20
+0x01fc0cb0 llvm::Optional<std::__1::tuple<llvm::MCRegister, unsigned int, unsigned int, unsigned int> > tryReuseForSlotJoin<std::__1::variant<std::__1::monostate, llvm::Valhall::PilotVar, llvm::Valhall::UniformVar, unsigned int>&, llvm::Valhall::RangeTy&>(...) 12       0x01fbd45c 0x01fbd320
+0x01fc0f20 llvm::Optional<std::__1::tuple<llvm::MCRegister, unsigned int, unsigned int, unsigned int> > tryReuseForSlotJoin<llvm::Valhall::RangeTy&, std::__1::variant<std::__1::monostate, llvm::Valhall::PilotVar, llvm::Valhall::UniformVar, unsigned int>&>(...) 2        0x01fbd4a8 0x01fbd320
+0x01fcb210 llvm::Valhall::insertNopBefore(...)      10       0x01e6d748 0x01e6bc10
 0x01fe9760 char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<bool>(...) 249      0x02c7351c 0x02c734e8
+0x01ff33d0 llvm::Valhall::ValhallRegisterInfo::eliminateFrameIndex(...) 150      0x027fb214 0x027fa6e0
+0x01ff3ed0 llvm::Valhall::ValhallRegisterInfo::eliminateFrameIndexImpl(...) 150      0x027fb214 0x027fa6e0
 0x02031720 llvm::detail::AnalysisPassModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator>::run(...) 1        0x02df30c0 0x02df2fcc
 0x02031860 llvm::detail::AnalysisResultModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::BlockFrequencyInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::~AnalysisResultModel(...) 1        0x0206a914 0x0206a810
 0x02031890 llvm::detail::AnalysisResultModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::BlockFrequencyInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::invalidate(...) 1        0x02df2be4 0x02df2ad0
@@ -190,6 +285,7 @@
 0x0206c470 llvm::detail::AnalysisResultModel<llvm::Function, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::~AnalysisResultModel(...) 1        0x02c35940 0x02c358fc
 0x0206c570 llvm::detail::AnalysisResultModel<llvm::Function, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::invalidate(...) 1        0x02df2be4 0x02df2ad0
 0x020a5100 llvm::IRBuilderBase::CreateAlloca(llvm::Type*, unsigned int, llvm::Value*, llvm::Twine const&) 19       0x022ba49c 0x022b8340
+0x020c2420 llvm::User** llvm::SmallVectorImpl<llvm::User*>::insert<llvm::Value::user_iterator_impl<llvm::User>, void>(...) 1908     0x02bd4114 0x02bd3fd0
 0x020fcb50 llvm::APInt::operator!=(unsigned long) const 1608     0x02c131d0 0x02c11c40
 0x02107450 llvm::ConstantRange::getSingleElement() const 33       0x02cfd244 0x02cfd050
 0x0212faa0 llvm::CallBase::onlyReadsMemory(unsigned int) const 36       0x02b04810 0x02b04410
@@ -199,8 +295,15 @@
 0x021602d0 bool llvm::DenseMapBase<llvm::DenseMap<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >, unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >::LookupBucketFor<unsigned int>(...) 17       0x021602bc 0x02160180
 0x02160380 llvm::DenseMap<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >::grow(...) 17       0x021602ac 0x02160180
 0x02169120 bool llvm::DenseMapBase<llvm::SmallDenseMap<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, llvm::detail::DenseSetEmpty, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, void>, llvm::detail::DenseSetPair<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> > >, std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, void>, llvm::detail::DenseSetPair<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> > >::LookupBucketFor<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> >(...) 2        0x02bb1b34 0x02bb1b10
+0x02169280 llvm::SmallDenseMap<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, llvm::detail::DenseSetEmpty, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, void>, llvm::detail::DenseSetPair<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> > >::grow(...) 21       0x02bb1c04 0x02bb1b10
+0x0217c8b0 llvm::EquivalenceClasses<llvm::PointerUnion<(...) 14       0x02bde888 0x02bde410
+0x0219d720 llvm::Instruction::setDebugLoc(llvm::DebugLoc) 4        0x026fea90 0x026fd5d0
+0x021c8380 llvm::Optional<llvm::ConstantRange>::~Optional() 60       0x02bb9d70 0x02bb8010
+0x021f234c llvm::SmallVectorImpl<unsigned long>::assign(unsigned long, unsigned long) 11       0x028ad414 0x028ad1dc
+0x021fe294 std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>& llvm::SmallVectorImpl<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*> >::emplace_back<llvm::BasicBlock*&, llvm::BasicBlock*&>(...) 7        0x029587d0 0x02958588
 0x02201e04 bool llvm::DenseMapBase<llvm::DenseMap<llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >, llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >::LookupBucketFor<llvm::Use*>(...) 27       0x0250e328 0x0250e2fc
 0x02201e9c llvm::DenseMap<llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >::grow(...) 9        0x0250e44c 0x0250e2fc
+0x022029a8 llvm::APInt::clearUnusedBits()           1        0x02c6373c 0x02c63650
 0x02203cd0 void llvm::SmallVectorImpl<llvm::Value*>::append<llvm::Use*, void>(llvm::Use*, llvm::Use*) 135      0x02265480 0x02264410
 0x02203d54 llvm::CallBase::getNumOperandBundles() const 88       0x025137cc 0x025137b4
 0x0225c550 llvm::Negator::Negate(bool, llvm::Value*, llvm::InstCombinerImpl&) 869      0x022f97d8 0x022f9590
@@ -213,8 +316,10 @@
 0x02260d50 llvm::InstCombinerImpl::FoldOpIntoSelect(llvm::Instruction&, llvm::SelectInst*) 233      0x02262438 0x02262400
 0x022612c0 llvm::InstCombinerImpl::foldOpIntoPhi(llvm::Instruction&, llvm::PHINode*) 398      0x02262464 0x02262400
 0x02261f50 llvm::InstCombinerImpl::InsertNewInstBefore(llvm::Instruction*, llvm::Instruction&) 89       0x02289bb8 0x02289940
+0x02262470 llvm::InstCombinerImpl::Descale(llvm::Value*, llvm::APInt, bool&) 2        0x02265944 0x02264410
 0x02263f10 shouldMergeGEPs(llvm::GEPOperator&, llvm::GEPOperator&) 204      0x02264bfc 0x02264410
 0x022640c0 isMergedGEPInBounds(llvm::GEPOperator&, llvm::GEPOperator&) 135      0x02264f2c 0x02264410
+0x02264210 llvm::GetElementPtrInst::CreateInBounds(...) 2        0x0226691c 0x02264410
 0x02266e00 llvm::InstCombinerImpl::visitAllocSite(llvm::Instruction&) 72       0x0228a4d8 0x02289940
 0x02267ea0 llvm::InstCombinerImpl::replaceUse(llvm::Use&, llvm::Value*) 52       0x02292018 0x02291f40
 0x0226d860 llvm::SmallSet<llvm::DebugVariable, 4u, std::__1::less<llvm::DebugVariable> >::~SmallSet() 37       0x0226ab58 0x02267fa0
@@ -230,6 +335,7 @@
 0x0227cf50 llvm::Mali::MaliInstCombiner::hasSingleUserWithOpcode(llvm::Instruction&, unsigned int) const 43       0x022a610c 0x022a5840
 0x0227cfc0 llvm::Mali::MaliInstCombiner::canShiftBinOpWithConstantRHS(...) 299      0x022ed174 0x022ec970
 0x0227d910 llvm::Mali::MaliInstCombiner::foldSelectOpOp(...) 24       0x022c3538 0x022c2d20
+0x02280a40 bool llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 18u, true>::match<llvm::Value>(...) 16       0x02272424 0x02272350
 0x02281820 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true>::match<llvm::Value>(...) 144      0x0227300c 0x02272350
 0x02281ab0 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::SplatVec2_match<llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true> > >, 18u, true>::match<llvm::Value>(...) 48       0x02272f70 0x02272350
 0x02281d50 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true> >, 18u, true>::match<llvm::Value>(...) 48       0x02273e44 0x02272350
@@ -253,6 +359,7 @@
 0x02289940 llvm::InstCombinerImpl::visitAllocaInst(llvm::AllocaInst&) 81       0x02268980 0x02267fa0
 0x0228b160 llvm::InstCombinerImpl::visitLoadInst(llvm::LoadInst&) 927      0x02269358 0x02267fa0
 0x0228cfe0 llvm::InstCombinerImpl::mergeStoreIntoSuccessor(llvm::StoreInst&) 6        0x02269bb0 0x02267fa0
+0x0228d9d0 canReplaceGEPIdxWithZero(...)            36       0x0228b214 0x0228b160
 0x02293490 llvm::operator|(llvm::APInt const&, llvm::APInt&&) 57       0x02291b8c 0x0228ea60
 0x02293530 llvm::InstCombinerImpl::SimplifyDemandedUseBits(...) 558      0x0228fbb4 0x0228ea60
 0x022938f0 llvm::KnownBits::commonBits(llvm::KnownBits const&, llvm::KnownBits const&) 37946    0x02c0cc48 0x02c0ad40
@@ -263,6 +370,7 @@
 0x022945c0 llvm::APInt::lshrInPlace(unsigned int)   5068     0x02c07624 0x02c05b90
 0x02294690 llvm::ConstantInt::isMinusOne() const    269      0x02cf974c 0x02cf92c0
 0x022946e0 llvm::APInt::getSignMask(unsigned int)   26       0x023066c8 0x02306280
+0x022947a0 llvm::APInt::ashr(unsigned int) const    40       0x02bb984c 0x02bb8010
 0x02297210 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u> >, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, 13u, true>::match<llvm::Instruction>(...) 408      0x0228f288 0x0228ea60
 0x022975c0 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, 13u, false>::match<llvm::Instruction>(...) 408      0x0228f2ec 0x0228ea60
 0x0229ae50 bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 38u> >(...) 2620     0x02b51b14 0x02b51710
@@ -333,6 +441,7 @@
 0x022b41e0 foldVecTruncToExtElt(llvm::TruncInst&, llvm::InstCombinerImpl&) 25       0x022b2f40 0x022b2560
 0x022b44d0 bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::TwoOps_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::ConstantInt>, 61u> > >(...) 24       0x022b2f64 0x022b2560
 0x022b4560 llvm::ExtractElementInst::Create(...)    1        0x022b44c4 0x022b41e0
+0x022baba0 llvm::KnownBits::getMaxValue() const     74       0x02bb94b0 0x02bb8010
 0x022bb7a0 bool llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 38u>, llvm::PatternMatch::bind_ty<llvm::Constant>, llvm::PatternMatch::is_right_shift_op>::match<llvm::Value>(...) 25       0x022b2aa4 0x022b2560
 0x022bb930 bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >::match<llvm::Value>(...) 24       0x022b2fac 0x022b2560
 0x022bc490 llvm::InstCombinerImpl::foldSelectOpOp(...) 24       0x022c3538 0x022c2d20
@@ -371,6 +480,7 @@
 0x022cab40 bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::specificval_ty> >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::undef_match, llvm::PatternMatch::is_zero> > >::match<llvm::Value>(...) 36       0x022c4b08 0x022c2d20
 0x022cac10 bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::undef_match, llvm::PatternMatch::is_zero> > >::match<llvm::Value>(...) 128      0x022c4f98 0x022c2d20
 0x022cf420 llvm::APInt::ashr(llvm::APInt const&) const 94       0x02cfa234 0x02cf92c0
+0x022cf740 llvm::APInt::getNumSignBits() const      3        0x025c2484 0x025c2200
 0x022cf820 llvm::APInt::negate()                    728      0x02e96eb8 0x02e96cf0
 0x022cf8f0 llvm::InstCombiner::getFlippedStrictnessPredicateAndConstant(...) 2        0x022e3a80 0x022e3580
 0x022da540 llvm::InstCombinerImpl::foldICmpIntrinsicWithConstant(...) 12       0x022da070 0x022d06e0
@@ -458,18 +568,39 @@
 0x02311d20 canonicalizeConstantArg0ToArg1(llvm::CallInst&) 48       0x0230c26c 0x0230bcd0
 0x023131d0 foldCttzCtlz(llvm::IntrinsicInst&, llvm::InstCombinerImpl&) 7        0x0230c758 0x0230bcd0
 0x02314950 bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 46u> > >(...) 48       0x0230e690 0x0230bcd0
+0x02317010 llvm::APInt::exactLogBase2() const       205      0x026aac10 0x026a51e0
 0x02317830 llvm::InstCombinerImpl::foldIntegerTypedPHI(llvm::PHINode&) 136      0x0231bc60 0x0231b7f0
 0x023180e0 llvm::InstCombinerImpl::foldPHIArgBinOpIntoPHI(llvm::PHINode&) 38       0x0231ba10 0x0231b7f0
 0x02318a30 llvm::InstCombinerImpl::foldPHIArgOpIntoPHI(llvm::PHINode&) 38       0x0231ba10 0x0231b7f0
 0x0231b7f0 llvm::InstCombinerImpl::visitPHINode(llvm::PHINode&) 350      0x02269358 0x02267fa0
 0x0231c970 simplifyUsingControlFlow(llvm::InstCombiner&, llvm::PHINode&, llvm::DominatorTree const&) 350      0x0231c0fc 0x0231b7f0
+0x0233f580 std::__1::vector<(...)                   8        0x02795320 0x027952b0
+0x02374400 bool llvm::DenseMapBase<llvm::DenseMap<llvm::MachineBasicBlock const*, std::__1::pair<llvm::BitVector, llvm::BitVector>, llvm::DenseMapInfo<llvm::MachineBasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::MachineBasicBlock const*, std::__1::pair<llvm::BitVector, llvm::BitVector> > >, llvm::MachineBasicBlock const*, std::__1::pair<llvm::BitVector, llvm::BitVector>, llvm::DenseMapInfo<llvm::MachineBasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::MachineBasicBlock const*, std::__1::pair<llvm::BitVector, llvm::BitVector> > >::LookupBucketFor<llvm::MachineBasicBlock const*>(...) 1        0x0274ad60 0x02749da0
 0x023ae8a0 void llvm::function_ref<void (...)       16       0x02db1740 0x02db16c0
+0x023b6020 llvm::AsmPrinter::getSymbolPreferLocal(llvm::GlobalValue const&) const 6        0x023b67e4 0x023b60d0
+0x023b60d0 llvm::AsmPrinter::emitGlobalVariable(llvm::GlobalVariable const*) 6        0x023bb0a4 0x023baef0
+0x023b6cc0 llvm::AsmPrinter::emitGlobalConstant(llvm::DataLayout const&, llvm::Constant const*) 6        0x023b6818 0x023b60d0
+0x023befb0 emitGlobalConstantImpl(...)              6        0x023b6d54 0x023b6cc0
+0x023c0ec0 isRepeatedByteSequence(llvm::Value const*, llvm::DataLayout const&) 6        0x023bf1cc 0x023befb0
 0x023c3fc0 llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec> >, llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec> >::moveFromOldBuckets(...) 22       0x02d533f4 0x02d52ea0
 0x023cdccc llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*>* llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >, llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::InsertIntoBucketImpl<llvm::SCEV const*>(...) 312      0x024fe360 0x024fe328
 0x023cdd70 llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::grow(...) 5        0x023cdd54 0x023cdccc
 0x023cde28 llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >, llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::moveFromOldBuckets(...) 3        0x023cdde0 0x023cdd70
+0x023ced98 llvm::SmallVectorImpl<long>::operator=(llvm::SmallVectorImpl<long>&&) 1        0x02ba8928 0x02ba7ea0
+0x023cf044 llvm::SmallVectorImpl<int>::assign(unsigned long, int) 4        0x028ad2e8 0x028ad1dc
+0x023cf5dc int llvm::array_pod_sort_comparator<unsigned int>(void const*, void const*) 2515     0x0274a104 0x02749da0
 0x023d159c llvm::DenseMap<llvm::MemoryAccess const*, unsigned long, llvm::DenseMapInfo<llvm::MemoryAccess const*, void>, llvm::detail::DenseMapPair<llvm::MemoryAccess const*, unsigned long> >::grow(...) 3        0x029402dc 0x02940234
+0x023d8520 llvm::Valhall::hasConvNoConvVariants(llvm::Valhall::OpcodeBase) 11332    0x01efe098 0x01efe060
+0x023f0ea0 llvm::Valhall::ValhallMBS2Streamer::emitBytes(llvm::StringRef) 6        0x023bf270 0x023befb0
+0x023f3880 llvm::Valhall::ValhallTargetMBS2Streamer::EmitNewData(llvm::MCSymbol*, unsigned int) 6        0x01e4e164 0x01e4e0f0
+0x023f46d0 llvm::Valhall::isSmallConstant(llvm::MachineOperand const&, int&) 139      0x01e9ed80 0x01e9ed40
+0x023fae30 llvm::Valhall::SmallConstantEncoder::usesHighHalfwordConstant(...) 3        0x01e7fc18 0x01e7d7e0
 0x0240bf80 std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int>, false>, bool> llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::try_emplace<unsigned int const&>(...) 16       0x02a62980 0x02a61780
+0x0240cfb0 llvm::Mali::NoAlias(llvm::MachineInstr const&, llvm::MachineInstr const&, llvm::AAResults*) 38       0x027a1898 0x027a16b0
+0x02413ba0 llvm::Mali::getNumThreadsPerWarp(llvm::Mali::MaliSubtarget const*) 1        0x0240cd64 0x0240cc40
+0x02422f10 expandPrivateAtomic(llvm::Instruction*)  1743     0x02421308 0x0241ecf0
+0x024290f0 llvm::Mali::MaliTargetLowering::PromoteSelectCond(...) 60       0x01ebc0e8 0x01ebbd30
+0x02429ee0 llvm::Mali::MaliTargetLowering::PromoteMinMax(...) 4        0x01ebc100 0x01ebbd30
 0x0242e9c0 llvm::Type::getWithNewBitWidth(unsigned int) const 89       0x0242b990 0x0242b670
 0x02450110 bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 32u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::LookupBucketFor<llvm::BasicBlock*>(...) 1        0x0244bab0 0x0244b840
 0x024501c0 llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 32u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::grow(...) 3        0x0244b738 0x0244b380
@@ -478,14 +609,18 @@
 0x02470d00 llvm::Mali::isQualifiedPilotType(llvm::Type const*) 568      0x02286b1c 0x02286ad0
 0x0247a1e0 (anonymous namespace)::MaliVectorizer::areLoadsMergeable(llvm::Instruction*, llvm::Instruction*) const 30       0x02477530 0x02472f20
 0x0247e8a0 (anonymous namespace)::MaliVectorizer::buildLoadedValue(llvm::SmallVectorImpl<llvm::Value*>&, llvm::Value*, unsigned int, double, bool) 57       0x0247bf58 0x0247b2c0
+0x0248ec30 (anonymous namespace)::MaliOptimizeSubgroupImpl::run(llvm::Function&, llvm::DAWrapper const*, llvm::PostDominatorTree*, llvm::Mali::MaliSubtarget const*) 1        0x024904b4 0x024903e0
 0x024901b0 llvm::Mali::createMaliOptimizeSubgroupLegacyPass() 1        0x01e269e4 0x01e26550
+0x024903e0 (anonymous namespace)::MaliOptimizeSubgroupLegacy::runOnFunction(llvm::Function&) 1        0x0241d514 0x0241d2f0
 0x024b3a30 (anonymous namespace)::MaliScalarizerImpl::getBitwidthOfOperation(llvm::Value const*) 70       0x024b0384 0x024af9e0
 0x024b4830 (anonymous namespace)::MaliScalarizerImpl::scalarizeInsertElement(llvm::Instruction*, (anonymous namespace)::InstrScalarInfo const&) 3        0x024b0cd4 0x024af9e0
 0x024b5a20 (anonymous namespace)::MaliScalarizerImpl::scalarizeCmp(llvm::CmpInst*, (anonymous namespace)::InstrScalarInfo const&) 3        0x024b08d8 0x024af9e0
 0x024b5de0 (anonymous namespace)::MaliScalarizerImpl::scalarize(llvm::SelectInst*, (anonymous namespace)::InstrScalarInfo const&) 2        0x024b0d8c 0x024af9e0
 0x024b8830 (anonymous namespace)::MaliScalarizerImpl::scalarizePHI(llvm::PHINode*)::$_0::operator()(unsigned int, llvm::Type*) const 12       0x024affc4 0x024af9e0
 0x024b8db0 (anonymous namespace)::InstrScalarInfo::generatePostPHIOperands(llvm::DenseMap<llvm::BasicBlock const*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock const*, unsigned int> > const&, int) 57       0x024af128 0x024ae970
+0x024bac30 (anonymous namespace)::analyzeSelect(llvm::Value*, llvm::BasicBlock const*, llvm::Value const*) 60       0x024b9778 0x024b94a0
 0x024bb7d0 llvm::Mali::MaliStoreLoadForwarding::run(...) 1        0x02df28e4 0x02df2748
+0x024d7660 llvm::ScalarEvolution::getAddExpr(...)   10       0x02bb56dc 0x02bb4f60
 0x024f594c llvm::LoopVectorizePass::LoopVectorizePass(llvm::LoopVectorizeOptions) 1        0x01f5cf40 0x01f5aa30
 0x024f5f64 llvm::LoopVectorizePass::runImpl(...)    1        0x024fae78 0x024fac98
 0x024fac98 llvm::LoopVectorizePass::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) 1        0x02df28e4 0x02df2748
@@ -500,39 +635,283 @@
 0x025137b4 llvm::CallBase::hasIdenticalOperandBundleSchema(llvm::CallBase const&) const 44       0x0293e9e4 0x0293e978
 0x02518f98 llvm::SmallVectorTemplateBase<llvm::APInt, false>::push_back(llvm::APInt&&) 6        0x02b266b8 0x02b258e0
 0x02518fe0 llvm::SmallVector<llvm::APInt, 2u>::~SmallVector() 6        0x02b268f8 0x02b258e0
+0x02525250 bool llvm::PatternMatch::apint_match::match<llvm::Value>(llvm::Value*) 10       0x02c63ab0 0x02c63a84
 0x0252d018 llvm::APInt const* llvm::SmallVectorTemplateCommon<llvm::APInt, void>::reserveForParamAndGetAddressImpl<llvm::SmallVectorTemplateBase<llvm::APInt, false> >(...) 6        0x02518fac 0x02518f98
 0x02536d18 llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, 4u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >, llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >::find(...) 10       0x02c7b208 0x02c7b160
 0x02536e24 llvm::BasicBlock** std::__1::remove[abi:nn220000]<llvm::BasicBlock**, decltype(...) 10       0x02c7b1ec 0x02c7b160
 0x02536e78 bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, 4u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >, llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >::LookupBucketFor<llvm::BasicBlock const*>(...) 10       0x02536d38 0x02536d18
 0x0254c7f0 int llvm::array_pod_sort_comparator<long>(void const*, void const*) 96       0x02a5c058 0x02a56ad0
+0x02552e70 llvm::EVT::getSizeInBits() const         4342     0x028ad284 0x028ad1dc
+0x02554060 llvm::ISD::matchBinaryPredicate(...)     129      0x025de8dc 0x025de220
+0x02554550 llvm::ISD::getSetCCInverse(llvm::ISD::CondCode, llvm::EVT) 9        0x025dd794 0x025dd550
+0x02557870 llvm::EVT::bitsGT(llvm::EVT) const       2        0x026ff0a0 0x026fd5d0
+0x02557cb0 llvm::SelectionDAG::getAnyExtOrTrunc(llvm::SDValue, llvm::SDLoc const&, llvm::EVT) 1        0x025e7108 0x025e6300
+0x02557f30 llvm::SelectionDAG::getZExtOrTrunc(llvm::SDValue, llvm::SDLoc const&, llvm::EVT) 16       0x0260e6f8 0x0260e230
+0x025582d0 llvm::SelectionDAG::getZeroExtendInReg(llvm::SDValue, llvm::SDLoc const&, llvm::EVT) 4        0x026608b8 0x02660780
+0x025585b0 llvm::SelectionDAG::getNOT(llvm::SDLoc const&, llvm::SDValue, llvm::EVT) 17       0x026bf204 0x026bedd0
+0x02558740 llvm::SelectionDAG::getAllOnesConstant(llvm::SDLoc const&, llvm::EVT, bool, bool) 13       0x0260e9d4 0x0260e230
+0x02558940 llvm::SelectionDAG::getBoolConstant(bool, llvm::SDLoc const&, llvm::EVT, llvm::EVT) 8        0x025e7774 0x025e6300
+0x02559a80 llvm::SelectionDAG::getConstantFP(llvm::APFloat const&, llvm::SDLoc const&, llvm::EVT, bool) 20       0x026bd200 0x026bc640
+0x02559ff0 llvm::SelectionDAG::getGlobalAddress(...) 28       0x0259852c 0x02598220
+0x0255a260 llvm::SelectionDAG::getFrameIndex(int, llvm::EVT, bool) 224      0x0259859c 0x02598220
+0x0255e740 llvm::SelectionDAG::getLoad(...)         95       0x0258ec24 0x0258e660
+0x0255f590 llvm::SelectionDAG::GetDemandedBits(llvm::SDValue, llvm::APInt const&) 12       0x025ea71c 0x025e9d00
+0x0255fa30 llvm::SelectionDAG::SignBitIsZero(llvm::SDValue, unsigned int) const 153      0x025e598c 0x025e56c0
+0x02564770 llvm::KnownBits::trunc(unsigned int) const 19       0x026a6b20 0x026a51e0
 0x025647e0 llvm::KnownBits::isUnknown() const       3838     0x02c0c7b8 0x02c0ad40
+0x02564900 llvm::KnownBits::extractBits(unsigned int, unsigned int) const 6        0x02562c10 0x0255fe90
+0x02564980 llvm::SelectionDAG::isGuaranteedNotToBeUndefOrPoison(...) 1101     0x02560d2c 0x0255fe90
 0x02564b00 llvm::APInt::setBitsFrom(unsigned int)   37       0x02c0dedc 0x02c0ad40
+0x02564b80 llvm::KnownBits::anyext(unsigned int) const 15       0x025606b4 0x0255fe90
 0x02564bf0 llvm::APInt::clearLowBits(unsigned int)  13974    0x02eaa4b4 0x02eaa400
+0x025654c0 llvm::SelectionDAG::isKnownToBeAPowerOfTwo(llvm::SDValue) const 21       0x025d7b30 0x025d7710
+0x02567c40 llvm::SelectionDAG::isKnownNeverZero(llvm::SDValue) const 2        0x025e2ce8 0x025e2bf0
+0x0256bac0 llvm::SelectionDAG::FoldSymbolOffset(...) 54       0x0256a184 0x02569a30
+0x02570570 llvm::SelectionDAG::simplifySelect(llvm::SDValue, llvm::SDValue, llvm::SDValue) 179      0x025e31bc 0x025e3120
+0x02575da0 llvm::SelectionDAG::getLoad(...)         141      0x0255e854 0x0255e740
+0x025760a0 llvm::SelectionDAG::getLoad(...)         141      0x02575ecc 0x02575da0
+0x02576640 llvm::SelectionDAG::getExtLoad(...)      46       0x026c4304 0x026c3fd0
+0x025795d0 llvm::isNullOrNullSplat(llvm::SDValue, bool) 425      0x025d4a8c 0x025d4820
+0x0257a650 llvm::SelectionDAG::UpdateNodeOperands(llvm::SDNode*, llvm::SDValue, llvm::SDValue) 12       0x026382c0 0x02637c10
+0x0257bc70 llvm::SelectionDAG::getMachineNode(unsigned int, llvm::SDLoc const&, llvm::EVT) 1        0x01f7a5e4 0x01f7a530
+0x0257c1a0 llvm::SelectionDAG::getNodeIfExists(unsigned int, llvm::SDVTList, llvm::ArrayRef<llvm::SDValue>) 4        0x025d8fd0 0x025d8c20
+0x0257d4d0 llvm::SelectionDAG::ReplaceAllUsesWith(llvm::SDNode*, llvm::SDValue const*) 62       0x0263883c 0x02638810
+0x02582a70 llvm::FoldingSet<llvm::SDNode>::ComputeNodeHash(...) 129      0x02ea83dc 0x02ea8300
+0x02583650 llvm::BaseIndexOffset::equalBaseIndex(...) 44       0x025f2e6c 0x025f2aa0
+0x02583860 llvm::BaseIndexOffset::computeAliasing(...) 10       0x0262b4d0 0x0262b390
+0x02583ab0 llvm::BaseIndexOffset::match(llvm::SDNode const*, llvm::SelectionDAG const&) 88       0x025f2e34 0x025f2aa0
+0x02584b50 llvm::EVT::getIntegerVT(llvm::LLVMContext&, unsigned int) 145      0x02612798 0x02612560
+0x0258ae30 llvm::SelectionDAGBuilder::visitSwitch(llvm::SwitchInst const&) 2        0x025893f8 0x02588b20
+0x0258df90 llvm::SelectionDAGBuilder::visitSDiv(llvm::User const&) 4        0x025893f8 0x02588b20
+0x0258e140 llvm::SelectionDAGBuilder::visitAlloca(llvm::AllocaInst const&) 8        0x025893f8 0x02588b20
+0x0258e660 llvm::SelectionDAGBuilder::visitLoad(llvm::LoadInst const&) 95       0x025893f8 0x02588b20
+0x0258f990 llvm::SelectionDAGBuilder::visitGetElementPtr(llvm::User const&) 88       0x025893f8 0x02588b20
+0x02590d40 llvm::SelectionDAGBuilder::visitTrunc(llvm::User const&) 4        0x025893f8 0x02588b20
+0x02590fa0 llvm::SelectionDAGBuilder::visitSExt(llvm::User const&) 19       0x025893f8 0x02588b20
+0x02592ad0 llvm::SelectionDAGBuilder::visitSelect(llvm::User const&) 64       0x025893f8 0x02588b20
+0x02599e30 llvm::SelectionDAGBuilder::ExportFromCurrentBlock(llvm::Value const*) 11       0x0258b9a0 0x0258ae30
+0x025b28a0 llvm::EVT::getVectorElementCount() const 76       0x026a5fdc 0x026a51e0
+0x025b7f10 llvm::SelectionDAGBuilder::lowerWorkItem(...) 5        0x0258b570 0x0258ae30
+0x025bac70 llvm::SwitchCG::CaseBlock* std::__1::vector<llvm::SwitchCG::CaseBlock, std::__1::allocator<llvm::SwitchCG::CaseBlock> >::__emplace_back_slow_path<llvm::SwitchCG::CaseBlock const&>(...) 5        0x0258bca4 0x0258ae30
+0x025bd350 void std::__1::__introsort<std::__1::_ClassicAlgPolicy, llvm::SelectionDAGBuilder::lowerWorkItem(...) 5        0x025b8154 0x025b7f10
+0x025c1ef0 llvm::FunctionLoweringInfo::CreateRegs(llvm::Type*, bool) 14       0x02588ee0 0x02588b20
+0x025c2090 llvm::FunctionLoweringInfo::CreateRegs(llvm::Value const*) 14       0x02588ee0 0x02588b20
+0x025c2100 llvm::FunctionLoweringInfo::GetLiveOutRegInfo(llvm::Register, unsigned int) 144      0x025c2500 0x025c2200
+0x025c2200 llvm::FunctionLoweringInfo::ComputePHILiveOutRegInfo(llvm::PHINode const*) 45       0x025c6790 0x025c5e10
+0x025c28d0 llvm::FunctionLoweringInfo::LiveOutInfo::operator=(...) 42       0x025c2510 0x025c2200
+0x025c9690 llvm::SelectionDAGISel::CheckAndMask(llvm::SDValue, llvm::ConstantSDNode*, long) const 125      0x025ccd50 0x025c9e30
+0x025d0470 (anonymous namespace)::DAGCombiner::AddToWorklist(llvm::SDNode*) 2        0x025ddd6c 0x025dd550
+0x025d1940 (anonymous namespace)::DAGCombiner::deleteAndRecombine(llvm::SDNode*) 10       0x0260be9c 0x0260bd80
+0x025d1cd0 (anonymous namespace)::DAGCombiner::AddToWorklistWithUsers(llvm::SDNode*) 10       0x0260be88 0x0260bd80
+0x025d4820 (anonymous namespace)::DAGCombiner::visitSUB(llvm::SDNode*) 274      0x025d27dc 0x025d1d80
+0x025d7710 (anonymous namespace)::DAGCombiner::visitMUL(llvm::SDNode*) 64       0x025d268c 0x025d1d80
+0x025d8c20 (anonymous namespace)::DAGCombiner::visitSDIV(llvm::SDNode*) 4        0x025d2594 0x025d1d80
+0x025db690 (anonymous namespace)::DAGCombiner::visitAND(llvm::SDNode*) 457      0x025d242c 0x025d1d80
+0x025df550 (anonymous namespace)::DAGCombiner::visitSRA(llvm::SDNode*) 106      0x025d2534 0x025d1d80
+0x025e0300 (anonymous namespace)::DAGCombiner::visitSRL(llvm::SDNode*) 594      0x025d257c 0x025d1d80
+0x025e18b0 (anonymous namespace)::DAGCombiner::visitFunnelShift(llvm::SDNode*) 25       0x025d21b4 0x025d1d80
+0x025e2bf0 (anonymous namespace)::DAGCombiner::visitCTLZ(llvm::SDNode*) 3        0x025d29cc 0x025d1d80
+0x025e3120 (anonymous namespace)::DAGCombiner::visitSELECT(llvm::SDNode*) 179      0x025d29e4 0x025d1d80
+0x025e56c0 (anonymous namespace)::DAGCombiner::visitSIGN_EXTEND(llvm::SDNode*) 61       0x025d29b4 0x025d1d80
+0x025e7be0 (anonymous namespace)::DAGCombiner::visitANY_EXTEND(llvm::SDNode*) 2        0x025d2384 0x025d1d80
+0x025e9d00 (anonymous namespace)::DAGCombiner::visitTRUNCATE(llvm::SDNode*) 11       0x025d2abc 0x025d1d80
+0x025f2120 (anonymous namespace)::DAGCombiner::visitFMinMax(llvm::SDNode*) 12       0x025d2098 0x025d1d80
+0x025f2aa0 (anonymous namespace)::DAGCombiner::visitLOAD(llvm::SDNode*) 435      0x025d2aa4 0x025d1d80
+0x0260afd0 (anonymous namespace)::DAGCombiner::hasOperation(unsigned int, llvm::EVT) 435      0x025dcb38 0x025db690
+0x0260c2f0 (anonymous namespace)::DAGCombiner::foldSubToUSubSat(llvm::EVT, llvm::SDNode*) 281      0x025d54f8 0x025d4820
+0x0260d270 extractBooleanFlip(llvm::SDValue, llvm::SelectionDAG&, llvm::TargetLowering const&, bool) 170      0x025e3754 0x025e3120
+0x0260da50 llvm::APInt::isNegatedPowerOf2() const   21       0x025d7b78 0x025d7710
+0x0260dfd0 simplifyDivRem(llvm::SDNode*, llvm::SelectionDAG&) 4        0x025d8f10 0x025d8c20
+0x0260e230 (anonymous namespace)::DAGCombiner::visitSDIVLike(llvm::SDValue, llvm::SDValue, llvm::SDNode*) 4        0x025d8f98 0x025d8c20
+0x0260f130 std::__1::__function::__func<(...)       4        0x02553e1c 0x02553dc0
+0x0260fc00 PerformMinMaxFpToSatCombine(...)         175      0x0261f3b4 0x0261dc80
+0x026102a0 PerformUMinFpToSatCombine(...)           175      0x0261f3e8 0x0261dc80
+0x026108b0 isSaturatingMinMax(...)                  175      0x0260fc3c 0x0260fc00
+0x02611520 (anonymous namespace)::DAGCombiner::reduceLoadWidth(llvm::SDNode*) 718      0x025e01a4 0x025df550
+0x02612010 (anonymous namespace)::DAGCombiner::BackwardsPropagateMask(llvm::SDNode*) 298      0x025dc4dc 0x025db690
+0x02612560 (anonymous namespace)::DAGCombiner::visitANDLike(llvm::SDValue, llvm::SDValue, llvm::SDNode*) 444      0x025dc4f4 0x025db690
+0x02613c00 (anonymous namespace)::DAGCombiner::unfoldExtremeBitClearingToShifts(llvm::SDNode*) 435      0x025dc910 0x025db690
+0x026140b0 (anonymous namespace)::DAGCombiner::visitAND(llvm::SDNode*)::$_1::operator()(llvm::SDValue, llvm::SDValue) const 435      0x025dc94c 0x025db690
+0x02614190 foldAndToUsubsat(llvm::SDNode*, llvm::SelectionDAG&) 435      0x025dcb48 0x025db690
+0x02614570 (anonymous namespace)::DAGCombiner::isLegalNarrowLdSt(llvm::LSBaseSDNode*, llvm::ISD::LoadExtType, llvm::EVT&, unsigned int) 18       0x02611c4c 0x02611520
+0x02614c10 (anonymous namespace)::DAGCombiner::SearchForAndLoads(llvm::SDNode*, llvm::SmallVectorImpl<llvm::LoadSDNode*>&, llvm::SmallPtrSetImpl<llvm::SDNode*>&, llvm::ConstantSDNode*, llvm::SDNode*&) 133      0x0261213c 0x02612010
+0x02618550 isBSwapHWordElement(llvm::SDValue, llvm::MutableArrayRef<llvm::SDNode*>) 46       0x0261847c 0x02618440
+0x02618860 extractShiftForRotate(...)               384      0x0261726c 0x02616f10
+0x02618fd0 (anonymous namespace)::DAGCombiner::MatchRotatePosNeg(llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, unsigned int, unsigned int, llvm::SDLoc const&) 78       0x026175a8 0x02616f10
+0x02619150 (anonymous namespace)::DAGCombiner::MatchFunnelPosNeg(llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, unsigned int, unsigned int, llvm::SDLoc const&) 78       0x026177f0 0x02616f10
+0x026197a0 zeroExtendToMatch(llvm::APInt&, llvm::APInt&, unsigned int) 6        0x0261b654 0x0261b5c0
+0x02619930 std::__1::__function::__func<(...)       39       0x025540d8 0x02554060
+0x02619a20 matchRotateSub(llvm::SDValue, llvm::SDValue, unsigned int, llvm::SelectionDAG&, bool) 156      0x026190a8 0x02618fd0
+0x0261b5c0 std::__1::__function::__func<(...)       3        0x025540d8 0x02554060
+0x0261b7f0 std::__1::__function::__func<(...)       3        0x025540d8 0x02554060
+0x0261bbd0 combineShiftOfShiftedLogic(...)          2        0x0261ae54 0x0261ad60
+0x0261bdb0 combineShiftToMULH(llvm::SDNode*, llvm::SelectionDAG&, llvm::TargetLowering const&) 700      0x025e0058 0x025df550
+0x0261c590 foldBoolSelectToLogic(llvm::SDNode*, llvm::SelectionDAG&) 170      0x025e3670 0x025e3120
+0x0261c8d0 (anonymous namespace)::DAGCombiner::SimplifySelectOps(llvm::SDNode*, llvm::SDValue, llvm::SDValue) 170      0x025e3690 0x025e3120
+0x0261d130 isLegalToCombineMinNumMaxNum(...)        152      0x025e37f4 0x025e3120
+0x0261d470 (anonymous namespace)::DAGCombiner::SimplifySelect(llvm::SDLoc const&, llvm::SDValue, llvm::SDValue, llvm::SDValue) 164      0x025e397c 0x025e3120
+0x0261d6d0 (anonymous namespace)::DAGCombiner::foldSelectOfBinops(llvm::SDNode*) 170      0x025e39b4 0x025e3120
+0x0261d950 foldSelectOfConstantsUsingSra(llvm::SDNode*, llvm::SelectionDAG&) 6        0x025e3f08 0x025e3120
+0x0261dc80 (anonymous namespace)::DAGCombiner::SimplifySelectCC(llvm::SDLoc const&, llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::SDValue, llvm::ISD::CondCode, bool) 175      0x0261d4d0 0x0261d470
+0x02622b80 (anonymous namespace)::DAGCombiner::foldSextSetcc(llvm::SDNode*) 61       0x025e5930 0x025e56c0
+0x02627b70 llvm::ConstantFPSDNode::isExactlyMinus1() const 20       0x025ee74c 0x025ee410
+0x0262ac70 (anonymous namespace)::DAGCombiner::getTruncatedStoreValue(llvm::StoreSDNode*, llvm::SDValue&) 24       0x025f2f80 0x025f2aa0
+0x0262b280 std::__1::__function::__func<(...)       435      0x025f3368 0x025f2aa0
+0x0262b390 (anonymous namespace)::DAGCombiner::mayAlias(llvm::SDNode*, llvm::SDNode*) const 34       0x0262b344 0x0262b280
+0x0262b6b0 (anonymous namespace)::DAGCombiner::mayAlias(llvm::SDNode*, llvm::SDNode*) const::$_0::operator()(llvm::SDNode*) const 68       0x0262b3d4 0x0262b390
+0x02638810 (anonymous namespace)::SelectionDAGLegalize::ReplaceNode(llvm::SDNode*, llvm::SDValue const*) 16       0x0263ceb8 0x02638900
+0x0263d220 (anonymous namespace)::SelectionDAGLegalize::ConvertNodeToLibcall(llvm::SDNode*) 534      0x0263838c 0x02637c10
+0x026417d0 (anonymous namespace)::SelectionDAGLegalize::LegalizeLoadOps(llvm::SDNode*) 377      0x026383b4 0x02637c10
+0x02651040 bool llvm::DenseMapBase<llvm::SmallDenseMap<unsigned int, unsigned int, 8u, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseMapPair<unsigned int, unsigned int> >, unsigned int, unsigned int, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseMapPair<unsigned int, unsigned int> >::LookupBucketFor<unsigned int>(...) 23       0x026512f0 0x026511b0
+0x02651310 llvm::SmallDenseMap<unsigned int, unsigned int, 8u, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseMapPair<unsigned int, unsigned int> >::grow(...) 23       0x026512e0 0x026511b0
+0x0265f1d0 llvm::DAGTypeLegalizer::PromoteIntOp_SELECT(llvm::SDNode*, unsigned int) 55       0x0265d948 0x0265d4a0
+0x02660780 llvm::DAGTypeLegalizer::PromoteIntOp_ZERO_EXTEND(llvm::SDNode*) 4        0x0265dbe4 0x0265d4a0
+0x026a49c0 llvm::TargetLowering::isOffsetFoldingLegal(llvm::GlobalAddressSDNode const*) const 108      0x0256d370 0x0256d2d0
+0x026ab3d0 llvm::TargetLowering::SimplifyMultipleUseDemandedBits(...) 883      0x026a7420 0x026a51e0
 0x026acbf0 llvm::KnownBits::anyextOrTrunc(unsigned int) const 3929     0x02c0aef4 0x02c0ad40
+0x026accf0 llvm::KnownBits::operator=(llvm::KnownBits const&) 76       0x026a8d8c 0x026a51e0
+0x026b0830 llvm::TargetLowering::computeKnownBitsForFrameIndex(...) 1139     0x0256040c 0x0255fe90
+0x026b08b0 llvm::TargetLowering::SimplifyDemandedBitsForTargetNode(...) 10       0x026a6ebc 0x026a51e0
+0x026b63d0 llvm::EVT::isRound() const               2        0x026ff0ac 0x026fd5d0
+0x026bedd0 llvm::TargetLowering::expandFunnelShift(llvm::SDNode*, llvm::SelectionDAG&) const 16       0x02639348 0x02638900
+0x026c3fd0 llvm::TargetLowering::scalarizeVectorLoad(llvm::LoadSDNode*, llvm::SelectionDAG&) const 23       0x026c56e8 0x026c5130
+0x026c5130 llvm::TargetLowering::expandUnalignedLoad(llvm::LoadSDNode*, llvm::SelectionDAG&) const 23       0x02641bb4 0x026417d0
+0x026c6b80 getLargestAlignedType(llvm::LLVMContext&, llvm::EVT, unsigned int) 23       0x026c55e8 0x026c5130
+0x026ce810 std::__1::__function::__func<isNonZeroModBitWidthOrUndef(...) 1        0x02553e1c 0x02553dc0
+0x026d53f8 bool llvm::DenseMapBase<llvm::DenseMap<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >, llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >::LookupBucketFor<llvm::Register>(...) 228      0x026d567c 0x026d5654
+0x026d5654 std::__1::pair<llvm::DenseMapIterator<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >, llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) 179      0x027d9ef0 0x027d7a10
+0x026e7f80 llvm::getICmpCondCode(llvm::ISD::CondCode) 12       0x0255f1d4 0x0255ef70
+0x026f0290 llvm::SmallSet<llvm::Register, 4u, std::__1::less<llvm::Register> >::erase(...) 108      0x026ed024 0x026e9960
+0x026f0480 void addRegAndItsAliases<llvm::SmallSet<llvm::Register, 4u, std::__1::less<llvm::Register> > >(...) 164      0x026ebda4 0x026e9960
+0x026fbf80 (anonymous namespace)::CodeGenPrepare::eliminateFallThrough(llvm::Function&) 2        0x026f8428 0x026f1f60
+0x02702890 sinkAndCmp0Expression(...)               290      0x026fe9b8 0x026fd5d0
+0x027031b0 tryUnmergingGEPsAcrossIndirectBr(llvm::GetElementPtrInst*, llvm::TargetTransformInfo const*) 176      0x026ff028 0x026fd5d0
+0x02705730 (anonymous namespace)::CodeGenPrepare::optimizeSelectInst(llvm::SelectInst*) 124      0x026ff2e0 0x026fd5d0
+0x02706890 (anonymous namespace)::CodeGenPrepare::optimizeSwitchInst(llvm::SwitchInst*) 4        0x026ff418 0x026fd5d0
+0x027087e0 (anonymous namespace)::TypePromotionHelper::getAction(llvm::Instruction*, llvm::SmallPtrSet<llvm::Instruction*, 16u> const&, llvm::TargetLowering const&, llvm::DenseMap<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > >, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > > > > const&) 196      0x0270d020 0x0270cf80
+0x02708e90 (anonymous namespace)::TypePromotionHelper::zeroExtendOperandForOther(llvm::Instruction*, (anonymous namespace)::TypePromotionTransaction&, llvm::DenseMap<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > >, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > > > >&, unsigned int&, llvm::SmallVectorImpl<llvm::Instruction*>*, llvm::SmallVectorImpl<llvm::Instruction*>*, llvm::TargetLowering const&) 196      0x0270d7c4 0x0270cf80
+0x02709230 (anonymous namespace)::TypePromotionTransaction::replaceAllUsesWith(llvm::Instruction*, llvm::Value*) 196      0x0270ad60 0x0270a8a0
+0x02709630 (anonymous namespace)::TypePromotionTransaction::setOperand(llvm::Instruction*, unsigned int, llvm::Value*) 588      0x0270b034 0x0270a8a0
+0x027098f0 (anonymous namespace)::TypePromotionTransaction::UsesReplacer::UsesReplacer(llvm::Instruction*, llvm::Value*) 196      0x02709264 0x02709230
+0x02709a50 (anonymous namespace)::TypePromotionTransaction::UsesReplacer::~UsesReplacer() 196      0x0270d8d0 0x0270cf80
+0x02709ab0 (anonymous namespace)::TypePromotionTransaction::UsesReplacer::undo() 196      0x0270d8c0 0x0270cf80
+0x0270a830 (anonymous namespace)::TypePromotionTransaction::OperandSetter::undo() 588      0x0270d8c0 0x0270cf80
+0x0270a8a0 (anonymous namespace)::TypePromotionHelper::promoteOperandForOther(llvm::Instruction*, (anonymous namespace)::TypePromotionTransaction&, llvm::DenseMap<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > >, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, llvm::PointerIntPair<llvm::Type*, 2u, (anonymous namespace)::ExtType, llvm::PointerLikeTypeTraits<llvm::Type*>, llvm::PointerIntPairInfo<llvm::Type*, 2u, llvm::PointerLikeTypeTraits<llvm::Type*> > > > >&, unsigned int&, llvm::SmallVectorImpl<llvm::Instruction*>*, llvm::SmallVectorImpl<llvm::Instruction*>*, llvm::TargetLowering const&, bool) 196      0x0270d7c4 0x0270cf80
+0x0270b370 (anonymous namespace)::TypePromotionTransaction::TypeMutator::undo() 196      0x0270d8c0 0x0270cf80
+0x0270b380 (anonymous namespace)::TypePromotionTransaction::InstructionMoveBefore::undo() 196      0x0270d8c0 0x0270cf80
+0x0270dd70 (anonymous namespace)::AddressingModeMatcher::matchScaledValue(llvm::Value*, long, unsigned int) 524      0x0270dbec 0x0270cf80
+0x02717510 std::__1::__tree<llvm::WeakTrackingVH, std::__1::less<llvm::WeakTrackingVH>, std::__1::allocator<llvm::WeakTrackingVH> >::destroy(...) 2        0x026fc4e4 0x026fbf80
 0x02739c80 llvm::LiveRange::addSegment(llvm::LiveRange::Segment) 1        0x02741e88 0x02741af0
 0x0273a3f0 llvm::LiveRange::extendInBlock(llvm::SlotIndex, llvm::SlotIndex) 1        0x027416fc 0x027414f0
 0x027414f0 llvm::LiveIntervals::extendSegmentsToUses(...) 1        0x02741ea4 0x02741af0
 0x02741af0 llvm::LiveIntervals::shrinkToUses(...)   1        0x02823050 0x02823030
 0x02742470 llvm::SmallVectorImpl<llvm::LiveRange::Segment>::swap(...) 1        0x02741eb0 0x02741af0
+0x02747ca0 llvm::LivePhysRegs::removeDefs(llvm::MachineInstr const&) 19       0x02748ef4 0x02748e10
+0x027480a0 llvm::phys_regs_and_masks(llvm::MachineInstr const&) 38       0x02747cc8 0x02747ca0
+0x02748200 llvm::LivePhysRegs::removeReg(unsigned short) 19       0x02747e70 0x02747ca0
+0x02748380 llvm::LivePhysRegs::addUses(llvm::MachineInstr const&) 19       0x02748f00 0x02748e10
+0x02748a10 llvm::LivePhysRegs::addPristines(llvm::MachineFunction const&) 7        0x026efea4 0x026ee2e0
+0x02748e10 llvm::computeLiveIns(llvm::LivePhysRegs&, llvm::MachineBasicBlock const&) 4        0x026ef36c 0x026ee2e0
+0x02748f40 llvm::addLiveIns(llvm::MachineBasicBlock&, llvm::LivePhysRegs const&) 4        0x026ef378 0x026ee2e0
+0x02749150 llvm::iterator_range<llvm::filter_iterator_impl<decltype (...) 38       0x02748140 0x027480a0
+0x02749480 std::__1::__function::__func<llvm::phys_regs_and_masks(...) 456      0x027491d8 0x02749150
+0x027494a0 std::__1::__function::__func<llvm::phys_regs_and_masks(...) 152      0x02749778 0x027496c0
+0x027494f0 llvm::iterator_range<llvm::filter_iterator_impl<llvm::ConstMIBundleOperands, std::__1::function<bool (...) 38       0x0274937c 0x02749150
+0x027496c0 llvm::filter_iterator_base<llvm::ConstMIBundleOperands, std::__1::function<bool (...) 76       0x02749248 0x02749150
+0x02749c40 llvm::LiveRangeCalc::updateFromLiveIns() 45       0x027478f8 0x027475d0
+0x0274adb0 llvm::LiveRangeCalc::updateSSA()         45       0x0274acbc 0x02749da0
+0x0274b410 llvm::DenseMapBase<llvm::DenseMap<llvm::LiveRange*, std::__1::pair<llvm::BitVector, llvm::BitVector>, llvm::DenseMapInfo<llvm::LiveRange*, void>, llvm::detail::DenseMapPair<llvm::LiveRange*, std::__1::pair<llvm::BitVector, llvm::BitVector> > >, llvm::LiveRange*, std::__1::pair<llvm::BitVector, llvm::BitVector>, llvm::DenseMapInfo<llvm::LiveRange*, void>, llvm::detail::DenseMapPair<llvm::LiveRange*, std::__1::pair<llvm::BitVector, llvm::BitVector> > >::grow(...) 1        0x0274ad50 0x02749da0
+0x0274c810 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::visitNodes(...) 36       0x0274bbec 0x0274bb70
+0x0274cb70 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::deleteNode(...) 546      0x0274c954 0x0274c810
+0x0274df10 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::iterator::treeInsert(...) 3326     0x0274ccfc 0x0274cb90
+0x0274f8d0 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::iterator::setNodeStop(...) 2        0x0274cc2c 0x0274cb90
+0x027502a0 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::iterator::insertNode(...) 450      0x0274e9f8 0x0274df10
+0x02751c60 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::const_iterator::treeAdvanceTo(...) 1338     0x0274d97c 0x0274d6b0
+0x02751ee0 llvm::IntervalMap<llvm::SlotIndex, llvm::LiveInterval*, 8u, llvm::IntervalMapInfo<llvm::SlotIndex> >::const_iterator::pathFillFind(...) 12298    0x0274d730 0x0274d6b0
+0x0275c3f0 llvm::MBFIWrapper::setBlockFreq(llvm::MachineBasicBlock const*, llvm::BlockFrequency) 4        0x026ef354 0x026ee2e0
+0x0275ef20 llvm::LiveIntervals::getInterval(llvm::Register) 44       0x028270c4 0x02826880
+0x0275f250 llvm::LiveRangeEdit::tryGetOther32MovCstFauUndefDef(...) 2        0x0275fc58 0x0275f640
 0x0275f5b0 llvm::TargetInstrInfo::isTriviallyReMaterializable(...) 1        0x02826bc8 0x02826880
 0x027617e0 llvm::LiveIntervals::ReplaceMachineInstrInMaps(llvm::MachineInstr&, llvm::MachineInstr&) 1        0x02826edc 0x02826880
+0x02764490 llvm::MachineBasicBlock::SkipPHIsAndLabels(...) 32       0x027e7494 0x027e6bf0
+0x02764ac0 llvm::MachineBasicBlock::isLegalToHoistInto() const 42       0x02786a2c 0x027861c0
+0x02766d60 llvm::MachineBasicBlock::moveBefore(llvm::MachineBasicBlock*) 1        0x0241035c 0x0240fac0
+0x02766db0 llvm::MachineBasicBlock::moveAfter(llvm::MachineBasicBlock*) 75       0x0241007c 0x0240fac0
+0x02767990 llvm::MachineBasicBlock::removeSuccessor(std::__1::__wrap_iter<llvm::MachineBasicBlock**>, bool) 6        0x02865900 0x028643c0
+0x02767e20 llvm::MachineBasicBlock::replaceSuccessor(llvm::MachineBasicBlock*, llvm::MachineBasicBlock*) 1        0x02864d9c 0x028643c0
+0x027681c0 llvm::MachineBasicBlock::transferSuccessors(llvm::MachineBasicBlock*) 2        0x026ef260 0x026ee2e0
+0x0276b0d0 llvm::MachineBasicBlock::eraseFromParent() 1        0x02865914 0x028643c0
+0x0276be70 std::__1::pair<std::__1::pair<llvm::SlotIndex, llvm::MachineBasicBlock*>*, bool> std::__1::__partition_with_equals_on_right[abi:nn220000]<std::__1::_ClassicAlgPolicy, std::__1::pair<llvm::SlotIndex, llvm::MachineBasicBlock*>*, llvm::less_first&>(...) 3        0x0276b57c 0x0276b410
+0x0276bfc0 bool std::__1::__insertion_sort_incomplete[abi:nn220000]<std::__1::_ClassicAlgPolicy, llvm::less_first&, std::__1::pair<llvm::SlotIndex, llvm::MachineBasicBlock*>*>(...) 6        0x0276b594 0x0276b410
+0x0277fb10 hasSameSuccessors(...)                   2        0x0277ccd4 0x0277c900
 0x02785920 callDefaultCtorMachineCSE()              1        0x01e26e8c 0x01e26550
+0x02785ee0 (anonymous namespace)::MachineCSE::releaseMemory() 2        0x02419680 0x02419600
+0x027861c0 (anonymous namespace)::MachineCSE::runOnMachineFunction(llvm::MachineFunction&) 2        0x0279c8f8 0x0279c7e0
+0x027890c0 llvm::MachineInstrExpressionTrait::isEqual(...) 50823    0x02789960 0x027898d0
+0x027892a0 (anonymous namespace)::MachineCSE::isProfitableToCSE(llvm::Register, llvm::Register, llvm::MachineBasicBlock*, llvm::MachineInstr*) 261      0x02787ee0 0x027861c0
+0x027898d0 bool llvm::DenseMapBase<llvm::DenseMap<llvm::MachineInstr*, llvm::MachineBasicBlock*, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*> >, llvm::MachineInstr*, llvm::MachineBasicBlock*, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*> >::LookupBucketFor<llvm::MachineInstr const*>(...) 13764    0x02786934 0x027861c0
+0x027899e0 llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*>* llvm::DenseMapBase<llvm::DenseMap<llvm::MachineInstr*, llvm::MachineBasicBlock*, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*> >, llvm::MachineInstr*, llvm::MachineBasicBlock*, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*> >::InsertIntoBucketImpl<llvm::MachineInstr*>(...) 4579     0x027869dc 0x027861c0
+0x02789a90 llvm::DenseMap<llvm::MachineInstr*, llvm::MachineBasicBlock*, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, llvm::MachineBasicBlock*> >::grow(...) 12       0x02789a64 0x027899e0
 0x0278fbe0 llvm::DomTreeNodeBase<llvm::BasicBlock>::setIDom(llvm::DomTreeNodeBase<llvm::BasicBlock>*) 68       0x02d5aa5c 0x02d5a9f0
 0x0278fee0 llvm::DominatorTreeBase<llvm::BasicBlock, false>::getDescendants(...) 10       0x028cf5d4 0x028ce3f0
 0x02790110 llvm::DominatorTreeBase<llvm::BasicBlock, false>::properlyDominates(...) 7        0x028d49f4 0x028d49b0
+0x02790600 llvm::DominatorTreeBase<llvm::MachineBasicBlock, false>::findNearestCommonDominator(...) 42       0x02786a24 0x027861c0
+0x027952b0 llvm::MachineFrameInfo::CreateStackObject(...) 8        0x025bee00 0x025be9a0
+0x02795f60 llvm::ilist_alloc_traits<llvm::MachineBasicBlock>::deleteNode(llvm::MachineBasicBlock*) 1        0x02865914 0x028643c0
 0x027974e0 llvm::MachineFunction::CloneMachineInstr(llvm::MachineInstr const*) 1        0x02869564 0x02869530
+0x02797540 llvm::MachineFunction::cloneMachineInstrBundle(...) 1        0x02786bd0 0x027861c0
 0x0279dbc0 llvm::MachineInstr::MachineInstr(llvm::MachineFunction&, llvm::MachineInstr const&) 1        0x0279752c 0x027974e0
+0x0279f300 llvm::MachineInstr::isIdenticalTo(...)   13887    0x0278999c 0x027898d0
+0x0279f6f0 llvm::MachineInstr::shouldUpdateCallSiteInfo() const 13       0x028658a8 0x028643c0
+0x0279faa0 llvm::MachineInstr::getRegClassConstraint(...) 106      0x01f27e04 0x01f27db0
 0x027a0d70 llvm::MachineInstr::substituteRegister(...) 1        0x02869580 0x02869530
+0x027a13e0 llvm::MachineInstr::isDereferenceableInvariantLoad(llvm::AAResults*) const 1795     0x027a1058 0x027a0e80
+0x027a16b0 llvm::MachineInstr::mayAlias(llvm::AAResults*, llvm::MachineInstr const&, bool) const 38       0x028397a4 0x028396b0
+0x027a4d50 llvm::MachineInstr::clearRegisterDeads(llvm::Register) 50       0x02787d74 0x027861c0
+0x027a58a0 llvm::MachineInstrExpressionTrait::getHashValue(llvm::MachineInstr const* const&) 15002    0x02789914 0x027898d0
+0x027a7050 llvm::MachineInstr::changeDebugValuesDefReg(llvm::Register) 7        0x027873d4 0x027861c0
 0x027b5fb0 llvm::MachineOperand::substPhysReg(llvm::MCRegister, llvm::TargetRegisterInfo const&) 1        0x027a0e10 0x027a0d70
+0x027c5af0 llvm::MachineRegisterInfo::constrainRegAttrs(llvm::Register, llvm::Register, unsigned int) 66       0x02787ef8 0x027861c0
+0x027c6220 llvm::MachineRegisterInfo::cloneVirtualRegister(llvm::Register, llvm::StringRef) 1        0x02786b74 0x027861c0
+0x027c6a90 llvm::MachineRegisterInfo::getUniqueVRegDef(llvm::Register) const 50       0x02787d6c 0x027861c0
+0x027dcb50 (anonymous namespace)::MachineSinking::PostponeSplitCriticalEdge(llvm::MachineInstr&, llvm::MachineBasicBlock*, llvm::MachineBasicBlock*, bool) 8        0x027d8ccc 0x027d7a10
+0x027dd790 performSink(...)                         99       0x027d9e94 0x027d7a10
+0x027e2980 hasRegisterDependency(...)               6        0x027e13dc 0x027dffa0
+0x027e6110 (anonymous namespace)::OptimizePHIs::IsSingleValuePHICycle(llvm::MachineInstr*, unsigned int&, llvm::SmallPtrSet<llvm::MachineInstr*, 16u>&) 45       0x027e5e8c 0x027e5d40
+0x027e6300 (anonymous namespace)::OptimizePHIs::IsDeadPHICycle(llvm::MachineInstr*, llvm::SmallPtrSet<llvm::MachineInstr*, 16u>&) 45       0x027e5f60 0x027e5d40
+0x027ebb00 llvm::DenseMap<std::__1::pair<unsigned int, llvm::Register>, unsigned int, llvm::DenseMapInfo<std::__1::pair<unsigned int, llvm::Register>, void>, llvm::detail::DenseMapPair<std::__1::pair<unsigned int, llvm::Register>, unsigned int> >::grow(...) 3        0x027e7298 0x027e6bf0
+0x027ebdd0 llvm::detail::DenseMapPair<llvm::MachineInstr*, unsigned int>* llvm::DenseMapBase<llvm::DenseMap<llvm::MachineInstr*, unsigned int, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, unsigned int> >, llvm::MachineInstr*, unsigned int, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, unsigned int> >::InsertIntoBucketImpl<llvm::MachineInstr*>(...) 45       0x027e7a74 0x027e6bf0
+0x027ebe70 llvm::DenseMap<llvm::MachineInstr*, unsigned int, llvm::MachineInstrExpressionTrait, llvm::detail::DenseMapPair<llvm::MachineInstr*, unsigned int> >::grow(...) 1        0x027ebe50 0x027ebdd0
+0x027ec160 llvm::findPHICopyInsertPoint(llvm::MachineBasicBlock*, llvm::MachineBasicBlock*, unsigned int) 204      0x027e8cb0 0x027e6bf0
+0x027fa6e0 (anonymous namespace)::PEI::replaceFrameIndices(llvm::MachineBasicBlock*, llvm::MachineFunction&, int&) 115      0x027f4fcc 0x027f4e40
 0x02811420 llvm::LiveIntervals::getInstructionIndex(llvm::MachineInstr const&) const 1        0x0282739c 0x02826880
 0x02823030 (anonymous namespace)::RegisterCoalescer::shrinkToUses(llvm::LiveInterval*, llvm::SmallVectorImpl<llvm::MachineInstr*>*) 1        0x0282749c 0x02826880
+0x028275d0 (anonymous namespace)::RegisterCoalescer::adjustCopiesBackFrom(llvm::CoalescerPair const&, llvm::MachineInstr*) 28       0x028258b0 0x02823270
+0x02827f70 (anonymous namespace)::RegisterCoalescer::removeCopyByCommutingDef(llvm::CoalescerPair const&, llvm::MachineInstr*) 28       0x028258d8 0x02823270
+0x02828a90 (anonymous namespace)::RegisterCoalescer::removePartialRedundancy(llvm::CoalescerPair const&, llvm::MachineInstr&) 28       0x02825950 0x02823270
 0x02829ff0 llvm::detail::DenseSetImpl<llvm::Register, llvm::DenseMap<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >, llvm::DenseMapInfo<llvm::Register, void> >::count(...) 1        0x02827460 0x02826880
 0x0282a150 definesFullReg(llvm::MachineInstr const&, llvm::Register) 1        0x02826bdc 0x02826880
 0x0282a1b0 definesPartialUndefReg(llvm::MachineInstr const&, unsigned int) 1        0x02826c30 0x02826880
 0x0282a220 (anonymous namespace)::RegisterCoalescer::allUsesAvailableAt(llvm::MachineInstr const*, llvm::SlotIndex, llvm::SlotIndex) 1        0x02826d44 0x02826880
 0x0282a400 _ZNSt3__14prevB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_ 1        0x02826da4 0x02826880
 0x0282a430 llvm::MachineInstr::setDebugLoc(llvm::DebugLoc) 1        0x02826dcc 0x02826880
+0x0282c6c0 (anonymous namespace)::JoinVals::valuesIdentical(llvm::VNInfo*, llvm::VNInfo*, (anonymous namespace)::JoinVals const&) const 56       0x0282c398 0x0282bd90
+0x0282c800 (anonymous namespace)::JoinVals::followCopyChain(llvm::VNInfo const*) const 112      0x0282c6dc 0x0282c6c0
+0x02830820 llvm::RegPressureTracker::discoverLiveInOrOut(...) 64       0x02831774 0x02830d80
+0x028396b0 llvm::ScheduleDAGInstrs::addChainDependencies(...) 696      0x0283c264 0x0283a350
+0x02859b40 llvm::iterator_range<llvm::df_iterator<llvm::MachineFunction*, llvm::df_iterator_default_set<llvm::GraphTraits<llvm::MachineFunction*>::NodeRef, 8u>, false, llvm::GraphTraits<llvm::MachineFunction*> > > llvm::depth_first<llvm::MachineFunction*>(...) 1        0x02854b38 0x02854010
+0x02868900 llvm::TargetInstrInfo::ReplaceTailWithBranchTo(...) 5        0x026f001c 0x026ee2e0
 0x02869530 llvm::TargetInstrInfo::reMaterialize(...) 1        0x02826d9c 0x02826880
+0x028695f0 llvm::TargetInstrInfo::duplicate(...)    1        0x02786bd0 0x027861c0
+0x02873250 llvm::TargetLoweringBase::getLoadMemOperandFlags(...) 95       0x0258ea90 0x0258e660
+0x028972d0 llvm::EVT::isExtendedVector() const      24       0x02553998 0x02553960
+0x0289fa14 llvm::MachineSSAUpdater::MachineSSAUpdater(...) 1        0x028654c0 0x028643c0
+0x028ac188 llvm::SwitchCG::SwitchLowering::findJumpTables(...) 2        0x0258b230 0x0258ae30
+0x028ad000 std::__1::vector<llvm::SwitchCG::CaseCluster, std::__1::allocator<llvm::SwitchCG::CaseCluster> >::resize(...) 4        0x028ae470 0x028ae258
+0x028ad16c llvm::TargetLoweringBase::isSuitableForBitTests(...) 2        0x028ad72c 0x028ad1dc
+0x028ad1dc llvm::SwitchCG::SwitchLowering::findBitTestClusters(...) 2        0x0258b240 0x0258ae30
+0x028ae258 llvm::SwitchCG::sortAndRangeify(...)     2        0x0258b0a8 0x0258ae30
+0x028afc3c void std::__1::__introsort<std::__1::_ClassicAlgPolicy, llvm::SwitchCG::sortAndRangeify(...) 2        0x028ae2ac 0x028ae258
 0x028d3440 llvm::gvn::AvailableValue::MaterializeAdjustedValue(...) 13       0x028cf3dc 0x028ce3f0
 0x028d3650 llvm::GVNPass::AnalyzeLoadAvailability(...) 124      0x028cf3c4 0x028ce3f0
 0x028d3f10 tryToConvertLoadOfPtrSelect(...)         98       0x028d09f4 0x028ce3f0
@@ -586,6 +965,7 @@
 0x0292a91c llvm::MemTransferBase<llvm::MemIntrinsic>::setSourceAlignment(llvm::Align) 8        0x02de9f78 0x02de9e6c
 0x0292c90c void llvm::SmallVectorImpl<llvm::BasicBlock*>::append<llvm::PredIterator<llvm::BasicBlock, llvm::Value::user_iterator_impl<llvm::User> >, void>(...) 322      0x029626a4 0x02962614
 0x0292c9c0 llvm::BasicBlock** std::__1::uninitialized_copy[abi:nn220000]<llvm::PredIterator<llvm::BasicBlock, llvm::Value::user_iterator_impl<llvm::User> >, llvm::BasicBlock**>(...) 322      0x0292c9a4 0x0292c90c
+0x02934aa0 llvm::optional_detail::OptionalStorage<llvm::ConstantRange, false>::reset() 100      0x02c65894 0x02c65754
 0x02938578 (anonymous namespace)::DSEState::isOverwrite(llvm::Instruction const*, llvm::Instruction const*, llvm::MemoryLocation const&, llvm::MemoryLocation const&, long&, long&) 8        0x02935a2c 0x02934f3c
 0x02938aa4 std::__1::pair<llvm::DenseMapIterator<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >, llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >::try_emplace<bool>(...) 1        0x029394c8 0x02939478
 0x02938b2c llvm::detail::DenseMapPair<llvm::Value const*, bool>* llvm::DenseMapBase<llvm::DenseMap<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >, llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >::InsertIntoBucketImpl<llvm::Value const*>(...) 1        0x02938af0 0x02938aa4
@@ -600,6 +980,7 @@
 0x0293a13c llvm::MemSetInst::classof(llvm::Value const*) 18       0x02936ce8 0x02934f3c
 0x0293a2ac std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >, llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >::try_emplace<llvm::Value*>(...) 1282     0x02a15380 0x02a14240
 0x0293a334 llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*>* llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >, llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >::InsertIntoBucketImpl<llvm::BasicBlock*>(...) 1163     0x0293a2f8 0x0293a2ac
+0x0293a3d8 llvm::APInt::flipAllBits()               1        0x02c6373c 0x02c63650
 0x0293bf40 llvm::EarlyCSEPass::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) 1        0x02df28e4 0x02df2748
 0x0293d4c0 std::__1::deque<(...)                    103      0x0293c200 0x0293bf40
 0x0293d8e0 (anonymous namespace)::SimpleValue::canHandle(llvm::Instruction*) 1816     0x0293c570 0x0293bf40
@@ -631,10 +1012,18 @@
 0x0293fac8 llvm::DenseMapBase<llvm::DenseMap<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >, llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >::FindAndConstruct(...) 18       0x0293fa60 0x0293fa34
 0x0293fbc0 llvm::DenseMap<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >::grow(...) 1        0x0293fba4 0x0293fac8
 0x02940234 llvm::DenseMapBase<llvm::DenseMap<llvm::Value*, llvm::ScopedHashTableVal<llvm::Value*, (...) 125      0x0293df24 0x0293defc
+0x0294fab8 llvm::ScalarEvolution::getMulExpr(...)   141      0x02babaec 0x02baa9b0
+0x02959ef8 getJumpThreadDuplicationCost(...)        1        0x02958bd4 0x02958588
+0x0295abd8 llvm::SwitchInst::findCaseValue(llvm::ConstantInt const*) const 7        0x02958720 0x02958588
+0x0295ac2c auto llvm::find_if<llvm::iterator_range<llvm::SwitchInst::CaseIteratorImpl<llvm::SwitchInst::CaseHandleImpl<llvm::SwitchInst const, llvm::ConstantInt const, llvm::BasicBlock const> > >, llvm::SwitchInst::findCaseValue(...) 7        0x0295ac04 0x0295abd8
+0x0295af98 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::ConstantInt>, 13u, false>::match<llvm::Value>(...) 7        0x02958048 0x029573dc
 0x0296193c std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*>, false>, bool> llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) 22       0x02a1adf0 0x02a19c00
 0x029619d0 llvm::detail::DenseSetPair<llvm::BasicBlock*>* llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >::InsertIntoBucketImpl<llvm::BasicBlock*>(...) 22       0x02961984 0x0296193c
 0x0296253c llvm::PredIteratorCache::GetNumPreds(llvm::BasicBlock*) const 1028     0x02b8651c 0x02b85a00
 0x02962614 llvm::PredIteratorCache::GetPreds(llvm::BasicBlock*) 1028     0x02b8650c 0x02b85a00
+0x0298d938 llvm::ICmpInst::ICmpInst(...)            2        0x02d76044 0x02d75fe0
+0x0298e990 llvm::SmallDenseMap<llvm::Loop*, llvm::detail::DenseSetEmpty, 4u, llvm::DenseMapInfo<llvm::Loop*, void>, llvm::detail::DenseSetPair<llvm::Loop*> >::grow(...) 6        0x02c64780 0x02c645dc
+0x0298eacc llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Loop*, llvm::detail::DenseSetEmpty, 4u, llvm::DenseMapInfo<llvm::Loop*, void>, llvm::detail::DenseSetPair<llvm::Loop*> >, llvm::Loop*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Loop*, void>, llvm::detail::DenseSetPair<llvm::Loop*> >::moveFromOldBuckets(...) 6        0x0298ea68 0x0298e990
 0x029f2bb0 SplitBlockPredecessorsImpl(...)          1        0x02a61a44 0x02a61780
 0x029f49d0 llvm::GetIfCondition(llvm::BasicBlock*, llvm::BasicBlock*&, llvm::BasicBlock*&) 283      0x02a51bac 0x02a4fcc0
 0x029f6730 UpdateAnalysisInformation(...)           1        0x029f2f10 0x029f2bb0
@@ -652,6 +1041,12 @@
 0x02a31090 llvm::PromoteMemToReg(...)               1        0x02912ac8 0x02912880
 0x02a312c0 (anonymous namespace)::PromoteMem2Reg::run() 1        0x02a311b4 0x02a31090
 0x02a37310 llvm::SmallVector<llvm::BasicBlock*, 8u> llvm::GraphDiff<llvm::BasicBlock*, false>::getChildren<false>(...) 78       0x02d4d554 0x02d4d1f0
+0x02a3ac40 llvm::ValueLatticeElement::markConstant(llvm::Constant*, bool) 37       0x02c60c48 0x02c60b58
+0x02a3b320 llvm::ValueLatticeElement::operator=(llvm::ValueLatticeElement const&) 40       0x02a3b700 0x02a3b5b0
+0x02a3b5b0 llvm::ValueLatticeElement::mergeIn(...)  55       0x02c61154 0x02c60e24
+0x02a3d2f0 llvm::ValueLatticeElement::getRange(llvm::ConstantRange, bool) 47       0x02c65834 0x02c65754
+0x02a449f0 llvm::ValueLatticeElement::markConstantRange(...) 83       0x02a3ad14 0x02a3ac40
+0x02a44c10 llvm::ConstantRange::ConstantRange(llvm::ConstantRange&&) 74       0x02bb9d38 0x02bb8010
 0x02a56ad0 (anonymous namespace)::SimplifyCFGOpt::simplifySwitch(llvm::SwitchInst*, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter>&) 13       0x02a52110 0x02a4fcc0
 0x02a5c5e0 passingValueIsAlwaysUndefined(llvm::Value*, llvm::Instruction*, bool) 1469     0x02a50094 0x02a4fcc0
 0x02a5d460 dominatesMergePoint(...)                 1138     0x02a53cdc 0x02a4fcc0
@@ -671,6 +1066,10 @@
 0x02a846a0 llvm::VNCoercion::analyzeLoadFromClobberingMemInst(...) 95       0x028d39f0 0x028d3650
 0x02a84940 llvm::VNCoercion::getStoreValueForLoad(...) 1        0x028cf3dc 0x028ce3f0
 0x02a84bc0 llvm::Value* llvm::VNCoercion::coerceAvailableValueToLoadTypeHelper<llvm::Value, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter> >(...) 1        0x02a84b78 0x02a84940
+0x02af8d90 IsNullTerminatedString(llvm::Constant const*) 6        0x02af8cf8 0x02af8b50
+0x02af9170 isNullOrUndef(llvm::Constant const*)     6        0x02af8bf8 0x02af8b50
+0x02af9900 llvm::TargetMachine::shouldAssumeDSOLocal(llvm::Module const&, llvm::GlobalValue const*) const 108      0x026a49dc 0x026a49c0
+0x02af99f0 llvm::TargetMachine::useEmulatedTLS() const 6        0x023b6100 0x023b60d0
 0x02afa410 llvm::AAResults::pointsToConstantMemory(llvm::MemoryLocation const&, llvm::AAQueryInfo&, bool) 105      0x02c73134 0x02c730bc
 0x02afacf0 llvm::AAResults::getModRefInfo(...)      64       0x02afb92c 0x02afb8a0
 0x02afc110 llvm::isIdentifiedFunctionLocal(llvm::Value const*) 47       0x02b22c58 0x02b22b70
@@ -693,6 +1092,7 @@
 0x02b09e00 llvm::BlockFrequencyInfo::invalidate(...) 1        0x02df2be4 0x02df2ad0
 0x02b0fa40 llvm::BlockFrequencyAnalysis::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) 1        0x02031740 0x02031720
 0x02b18b40 llvm::BranchProbabilityInfo::invalidate(...) 1        0x02df2be4 0x02df2ad0
+0x02b19200 llvm::BranchProbabilityInfo::getEdgeProbability(llvm::BasicBlock const*, unsigned int) const 10       0x0258af78 0x0258ae30
 0x02b1ee20 llvm::BranchProbabilityAnalysis::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) 1        0x020318d4 0x020318a0
 0x02b21370 llvm::isCriticalEdge(llvm::Instruction const*, llvm::BasicBlock const*, bool) 20       0x029f7e78 0x029f7e40
 0x02b21470 llvm::isPotentiallyReachableFromMany(...) 47       0x02b21fe8 0x02b21d40
@@ -705,9 +1105,11 @@
 0x02b2a250 llvm::isMathLibCallNoop(llvm::CallBase const*, llvm::TargetLibraryInfo const*) 112      0x02a12c5c 0x02a12ad0
 0x02b2a910 llvm::TargetFolder::FoldAdd(llvm::Value*, llvm::Value*, bool, bool) const 12       0x00afef88 0x00afef40
 0x02b2a9d0 llvm::TargetFolder::FoldAnd(llvm::Value*, llvm::Value*) const 3        0x022edeb8 0x022ed890
+0x02b2ab90 llvm::TargetFolder::FoldGEP(llvm::Type*, llvm::Value*, llvm::ArrayRef<llvm::Value*>, bool) const 16       0x00c70b88 0x00c70b40
 0x02b2af20 llvm::TargetFolder::CreateMul(llvm::Constant*, llvm::Constant*, bool, bool) const 10       0x00ad235c 0x00ad2300
 0x02b2b3d0 llvm::TargetFolder::CreateShl(llvm::Constant*, llvm::Constant*, bool, bool) const 1        0x00b0e89c 0x00b0e840
 0x02b2b640 llvm::TargetFolder::CreateBinOp(...)     12       0x00b2a0e0 0x00b2a090
+0x02b2bb50 llvm::TargetFolder::CreateIntCast(llvm::Constant*, llvm::Type*, bool) const 16       0x00c7b76c 0x00c7b720
 0x02b2cc20 (anonymous namespace)::StripPtrCastKeepAS(llvm::Constant*) 6        0x02b26138 0x02b258e0
 0x02b51710 SimplifySubInst(...)                     2691     0x02b5b8c8 0x02b5b110
 0x02b51ea0 llvm::SimplifySDivInst(llvm::Value*, llvm::Value*, llvm::SimplifyQuery const&) 26       0x023062c8 0x02306280
@@ -776,25 +1178,79 @@
 0x02b9aac0 llvm::detail::PtrUseVisitorBase::enqueueUsers(llvm::Instruction&) 108      0x029101e0 0x0290fdc0
 0x02b9ac90 llvm::detail::PtrUseVisitorBase::adjustOffsetForGEP(llvm::GetElementPtrInst&) 42       0x02910914 0x0290fdc0
 0x02b9ad70 llvm::SmallVectorTemplateBase<llvm::detail::PtrUseVisitorBase::UseToVisit, false>::grow(...) 10       0x02b9ac54 0x02b9aac0
+0x02b9ca50 llvm::SCEVMulExpr::getType() const       94       0x02bb6e64 0x02bb6940
+0x02b9cb90 llvm::SCEV::isAllOnesValue() const       194      0x02ba1e20 0x02ba1a40
+0x02b9cc60 llvm::ScalarEvolution::getConstant(llvm::ConstantInt*) 942      0x02baaab4 0x02baa9b0
+0x02b9cd60 llvm::ScalarEvolution::getConstant(llvm::APInt const&) 18       0x02bab6f8 0x02baa9b0
+0x02b9ce20 llvm::SCEVCastExpr::SCEVCastExpr(...)    64       0x02b9f5a8 0x02b9f3f0
+0x02b9e2a0 llvm::SCEVUnknown::allUsesReplacedWith(llvm::Value*) 8        0x02dafba4 0x02dafae0
+0x02b9f050 llvm::ScalarEvolution::registerUser(llvm::SCEV const*, llvm::ArrayRef<llvm::SCEV const*>) 74       0x02b9f5d4 0x02b9f3f0
+0x02b9f1b0 llvm::ScalarEvolution::getTruncateOrZeroExtend(llvm::SCEV const*, llvm::Type*, unsigned int) 7        0x02ba3db0 0x02ba3990
+0x02b9f3f0 llvm::ScalarEvolution::getTruncateExpr(llvm::SCEV const*, llvm::Type*, unsigned int) 12       0x02babac0 0x02baa9b0
+0x02b9f890 llvm::ScalarEvolution::getTruncateOrSignExtend(llvm::SCEV const*, llvm::Type*, unsigned int) 136      0x02baeb08 0x02bae840
 0x02b9fad0 llvm::ScalarEvolution::getAddExpr(...)   4        0x029268f0 0x02924330
+0x02ba1a40 llvm::ScalarEvolution::getMulExpr(...)   706      0x02baeb28 0x02bae840
 0x02ba3860 llvm::ScalarEvolution::GetMinTrailingZeros(llvm::SCEV const*) 1        0x0246487c 0x024647a0
+0x02ba3930 llvm::ScalarEvolution::getTypeSizeInBits(llvm::Type*) const 319      0x02b9f83c 0x02b9f3f0
+0x02ba3990 llvm::ScalarEvolution::getZeroExtendExpr(llvm::SCEV const*, llvm::Type*, unsigned int) 1018     0x02babad4 0x02baa9b0
+0x02ba56c0 llvm::ScalarEvolution::getSignExtendExpr(llvm::SCEV const*, llvm::Type*, unsigned int) 10       0x02babfa4 0x02baa9b0
+0x02ba74f0 llvm::ScalarEvolution::matchURem(llvm::SCEV const*, llvm::SCEV const*&, llvm::SCEV const*&) 409      0x02ba4424 0x02ba3990
+0x02ba7ea0 llvm::ScalarEvolution::getUDivExpr(llvm::SCEV const*, llvm::SCEV const*) 179      0x02baba94 0x02baa9b0
+0x02ba9930 llvm::ScalarEvolution::isKnownNonNegative(llvm::SCEV const*) 10       0x02ba6298 0x02ba56c0
+0x02baa350 llvm::ScalarEvolution::getMinusSCEV(...) 25       0x02babeb4 0x02baa9b0
 0x02baa9b0 llvm::ScalarEvolution::getSCEV(llvm::Value*, unsigned int) 2        0x02464870 0x024647a0
 0x02bac7d0 GroupByComplexity(...)                   4        0x02b9fb28 0x02b9fad0
 0x02bac9b0 llvm::ScalarEvolution::getOrCreateAddExpr(...) 4        0x02b9fca8 0x02b9fad0
+0x02bace10 llvm::SmallVector<llvm::SCEV const*, 4u>::SmallVector<llvm::SCEV const* const*>(...) 1        0x02ba891c 0x02ba7ea0
+0x02baceb0 CollectAddOperandsWithScales(...)        219      0x02ba0bac 0x02b9fad0
+0x02bad5d0 llvm::DenseMap<llvm::SCEV const*, llvm::APInt, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::APInt> >::~DenseMap(...) 203      0x02ba199c 0x02b9fad0
+0x02bad6c0 llvm::ScalarEvolution::isGuaranteedToTransferExecutionTo(...) 96       0x02bbc1c8 0x02bbc090
+0x02bad7d0 llvm::ScalarEvolution::getOrCreateMulExpr(...) 141      0x02ba1c00 0x02ba1a40
+0x02bada90 containsConstantInAddMulChain(llvm::SCEV const*) 5        0x02ba1db0 0x02ba1a40
 0x02bae2f0 StrengthenNoWrapFlags(...)               4        0x02ba12a0 0x02b9fad0
+0x02bae840 llvm::ScalarEvolution::getGEPExpr(...)   69       0x02bb6848 0x02bb67a0
+0x02baeca0 llvm::ScalarEvolution::getSizeOfExpr(llvm::Type*, llvm::Type*) 136      0x02baeaf0 0x02bae840
+0x02baee70 llvm::ScalarEvolution::getSMaxExpr(llvm::SCEV const*, llvm::SCEV const*) 10       0x02bb5518 0x02bb4f60
+0x02baeed0 llvm::ScalarEvolution::getNegativeSCEV(llvm::SCEV const*, llvm::SCEV::NoWrapFlags) 5        0x02baa698 0x02baa350
+0x02baf060 llvm::ScalarEvolution::getMinMaxExpr(llvm::SCEVTypes, llvm::SmallVectorImpl<llvm::SCEV const*>&) 10       0x02baeea0 0x02baee70
 0x02bb06f0 llvm::ScalarEvolution::getUnknown(llvm::Value*) 9        0x029268bc 0x02924330
+0x02bb0af0 llvm::ScalarEvolution::getDefiningScopeBound(llvm::ArrayRef<llvm::SCEV const*>, bool&) 96       0x02bbc1b8 0x02bbc090
+0x02bb1340 llvm::ScalarEvolution::eraseValueFromMap(llvm::Value*) 1916     0x02bd40f8 0x02bd3fd0
 0x02bb1b10 llvm::SetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, llvm::SmallVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::SmallDenseSet<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, void> > >::insert(...) 2        0x02bac330 0x02baa9b0
 0x02bb44f0 MatchBinaryOp(llvm::Value*, llvm::DominatorTree&) 2        0x02baab60 0x02baa9b0
+0x02bb4f60 llvm::ScalarEvolution::createNodeForSelectOrPHI(...) 12       0x02babf40 0x02baa9b0
+0x02bb6440 llvm::ScalarEvolution::createNodeForSelectOrPHI(...) 20       0x02bb52e4 0x02bb4f60
+0x02bb67a0 llvm::ScalarEvolution::createNodeForGEP(llvm::GEPOperator*) 69       0x02babbf0 0x02baa9b0
 0x02bb6940 llvm::ScalarEvolution::GetMinTrailingZerosImpl(llvm::SCEV const*) 1        0x02ba38f0 0x02ba3860
+0x02bb7440 llvm::ScalarEvolution::getRangeForUnknownRecurrence(llvm::SCEVUnknown const*) 60       0x02bb9300 0x02bb8010
+0x02bb8010 llvm::ScalarEvolution::getRangeRef(llvm::SCEV const*, llvm::ScalarEvolution::RangeSignHint) 1266     0x02bae550 0x02bae2f0
+0x02bb9d80 llvm::ScalarEvolution::setRange(...)     617      0x02bb9d4c 0x02bb8010
+0x02bbb140 GetRangeFromMetadata(llvm::Value*)       60       0x02bb92b8 0x02bb8010
+0x02bbb670 llvm::ScalarEvolution::isKnownPredicateViaConstantRanges(...) 20       0x02baf604 0x02baf060
+0x02bbc030 llvm::ScalarEvolution::getNoWrapFlagsFromUB(llvm::Value const*) 60       0x02baaf54 0x02baa9b0
+0x02bbc090 llvm::ScalarEvolution::isSCEVExprNeverPoison(llvm::Instruction const*) 134      0x02bae96c 0x02bae840
+0x02bbc200 collectUniqueOps(llvm::SCEV const*, llvm::SmallVectorImpl<llvm::SCEV const*>&) 678      0x02bb0d00 0x02bb0af0
+0x02bcc3f0 llvm::ScalarEvolution::isKnownPredicateViaNoOverflow(...) 20       0x02baf648 0x02baf060
+0x02bcc5b0 llvm::ScalarEvolution::isKnownPredicateViaNoOverflow(...) 20       0x02bcc4cc 0x02bcc3f0
+0x02bd1fa0 IsKnownPredicateViaMinOrMax(...)         20       0x02baf618 0x02baf060
+0x02bd2370 IsKnownPredicateViaAddRecStart(...)      20       0x02baf630 0x02baf060
+0x02bd3fd0 llvm::ScalarEvolution::SCEVCallbackVH::allUsesReplacedWith(llvm::Value*) 8        0x02dafba4 0x02dafae0
 0x02bde030 CompareSCEVComplexity(...)               4        0x02bac848 0x02bac7d0
 0x02bde410 CompareValueComplexity(...)              4        0x02bde314 0x02bde030
+0x02bde920 llvm::EquivalenceClasses<llvm::SCEV const*, std::__1::less<llvm::SCEV const*> >::unionSets(...) 4        0x02bde32c 0x02bde030
+0x02bdeb10 void std::__1::__stable_sort<std::__1::_ClassicAlgPolicy, GroupByComplexity(...) 5        0x02bac8d0 0x02bac7d0
+0x02bdfc40 llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::APInt>* llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::APInt, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::APInt> >, llvm::SCEV const*, llvm::APInt, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::APInt> >::InsertIntoBucket<llvm::SCEV const*, llvm::APInt>(...) 277      0x02bad288 0x02baceb0
 0x02bdfd30 llvm::SCEVNAryExpr::SCEVNAryExpr(...)    4        0x02bacb94 0x02bac9b0
+0x02bdfe50 llvm::SCEVTraversal<containsConstantInAddMulChain(...) 5        0x02badb0c 0x02bada90
+0x02be1f80 llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::ConstantRange, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::ConstantRange> >, llvm::SCEV const*, llvm::ConstantRange, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::ConstantRange> >::grow(...) 9        0x02bb9f38 0x02bb9d80
 0x02be5b70 llvm::FoldingSet<llvm::SCEV>::NodeEquals(...) 7        0x02ea869c 0x02ea85f0
+0x02be5b90 llvm::FoldingSet<llvm::SCEV>::ComputeNodeHash(...) 899      0x02ea83dc 0x02ea8300
 0x02be5d20 bool llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::LookupBucketFor<llvm::SCEV const*>(...) 1        0x02be6388 0x02be62a0
 0x02be5dc0 llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*>* llvm::DenseMapBase<llvm::DenseMap<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >, llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >::InsertIntoBucket<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*>(...) 2        0x02bac254 0x02baa9b0
 0x02be5f30 llvm::DenseMap<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >::grow(...) 1        0x02be5efc 0x02be5dc0
 0x02be62a0 llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> >* llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::InsertIntoBucket<llvm::SCEV const* const&>(...) 1        0x02bac320 0x02baa9b0
 0x02be63a0 llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::grow(...) 1        0x02be6378 0x02be62a0
+0x02be79e0 llvm::DenseMap<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >::shrink_and_clear(...) 1        0x02bd4ce0 0x02bd4c90
 0x02be92c0 bool llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::LookupBucketFor<llvm::SCEV const*>(...) 1        0x02be99d0 0x02be9890
 0x02be9890 llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::FindAndConstruct(...) 8        0x02bacd84 0x02bac9b0
 0x02be99f0 llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::grow(...) 1        0x02be99c0 0x02be9890
@@ -847,6 +1303,28 @@
 0x02c159d0 isNonEqualShl(...)                       2068     0x02bfb6f0 0x02bfb580
 0x02c16440 programUndefinedIfUndefOrPoison(...)     570      0x02c02a04 0x02c02920
 0x02c4ece4 llvm::isGuard(llvm::User const*)         1761     0x02c12824 0x02c11c40
+0x02c5f7b0 llvm::LazyValueInfo::getConstantOnEdge(...) 10       0x02957624 0x029573dc
+0x02c5f878 (anonymous namespace)::LazyValueInfoImpl::getValueOnEdge(llvm::Value*, llvm::BasicBlock*, llvm::BasicBlock*, llvm::Instruction*) 10       0x02c5f808 0x02c5f7b0
+0x02c5fb14 getPredicateResult(...)                  7        0x02c5feac 0x02c5fd18
+0x02c5fd18 llvm::LazyValueInfo::getPredicateAt(...) 7        0x0295507c 0x02954708
+0x02c608ac bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::AssertingVH<llvm::Value>, llvm::ValueLatticeElement, 4u, llvm::DenseMapInfo<llvm::AssertingVH<llvm::Value>, void>, llvm::detail::DenseMapPair<llvm::AssertingVH<llvm::Value>, llvm::ValueLatticeElement> >, llvm::AssertingVH<llvm::Value>, llvm::ValueLatticeElement, llvm::DenseMapInfo<llvm::AssertingVH<llvm::Value>, void>, llvm::detail::DenseMapPair<llvm::AssertingVH<llvm::Value>, llvm::ValueLatticeElement> >::LookupBucketFor<llvm::AssertingVH<llvm::Value> >(...) 338      0x02c62604 0x02c6250c
+0x02c623cc intersect(llvm::ValueLatticeElement const&, llvm::ValueLatticeElement const&) 77       0x02c64c60 0x02c648a8
+0x02c6250c getValueFromCondition(llvm::Value*, llvm::Value*, bool) 98       0x02c64988 0x02c648a8
+0x02c632c4 llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Value*, llvm::ValueLatticeElement, 4u, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >, llvm::Value*, llvm::ValueLatticeElement, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >::find(...) 146      0x02c63210 0x02c6250c
+0x02c63348 llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement>* llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Value*, llvm::ValueLatticeElement, 4u, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >, llvm::Value*, llvm::ValueLatticeElement, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >::InsertIntoBucketImpl<llvm::Value*>(...) 122      0x02c62650 0x02c6250c
+0x02c633fc llvm::SmallDenseMap<llvm::Value*, llvm::ValueLatticeElement, 4u, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >::grow(...) 10       0x02c633e0 0x02c63348
+0x02c63584 llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Value*, llvm::ValueLatticeElement, 4u, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >, llvm::Value*, llvm::ValueLatticeElement, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::ValueLatticeElement> >::moveFromOldBuckets(...) 10       0x02c6350c 0x02c633fc
+0x02c63650 matchICmpOperand(llvm::APInt&, llvm::Value*, llvm::Value*, llvm::CmpInst::Predicate) 204      0x02c629ec 0x02c6250c
+0x02c6383c getValueFromSimpleICmpCondition(llvm::CmpInst::Predicate, llvm::Value*, llvm::APInt const&) 14       0x02c62a04 0x02c6250c
+0x02c63a84 bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::apint_match, 13u, false>::match<llvm::Value>(...) 391      0x02c63694 0x02c63650
+0x02c648a8 (anonymous namespace)::LazyValueInfoImpl::getEdgeValue(llvm::Value*, llvm::BasicBlock*, llvm::BasicBlock*, llvm::Instruction*) 103      0x02c5f8bc 0x02c5f878
+0x02c651f4 usesOperand(llvm::User*, llvm::Value*)   27       0x02c6508c 0x02c648a8
+0x02c65528 llvm::ValueLatticeElement::asConstantInteger() const 54       0x02c6515c 0x02c648a8
+0x02c655e4 getConstantRangeOrFull(llvm::ValueLatticeElement const&, llvm::Type*, llvm::DataLayout const&) 72       0x02c656fc 0x02c656a4
+0x02c656a4 (anonymous namespace)::LazyValueInfoImpl::getRangeFor(llvm::Value*, llvm::Instruction*, llvm::BasicBlock*) 100      0x02c657b8 0x02c65754
+0x02c65754 (anonymous namespace)::LazyValueInfoImpl::solveBlockValueBinaryOpImpl(llvm::Instruction*, llvm::BasicBlock*, std::__1::function<llvm::ConstantRange (llvm::ConstantRange const&, llvm::ConstantRange const&)>) 50       0x02c61564 0x02c60e24
+0x02c65900 std::__1::__function::__func<(...)       13       0x02c65824 0x02c65754
+0x02c65968 std::__1::__function::__func<(...)       14       0x02c65824 0x02c65754
 0x02c6d65c llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result::invalidate(...) 1        0x02df2be4 0x02df2ad0
 0x02c6db78 llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::run(...) 1        0x0206c29c 0x0206c280
 0x02c705b8 llvm::MemorySSA::locallyDominates(llvm::MemoryAccess const*, llvm::MemoryAccess const*) const 15       0x02935964 0x02934f3c
@@ -864,6 +1342,7 @@
 0x02c808b4 CanPHITrans(llvm::Instruction*)          3100     0x02b8640c 0x02b85a00
 0x02c80944 llvm::PHITransAddr::PHITranslateSubExpr(...) 3536     0x02c8113c 0x02c810d0
 0x02c810d0 llvm::PHITransAddr::PHITranslateValue(...) 776      0x02b86658 0x02b85a00
+0x02cec540 llvm::AttributeSet::hasAttribute(llvm::StringRef) const 24       0x02af8eac 0x02af8e50
 0x02cef480 llvm::AttrBuilder::addAttribute(llvm::Attribute) 16       0x02cef780 0x02cef5b0
 0x02cef5b0 llvm::AttributeList::addParamAttribute(...) 16       0x0292a908 0x0292a8a0
 0x02cef800 llvm::AttributeList::removeAttributeAtIndex(...) 16       0x0292a8d0 0x0292a8a0
@@ -885,17 +1364,37 @@
 0x02cfe1b0 llvm::ConstantRange::inverse() const     323      0x02a5e2ec 0x02a5db40
 0x02cfe350 llvm::ConstantRange::makeExactICmpRegion(llvm::CmpInst::Predicate, llvm::APInt const&) 2046     0x02a5e200 0x02a5db40
 0x02cfee20 llvm::ConstantRange::isFullSet() const   2510     0x02b53eb0 0x02b535f0
+0x02cfef10 llvm::ConstantRange::icmp(llvm::CmpInst::Predicate, llvm::ConstantRange const&) const 20       0x02bbbb94 0x02bbb670
 0x02cfefd0 llvm::ConstantRange::contains(llvm::ConstantRange const&) const 430      0x02b53f74 0x02b535f0
+0x02cff1c0 llvm::ConstantRange::makeGuaranteedNoWrapRegion(...) 420      0x02bae4f8 0x02bae2f0
+0x02d00570 makeExactMulNSWRegion(llvm::APInt const&) 272      0x02cff324 0x02cff1c0
 0x02d01360 llvm::ConstantRange::isSizeStrictlySmallerThan(llvm::ConstantRange const&) const 946      0x02d07f48 0x02d07be0
 0x02d01560 llvm::ConstantRange::isSizeLargerThan(unsigned long) const 79       0x02a5e37c 0x02a5db40
 0x02d01730 llvm::ConstantRange::contains(llvm::APInt const&) const 636      0x02c13d30 0x02c13c30
 0x02d01aa0 llvm::ConstantRange::subtract(llvm::APInt const&) const 35       0x022d23a8 0x022d06e0
 0x02d01c00 llvm::ConstantRange::difference(llvm::ConstantRange const&) const 29       0x02c05698 0x02c05530
 0x02d01c80 llvm::ConstantRange::getEmpty() const    30       0x02b065ec 0x02b04e90
+0x02d01d00 getPreferredRange(...)                   61       0x02bb97c0 0x02bb8010
+0x02d02090 llvm::ConstantRange::unionWith(...)      55       0x02d039f4 0x02d03410
+0x02d02b40 llvm::ConstantRange::getFull() const     1        0x02a3b760 0x02a3b5b0
+0x02d03410 llvm::ConstantRange::truncate(unsigned int) const 138      0x02ba3cd8 0x02ba3990
 0x02d03c30 llvm::ConstantRange::signExtend(unsigned int) const 124      0x02b05dd8 0x02b04e90
 0x02d03f90 llvm::ConstantRange::zeroExtend(unsigned int) const 142      0x02b05e7c 0x02b04e90
+0x02d04220 llvm::ConstantRange::zextOrTrunc(unsigned int) const 32       0x02ba3cf8 0x02ba3990
 0x02d042c0 llvm::ConstantRange::sextOrTrunc(unsigned int) const 266      0x02b05f38 0x02b04e90
+0x02d04360 llvm::ConstantRange::binaryOp(llvm::Instruction::BinaryOps, llvm::ConstantRange const&) const 22       0x02c65824 0x02c65754
 0x02d07be0 llvm::ConstantRange::add(llvm::ConstantRange const&) const 473      0x02b061d8 0x02b04e90
+0x02d080b0 llvm::ConstantRange::sub(llvm::ConstantRange const&) const 2        0x02d09df8 0x02d09b80
+0x02d08580 llvm::ConstantRange::multiply(llvm::ConstantRange const&) const 59       0x02bb8b94 0x02bb8010
+0x02d08e50 llvm::ConstantRange::udiv(llvm::ConstantRange const&) const 129      0x02bb8f20 0x02bb8010
+0x02d09750 llvm::ConstantRange::binaryAnd(llvm::ConstantRange const&) const 6        0x02c65824 0x02c65754
+0x02d09b80 llvm::ConstantRange::overflowingBinaryOp(...) 13       0x02c65824 0x02c65754
+0x02d0a100 llvm::ConstantRange::addWithNoWrap(...)  138      0x02bb89bc 0x02bb8010
+0x02d0a500 llvm::ConstantRange::isIntrinsicSupported(unsigned int) 2        0x02c617f8 0x02c60e24
+0x02d0a550 llvm::ConstantRange::intrinsic(unsigned int, llvm::ArrayRef<llvm::ConstantRange>) 20       0x02bb8dd0 0x02bb8010
+0x02d0a6a0 llvm::ConstantRange::uadd_sat(llvm::ConstantRange const&) const 99       0x02d0a408 0x02d0a100
+0x02d0aca0 llvm::ConstantRange::sadd_sat(llvm::ConstantRange const&) const 67       0x02d0a328 0x02d0a100
+0x02d0c130 llvm::ConstantRange::smax(llvm::ConstantRange const&) const 20       0x02bb8dd0 0x02bb8010
 0x02d0d000 llvm::ConstantRange::smul_fast(llvm::ConstantRange const&) const 102      0x02b061c8 0x02b04e90
 0x02d0d6b0 llvm::ConstantRange::smul_sat(llvm::ConstantRange const&) const 164      0x02b06090 0x02b04e90
 0x02d0e4a0 llvm::ConstantRange::unsignedSubMayOverflow(llvm::ConstantRange const&) const 500      0x02c009a8 0x02c00840
@@ -909,6 +1408,9 @@
 0x02d10760 llvm::Constant::containsConstantExpression() const 6        0x0230c7ac 0x0230bcd0
 0x02d10ff0 llvm::Constant::getIntegerValue(llvm::Type*, llvm::APInt const&) 34       0x02292b5c 0x02292040
 0x02d11b10 llvm::ConstantDataSequential::getNumElements() const 1        0x02598b80 0x02598220
+0x02d11ce0 llvm::Constant::destroyConstant()        12       0x02d12f9c 0x02d12ef0
+0x02d12cc0 llvm::Constant::getRelocationInfo() const 6        0x02af8c40 0x02af8b50
+0x02d12ef0 constantIsDead(llvm::Constant const*, bool) 12       0x02d12ec0 0x02d12e70
 0x02d13a70 llvm::ConstantInt::getFalse(llvm::Type*) 78       0x02b53c38 0x02b535f0
 0x02d14490 llvm::PoisonValue::get(llvm::Type*)      79       0x028cfcb4 0x028ce3f0
 0x02d145d0 llvm::ConstantArray::get(llvm::ArrayType*, llvm::ArrayRef<llvm::Constant*>) 6        0x01c84874 0x01c84280
@@ -918,23 +1420,31 @@
 0x02d18e70 llvm::ConstantExpr::getZExt(llvm::Constant*, llvm::Type*, bool) 3        0x0229b98c 0x0229b630
 0x02d19470 llvm::ConstantExpr::getZExtOrBitCast(llvm::Constant*, llvm::Type*) 8        0x022ec86c 0x022ec4d0
 0x02d19710 llvm::ConstantExpr::getPointerCast(llvm::Constant*, llvm::Type*) 14       0x00b0e9f8 0x00b0e9b0
+0x02d19920 llvm::ConstantExpr::getIntegerCast(llvm::Constant*, llvm::Type*, bool) 16       0x02b2bb88 0x02b2bb50
 0x02d19aa0 llvm::ConstantUniqueMap<llvm::ConstantExpr>::getOrCreate(llvm::Type*, llvm::ConstantExprKeyType) 26       0x02d1adf4 0x02d1aa10
 0x02d1aa10 llvm::ConstantExpr::getGetElementPtr(...) 32       0x02cf7ca4 0x02cf7b00
 0x02d1b020 llvm::ConstantExpr::getSub(llvm::Constant*, llvm::Constant*, bool, bool) 64       0x022f971c 0x022f9590
 0x02d1b0d0 llvm::ConstantExpr::getNot(llvm::Constant*) 20       0x022a0594 0x022a03f0
 0x02d1b160 llvm::ConstantExpr::getAdd(llvm::Constant*, llvm::Constant*, bool, bool) 182      0x00afef88 0x00afef40
 0x02d1b330 llvm::ConstantExpr::getMul(llvm::Constant*, llvm::Constant*, bool, bool) 10       0x02b2af44 0x02b2af20
+0x02d1b470 llvm::ConstantExpr::getUDiv(llvm::Constant*, llvm::Constant*, bool) 74       0x02ba8be0 0x02ba7ea0
 0x02d1b640 llvm::ConstantExpr::getURem(llvm::Constant*, llvm::Constant*) 6        0x0230e21c 0x0230bcd0
+0x02d1c0d0 llvm::ConstantDataSequential::getRawDataValues() const 12       0x023c102c 0x023c0ec0
+0x02d1cbf0 llvm::ConstantDataSequential::isString(unsigned int) const 6        0x023bf240 0x023befb0
 0x02d21f70 llvm::ConstantExprKeyType::getHash() const 26       0x02d19b04 0x02d19aa0
 0x02d220e0 bool llvm::DenseMapBase<llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >, llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::LookupBucketFor<std::__1::pair<unsigned int, std::__1::pair<llvm::Type*, llvm::ConstantExprKeyType> > >(...) 1        0x02d224b4 0x02d22320
 0x02d221c0 llvm::ConstantExprKeyType::operator==(llvm::ConstantExpr const*) const 21       0x02d19c0c 0x02d19aa0
 0x02d22320 std::__1::pair<llvm::DenseMapIterator<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >, llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::insert_as<std::__1::pair<unsigned int, std::__1::pair<llvm::Type*, llvm::ConstantExprKeyType> > >(...) 12       0x02d1a794 0x02d19aa0
 0x02d224d0 llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::grow(...) 1        0x02d224a4 0x02d22320
+0x02d22710 llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo::getHashValue(llvm::ConstantExpr const*) 12       0x02d11f28 0x02d11ce0
 0x02d29c10 llvm::DataLayout::getIndexTypeSizeInBits(llvm::Type*) const 2238     0x02b6b46c 0x02b6af60
 0x02d2a510 llvm::DataLayout::getIndexedOffsetInType(llvm::Type*, llvm::ArrayRef<llvm::Value*>) const 6        0x02b2611c 0x02b258e0
+0x02d2a720 llvm::DataLayout::getGEPIndexForOffset(llvm::Type*&, llvm::APInt&) const 16       0x02d2ac40 0x02d2ab00
 0x02d2a960 getElementIndex(llvm::TypeSize, llvm::APInt&) 14       0x02d2ab98 0x02d2ab00
 0x02d2ab00 llvm::DataLayout::getGEPIndicesForOffset(llvm::Type*&, llvm::APInt&) const 14       0x02b26624 0x02b258e0
+0x02d2ad70 llvm::DataLayout::getPreferredAlign(llvm::GlobalVariable const*) const 12       0x023b6584 0x023b60d0
 0x02d2ae60 llvm::FindDbgAddrUses(llvm::Value*)      1        0x0290f408 0x0290cf30
+0x02d2b1b0 llvm::findDbgValues(llvm::SmallVectorImpl<llvm::DbgValueInst*>&, llvm::Value*) 196      0x027099d0 0x027098f0
 0x02d2e210 llvm::Instruction::applyMergedLocation(llvm::DILocation const*, llvm::DILocation const*) 2        0x02a64028 0x02a63af0
 0x02d4b4c0 llvm::BasicBlockEdge::isSingleEdge() const 22       0x02c12858 0x02c11c40
 0x02d4b620 llvm::DominatorTreeBase<llvm::BasicBlock, false>::operator[](llvm::BasicBlock const*) const 677      0x02c014d8 0x02c013d0
@@ -953,7 +1463,10 @@
 0x02d60490 llvm::Function::BuildLazyArguments() const 1        0x02c128e4 0x02c11c40
 0x02d65f70 llvm::GlobalObject::setAlignment(llvm::MaybeAlign) 6        0x01c84904 0x01c84280
 0x02d66a40 llvm::GlobalVariable::GlobalVariable(...) 6        0x01c848e4 0x01c84280
+0x02d66d40 llvm::GlobalVariable::dropAllReferences() 12       0x02da307c 0x02da3010
+0x02d676f0 llvm::Instruction::removeFromParent()    196      0x0270b3b0 0x0270b380
 0x02d67780 llvm::Instruction::insertBefore(llvm::Instruction*) 46       0x029276d0 0x029275f0
+0x02d677c0 llvm::Instruction::insertAfter(llvm::Instruction*) 196      0x0270d8c0 0x0270cf80
 0x02d67a90 llvm::Instruction::setHasNoSignedWrap(bool) 416      0x022ef118 0x022edfd0
 0x02d683f0 llvm::Instruction::isIdenticalTo(llvm::Instruction const*) const 351      0x0226133c 0x022612c0
 0x02d68560 haveSameSpecialState(llvm::Instruction const*, llvm::Instruction const*, bool) 1596     0x02b6c728 0x02b6c680
@@ -979,6 +1492,7 @@
 0x02d75000 llvm::CastInst::getCastOpcode(llvm::Value const*, bool, llvm::Type*, bool) 12       0x02b25c6c 0x02b258e0
 0x02d75780 llvm::ZExtInst::ZExtInst(llvm::Value*, llvm::Type*, llvm::Twine const&, llvm::Instruction*) 81       0x022eeb4c 0x022edfd0
 0x02d75b40 llvm::BitCastInst::BitCastInst(...)      1        0x022661fc 0x02264410
+0x02d75fe0 llvm::CmpInst::Create(...)               2        0x026fdb4c 0x026fd5d0
 0x02d764d0 llvm::ICmpInst::getUnsignedPredicate(llvm::CmpInst::Predicate) 2        0x022cf92c 0x022cf8f0
 0x02d76550 llvm::CmpInst::getFlippedStrictnessPredicate(llvm::CmpInst::Predicate) 2        0x022cfa10 0x022cf8f0
 0x02d765b0 llvm::ICmpInst::compare(llvm::APInt const&, llvm::APInt const&, llvm::CmpInst::Predicate) 532      0x02cfa8c0 0x02cfa5b0
@@ -1000,6 +1514,7 @@
 0x02dae630 llvm::Value::hasNUses(unsigned int) const 1192     0x02a67138 0x02a66fc0
 0x02dae6b0 llvm::Value::hasOneUser() const          293      0x0227cf7c 0x0227cf50
 0x02dae7c0 llvm::Value::dropDroppableUses(llvm::function_ref<bool (llvm::Use const*)>) 37       0x022686d8 0x02267fa0
+0x02dafae0 llvm::ValueHandleBase::ValueIsRAUWd(llvm::Value*, llvm::Value*) 17       0x02daf9ac 0x02daf980
 0x02db16c0 llvm::Value::stripInBoundsOffsets(llvm::function_ref<void (llvm::Value const*)>) const 8        0x02919e10 0x02919ac0
 0x02de991c llvm::IRBuilderBase::getCastedInt8PtrValue(llvm::Value*) 16       0x02de9eac 0x02de9e6c
 0x02de9e6c llvm::IRBuilderBase::CreateMemTransferInst(...) 8        0x01c91d00 0x01c91b60
@@ -1008,35 +1523,66 @@
 0x02deca88 llvm::ConstantFolder::CreateBinOp(...)   2        0x00b2a0e0 0x00b2a090
 0x02decb00 llvm::ConstantFolder::CreatePointerCast(llvm::Constant*, llvm::Type*) const 14       0x00b0e9f8 0x00b0e9b0
 0x02e24fc0 llvm::ConstantFold_valhall_recip_fast_f32(unsigned int) 4        0x01d3c6e8 0x01d3c600
+0x02e25830 _mali_lt_sf32                            8        0x01f280a8 0x01f27fc0
 0x02e2ac10 eval_rcp(unsigned int)                   4        0x02e24c20 0x02e24950
+0x02e44620 std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long> std::__1::__lower_bound_onesided[abi:nn220000]<std::__1::_ClassicAlgPolicy, std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long>, std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long>, llvm::MCSymbol const*, std::__1::__identity const, llvm::MCMBS2Assembler::SymbolCmp>(...) 15       0x02e40464 0x02e3fed0
+0x02e50d20 llvm::MCRegisterInfo::getMatchingSuperReg(...) 17       0x01fc10b8 0x01fc0f20
+0x02e50e70 llvm::MCRegisterInfo::getSubRegIndex(llvm::MCRegister, llvm::MCRegister) const 23       0x01fc1114 0x01fc0f20
 0x02e7c8c0 llvm::detail::IEEEFloat::IEEEFloat(llvm::detail::IEEEFloat&&) 8        0x0248b188 0x02489eb0
 0x02e83970 llvm::detail::IEEEFloat::isPow2(int*) const 8        0x0248b1bc 0x02489eb0
 0x02e8d820 llvm::APInt::initSlowCase(unsigned long, bool) 12       0x02c0adb0 0x02c0ad40
 0x02e8d910 llvm::APInt::initSlowCase(llvm::APInt const&) 1        0x02291fb4 0x02291f40
+0x02e8ddd0 llvm::APInt::assignSlowCase(llvm::APInt const&) 62       0x02d111b8 0x02d110e0
 0x02e8df30 llvm::APInt::operator++()                968      0x02b5e4d4 0x02b5e0d0
 0x02e8dff0 llvm::APInt::operator--()                18       0x022e3354 0x022e3310
 0x02e8eb10 llvm::APInt::operator*(llvm::APInt const&) const 17824    0x02cfa17c 0x02cf92c0
 0x02e8f010 llvm::APInt::operator*=(llvm::APInt const&) 274      0x02c0c1bc 0x02c0ad40
+0x02e8f440 llvm::APInt::tcMultiplyPart(...)         422      0x02e8ebe0 0x02e8eb10
+0x02e8fbb0 llvm::APInt::equalSlowCase(llvm::APInt const&) const 577      0x02d0348c 0x02d03410
 0x02e8fc60 llvm::APInt::tcCompare(unsigned long const*, unsigned long const*, unsigned int) 1        0x02e7c138 0x02e7c060
+0x02e8fea0 llvm::APInt::flipAllBitsSlowCase()       42       0x022cf864 0x022cf820
+0x02e8ff70 llvm::APInt::zextOrSelf(unsigned int) const 442      0x026a6f64 0x026a51e0
 0x02e90090 llvm::APInt::insertBits(llvm::APInt const&, unsigned int) 24       0x02c0df94 0x02c0ad40
+0x02e90490 llvm::APInt::extractBits(unsigned int, unsigned int) const 18       0x02ea0530 0x02ea0230
+0x02e90f20 llvm::APInt::getHiBits(unsigned int) const 40       0x02bb93f8 0x02bb8010
 0x02e91460 llvm::APInt::countLeadingZerosSlowCase() const 1        0x0228eb88 0x0228ea60
+0x02e91560 llvm::APInt::countTrailingZerosSlowCase() const 9        0x02ba38f0 0x02ba3860
+0x02e915c0 llvm::APInt::countTrailingOnesSlowCase() const 27       0x02b9cbe8 0x02b9cb90
 0x02e91710 llvm::APInt::intersectsSlowCase(llvm::APInt const&) const 3        0x02c10990 0x02c0e090
 0x02e91f30 llvm::APIntOps::GreatestCommonDivisor(llvm::APInt, llvm::APInt) 59       0x02b05b34 0x02b04e90
 0x02e92710 llvm::APInt::trunc(unsigned int) const   8842     0x02293ab8 0x02293a70
 0x02e93100 llvm::APInt::sextOrSelf(unsigned int) const 624      0x02b02644 0x02b02130
 0x02e93170 llvm::APInt::ashrInPlace(llvm::APInt const&) 210      0x02c070ac 0x02c05b90
+0x02e93250 llvm::APInt::ashrSlowCase(unsigned int)  7        0x02bb8f88 0x02bb8010
 0x02e934f0 llvm::APInt::lshrInPlace(llvm::APInt const&) 334      0x02c07624 0x02c05b90
+0x02e93a90 llvm::APInt::shlSlowCase(unsigned int)   7        0x02bb8fc8 0x02bb8010
 0x02e94530 llvm::APInt::udiv(llvm::APInt const&) const 1092     0x02e96edc 0x02e96cf0
+0x02e95540 llvm::APInt::udivrem(llvm::APInt const&, llvm::APInt const&, llvm::APInt&, llvm::APInt&) 602      0x02e97ee8 0x02e97d00
+0x02e95ac0 llvm::APInt::divide(...)                 28       0x02e959ec 0x02e95540
 0x02e969e0 llvm::APInt::udiv(unsigned long) const   14       0x02d2aa10 0x02d2a960
 0x02e96cf0 llvm::APInt::sdiv(llvm::APInt const&) const 1092     0x02e98d80 0x02e98cd0
 0x02e97000 llvm::APInt::sdiv(long) const            14       0x02d2aa10 0x02d2a960
 0x02e971e0 llvm::APInt::urem(llvm::APInt const&) const 226      0x02b0636c 0x02b04e90
 0x02e974d0 llvm::APInt::urem(unsigned long) const   6        0x02290288 0x0228ea60
 0x02e97650 llvm::APInt::srem(llvm::APInt const&) const 208      0x02b0636c 0x02b04e90
+0x02e97d00 llvm::APInt::sdivrem(llvm::APInt const&, llvm::APInt const&, llvm::APInt&, llvm::APInt&) 530      0x02e9b7a4 0x02e9b740
+0x02e98020 llvm::APInt::sadd_ov(llvm::APInt const&, bool&) const 134      0x02e99b14 0x02e99ae0
 0x02e98cd0 llvm::APInt::smul_ov(llvm::APInt const&, bool&) const 1064     0x02d0d138 0x02d0d000
 0x02e98f30 llvm::APInt::umul_ov(llvm::APInt const&, bool&) const 11551    0x02ead384 0x02ead260
+0x02e99ae0 llvm::APInt::sadd_sat(llvm::APInt const&) const 134      0x02d0ad94 0x02d0aca0
 0x02e99cd0 llvm::APInt::uadd_sat(llvm::APInt const&) const 8        0x02bdfdb0 0x02bdfd30
 0x02e9a2c0 llvm::APInt::smul_sat(llvm::APInt const&) const 656      0x02d0d7d4 0x02d0d6b0
+0x02e9b560 llvm::APIntOps::RoundingUDiv(llvm::APInt const&, llvm::APInt const&, llvm::APInt::Rounding) 144      0x02cff25c 0x02cff1c0
+0x02e9b740 llvm::APIntOps::RoundingSDiv(llvm::APInt const&, llvm::APInt const&, llvm::APInt::Rounding) 528      0x02d008ac 0x02d00570
+0x02ea0230 llvm::APIntOps::ScaleBitMask(llvm::APInt const&, unsigned int) 6        0x02562b68 0x0255fe90
+0x02ea8090 llvm::FoldingSetNodeID::ComputeHash() const 129      0x02ea83dc 0x02ea8300
+0x02ea8300 llvm::FoldingSetBase::GrowBucketCount(unsigned int, llvm::FoldingSetBase::FoldingSetInfo const&) 4        0x02ea8540 0x02ea8500
+0x02ea8d20 llvm::IntervalMapImpl::Path::replaceRoot(...) 60       0x0274d210 0x0274cd70
+0x02ea8e30 llvm::IntervalMapImpl::Path::getLeftSibling(unsigned int) const 1652     0x0274e0e0 0x0274df10
+0x02ea8f40 llvm::IntervalMapImpl::Path::moveLeft(unsigned int) 2568     0x0274e9a0 0x0274df10
+0x02ea91e0 llvm::IntervalMapImpl::Path::getRightSibling(unsigned int) const 1353     0x0274e150 0x0274df10
+0x02ea92f0 llvm::IntervalMapImpl::Path::moveRight(unsigned int) 2659     0x0274eaa8 0x0274df10
+0x02ea94d0 llvm::IntervalMapImpl::distribute(...)   1389     0x0274ce40 0x0274cd70
 0x02ea9f60 llvm::KnownBits::computeForAddSub(bool, bool, llvm::KnownBits const&, llvm::KnownBits) 36151    0x02c11a08 0x02c118d0
 0x02eaa400 llvm::KnownBits::makeGE(llvm::APInt const&) const 13974    0x02eaa88c 0x02eaa5e0
 0x02eaa5e0 llvm::KnownBits::umax(llvm::KnownBits const&, llvm::KnownBits const&) 6987     0x02eaabe0 0x02eaaba0
@@ -1046,6 +1592,7 @@
 0x02eac430 llvm::KnownBits::ashr(llvm::KnownBits const&, llvm::KnownBits const&) 848      0x02c11258 0x02c11070
 0x02ead260 llvm::KnownBits::mul(llvm::KnownBits const&, llvm::KnownBits const&, bool) 11339    0x02c10ef0 0x02c10d20
 0x02eae630 llvm::KnownBits::operator&=(llvm::KnownBits const&) 18952    0x02c0b984 0x02c0ad40
+0x02eb6d00 llvm::SmallPtrSetImplBase::shrink_and_clear() 1        0x0288c77c 0x0288c0e0
 0x02ebf310 llvm::Triple::getArchTypeName(llvm::Triple::ArchType) 4        0x02ec39ec 0x02ec3950
 0x02ec3950 llvm::Triple::setArch(llvm::Triple::ArchType, llvm::Triple::SubArchType) 4        0x02b7ebc4 0x02b7eb80
 0x02ec3a10 llvm::Triple::setArchName(llvm::StringRef) 4        0x02b7ebc4 0x02b7eb80
