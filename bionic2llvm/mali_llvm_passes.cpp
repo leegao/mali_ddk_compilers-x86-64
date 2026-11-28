@@ -1648,8 +1648,57 @@ public:
         }
     }
 
+    static bool insnWritesGpr(uint32_t w, unsigned reg) {
+        if (reg >= 31) return false;
+        unsigned top6 = (w >> 26) & 0x3FU;
+        if (top6 == 0x25U || (w & 0xFFFFFC1FU) == 0xD63F0000U) {
+            return reg <= 18 || reg == 30;
+        }
+        if (top6 == 0x05U || ((w >> 24) & 0xFFU) == 0x54U || ((w >> 25) & 0x3EU) == 0x1AU ||
+            (w & 0xFE000000U) == 0xD6000000U) {
+            return false;
+        }
+        if ((w & 0xFFE00000U) == 0xD5200000U) {
+            return (w & 0x1FU) == reg;
+        }
+        if ((w & 0xFF000000U) == 0xD5000000U) {
+            return false;
+        }
+        if ((w & 0x1C000000U) == 0x10000000U || (w & 0x0E000000U) == 0x0A000000U) {
+            return (w & 0x1FU) == reg;
+        }
+        if ((w & 0x0A000000U) == 0x08000000U) {
+            bool is_vec = ((w >> 26) & 1U) != 0;
+            if ((w & 0x3A000000U) == 0x28000000U) {
+                if (!is_vec && ((w >> 22) & 1U) != 0) {
+                    if ((w & 0x1FU) == reg || ((w >> 10) & 0x1FU) == reg) return true;
+                }
+                unsigned wb = (w >> 23) & 3U;
+                if ((wb == 1U || wb == 3U) && ((w >> 5) & 0x1FU) == reg) return true;
+                return false;
+            }
+            if ((w & 0x3B000000U) == 0x18000000U) {
+                return !is_vec && (w & 0x1FU) == reg;
+            }
+            if ((w & 0x3A000000U) == 0x38000000U) {
+                unsigned opc = (w >> 22) & 3U;
+                bool is_prfm = (((w >> 30) & 3U) == 3U && opc == 2U);
+                if (!is_vec && opc != 0U && !is_prfm && (w & 0x1FU) == reg) return true;
+                if (((w >> 24) & 1U) == 0U && ((w >> 21) & 1U) == 0U) {
+                    unsigned mode = (w >> 10) & 3U;
+                    if ((mode == 1U || mode == 3U) && ((w >> 5) & 0x1FU) == reg) return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
     // Pass 2: CFGRecoveryAndPicJumpTablePass helper (supports both inline and loop-hoisted PIC jump tables)
-    std::vector<uint64_t> detectPicJumpTable(uint64_t faddr, uint64_t end_addr, uint64_t pc) {
+    std::vector<uint64_t> detectPicJumpTable(
+        uint64_t faddr, uint64_t end_addr, uint64_t pc,
+        const std::vector<uint64_t> &sorted_leaders,
+        const std::map<uint64_t, std::vector<uint64_t>> &preds) {
         std::vector<uint64_t> targets;
         if (pc < faddr + 20) return targets;
 
@@ -1681,21 +1730,82 @@ public:
         unsigned tbl_reg = (w_ldrb >> 5) & 0x1FU;
         unsigned idx_reg = (w_ldrb >> 16) & 0x1FU;
 
-        uint32_t w_add = 0, w_adrp = 0;
-        uint64_t adrp_pc = 0;
-        unsigned adrp_reg = tbl_reg;
-        for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr) && p >= static_cast<int64_t>(pc) - 8192; p -= 4) {
-            uint32_t w = readU32(loader.elf, static_cast<uint64_t>(p));
-            if (w_add == 0 && (w & 0xFF80001FU) == (0x91000000U | tbl_reg)) {
-                w_add = w;
-                adrp_reg = (w >> 5) & 0x1FU;
-            } else if (w_add != 0 && (w & 0x9F00001FU) == (0x90000000U | adrp_reg)) {
-                w_adrp = w;
-                adrp_pc = static_cast<uint64_t>(p);
-                break;
+        auto blockStartFor = [&](uint64_t addr) -> uint64_t {
+            auto it = std::upper_bound(sorted_leaders.begin(), sorted_leaders.end(), addr);
+            if (it == sorted_leaders.begin()) return faddr;
+            return *(--it);
+        };
+        auto blockEndFor = [&](uint64_t bstart) -> uint64_t {
+            auto it = std::upper_bound(sorted_leaders.begin(), sorted_leaders.end(), bstart);
+            return (it == sorted_leaders.end()) ? end_addr : *it;
+        };
+
+        struct BaseSearchState {
+            uint64_t blk_start;
+            uint64_t scan_pc;
+            unsigned cur_reg;
+            uint32_t w_add;
+        };
+        uint64_t tbl_addr = 0;
+        bool found_tbl = false;
+        if (ldrb_pc > faddr) {
+            std::vector<BaseSearchState> queue;
+            std::set<std::tuple<uint64_t, unsigned, uint32_t>> visited;
+            uint64_t start_blk = blockStartFor(ldrb_pc);
+            queue.push_back({start_blk, ldrb_pc - 4, tbl_reg, 0});
+            visited.insert({start_blk, tbl_reg, 0});
+
+            for (size_t qi = 0; qi < queue.size() && qi < 256; ++qi) {
+                BaseSearchState st = queue[qi];
+                bool clobbered = false;
+                for (int64_t p = static_cast<int64_t>(st.scan_pc); p >= static_cast<int64_t>(st.blk_start); p -= 4) {
+                    uint64_t up = static_cast<uint64_t>(p);
+                    uint32_t w = readU32(loader.elf, up);
+                    if (st.w_add == 0 && (w & 0xFF80001FU) == (0x91000000U | st.cur_reg)) {
+                        st.w_add = w;
+                        st.cur_reg = (w >> 5) & 0x1FU;
+                        continue;
+                    }
+                    if ((w & 0x9F00001FU) == (0x90000000U | st.cur_reg)) {
+                        int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
+                        uint64_t page = (up & ~0xFFFULL) + static_cast<uint64_t>(imm21 << 12);
+                        uint64_t off12 = 0;
+                        if (st.w_add != 0) {
+                            off12 = (st.w_add >> 10) & 0xFFFULL;
+                            if (((st.w_add >> 22) & 1U) != 0U) off12 <<= 12;
+                        }
+                        tbl_addr = page + off12;
+                        found_tbl = true;
+                        break;
+                    }
+                    if (st.w_add == 0 && (w & 0x9F00001FU) == (0x10000000U | st.cur_reg)) {
+                        int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
+                        tbl_addr = static_cast<uint64_t>(static_cast<int64_t>(up) + imm21);
+                        found_tbl = true;
+                        break;
+                    }
+                    if (insnWritesGpr(w, st.cur_reg)) {
+                        clobbered = true;
+                        break;
+                    }
+                }
+                if (found_tbl) break;
+                if (!clobbered) {
+                    auto pit = preds.find(st.blk_start);
+                    if (pit != preds.end()) {
+                        for (uint64_t pblk : pit->second) {
+                            uint64_t pend = blockEndFor(pblk);
+                            if (pend <= pblk) continue;
+                            auto key = std::make_tuple(pblk, st.cur_reg, st.w_add);
+                            if (visited.insert(key).second) {
+                                queue.push_back({pblk, pend - 4, st.cur_reg, st.w_add});
+                            }
+                        }
+                    }
+                }
             }
         }
-        if (w_add == 0 || w_adrp == 0) return targets;
+        if (!found_tbl) return targets;
 
         int max_idx = -1;
         for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr) && p >= static_cast<int64_t>(ldrb_pc) - 128; p -= 4) {
@@ -1715,11 +1825,6 @@ public:
             }
         }
         if (max_idx < 0 || max_idx > 4096) return targets;
-
-        int64_t imm21 = sext64(((w_adrp >> 5) & 0x7FFFFU) << 2 | ((w_adrp >> 29) & 3U), 21);
-        uint64_t page = (adrp_pc & ~0xFFFULL) + static_cast<uint64_t>(imm21 << 12);
-        uint64_t off12 = (w_add >> 10) & 0xFFFULL;
-        uint64_t tbl_addr = page + off12;
         int64_t adr_imm = sext64(((w_adr >> 5) & 0x7FFFFU) << 2 | ((w_adr >> 29) & 3U), 21);
         uint64_t base_addr = static_cast<uint64_t>(static_cast<int64_t>(adr_pc) + adr_imm);
         for (int idx = 0; idx <= max_idx; ++idx) {
@@ -1750,7 +1855,7 @@ public:
 
         // Pass 2: Discover Basic Blocks & PIC Jump Tables
         std::set<uint64_t> leaders = {faddr};
-        std::map<uint64_t, std::vector<uint64_t>> jtables;
+        std::vector<uint64_t> br_pcs;
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
             uint32_t insn = readU32(loader.elf, pc);
             unsigned top6 = (insn >> 26) & 0x3F;
@@ -1769,14 +1874,47 @@ public:
             } else if ((insn & 0xFE000000U) == 0xD6000000U) {
                 unsigned opc = (insn >> 21) & 0xF;
                 if (opc == 0 || opc == 2 || opc == 4) {
-                    if (opc == 0) {
-                        auto jt = detectPicJumpTable(faddr, end_addr, pc);
-                        if (!jt.empty()) {
-                            jtables[pc] = jt;
-                            for (uint64_t t : jt) leaders.insert(t);
-                        }
-                    }
+                    if (opc == 0) br_pcs.push_back(pc);
                     if (pc + 4 < end_addr) leaders.insert(pc + 4);
+                }
+            }
+        }
+
+        std::map<uint64_t, std::vector<uint64_t>> jtables;
+        if (!br_pcs.empty()) {
+            std::vector<uint64_t> cfg_leaders(leaders.begin(), leaders.end());
+            std::map<uint64_t, std::vector<uint64_t>> preds;
+            for (size_t i = 0; i < cfg_leaders.size(); ++i) {
+                uint64_t bstart = cfg_leaders[i];
+                uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
+                if (bend <= bstart) continue;
+                uint64_t last_pc = bend - 4;
+                uint32_t insn = readU32(loader.elf, last_pc);
+                unsigned top6 = (insn >> 26) & 0x3F;
+                bool falls_through = true;
+                if (top6 == 0x05) {
+                    uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
+                    if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+                    falls_through = false;
+                } else if (((insn >> 24) & 0xFF) == 0x54 || ((insn >> 25) & 0x3F) == 0x1A) {
+                    uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x7FFFFU, 19) << 2));
+                    if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+                } else if (((insn >> 25) & 0x3F) == 0x1B) {
+                    uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x3FFFU, 14) << 2));
+                    if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+                } else if ((insn & 0xFE000000U) == 0xD6000000U) {
+                    unsigned opc = (insn >> 21) & 0xF;
+                    if (opc == 0 || opc == 4) falls_through = false;
+                }
+                if (falls_through && bend < end_addr) {
+                    preds[bend].push_back(bstart);
+                }
+            }
+            for (uint64_t pc : br_pcs) {
+                auto jt = detectPicJumpTable(faddr, end_addr, pc, cfg_leaders, preds);
+                if (!jt.empty()) {
+                    jtables[pc] = jt;
+                    for (uint64_t t : jt) leaders.insert(t);
                 }
             }
         }
@@ -2104,7 +2242,14 @@ public:
                                         cases.emplace_back(cfg.image_base + t_rva, "bb_" + hex8(t_rva));
                                     }
                                 }
-                                B->CreateSwitch(tgt, "exit_ret", cases);
+                                std::string def_lbl = "jt_def_" + hex8(pc);
+                                B->CreateSwitch(tgt, def_lbl, cases);
+                                IRBasicBlock *def_bb = fn->create_block(def_lbl, pc);
+                                B->set_insert_point(def_bb);
+                                flushState(0x7FFF01FFU, true, 16);
+                                B->CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
+                                reloadState(0x000001FFU, false, 8);
+                                B->CreateBr("exit_ret", end_addr);
                                 terminated = true;
                                 break;
                             } else {
