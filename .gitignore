@@ -75,3 +75,4 @@ mkarchive.sh
 archive.zip
 corpus_logs/
 docs/*.md
+archive-oracles.zip
