@@ -1,4 +1,4 @@
-# Incremental AOT Seed Profile for libGLES_mali.so (7347 functions)
+# Incremental AOT Seed Profile for libGLES_mali.so (7406 functions)
 # <rva> # <name> (hits)
 0x000027e3 # seed
 0x00920050 # seed
@@ -1108,6 +1108,8 @@
 0x01d05ec0 # seed
 0x01d06070 # seed
 0x01d06ee0 # seed
+0x01d06fc0 # cmpbe_build_arith_clamp (hits=39)
+0x01d070b0 # cmpbe_build_arith_mix_fmf (hits=3)
 0x01d07990 # seed
 0x01d08a30 # prepare_bitfield_insert_extract_arg (hits=12)
 0x01d08be0 # cmpbe_build_bit_bitfield_extract (hits=3)
@@ -1160,16 +1162,29 @@
 0x01d3b0f0 # seed
 0x01d3b210 # seed
 0x01d3b880 # seed
+0x01d3c060 # cmpbep_constant_fold_FADD (hits=15)
+0x01d3c1a0 # cmpbep_constant_fold_FMUL (hits=15)
 0x01d3c2e0 # seed
 0x01d3c600 # cmpbep_constant_fold_FRCP (hits=1)
 0x01d3c740 # cmpbep_constant_fold_MUL (hits=99)
 0x01d3d7e0 # cmpbep_constant_fold_SUB (hits=364)
+0x01d3dfc0 # cmpbep_constant_fold_UDIV (hits=7)
 0x01d3fdc0 # cmpbep_constant_fold_ICMP (hits=243)
+0x01d47cf0 # cmpbep_constant_fold_FPEXT (hits=13)
+0x01d48850 # cmpbep_constant_fold_FPTRUNC (hits=13)
+0x01d4bb80 # cmpbep_constant_fold_ITRUNC (hits=15)
 0x01d4f2b0 # cmpbep_constant_fold_SEXT (hits=99)
+0x01d4ff00 # cmpbep_constant_fold_SITOFP (hits=3)
+0x01d502a0 # cmpbep_constant_fold_UITOFP (hits=2)
+0x01d50640 # cmpbep_constant_fold_ZEXT (hits=8)
 0x01d517d0 # cmpbep_constant_fold_SWIZZLE (hits=110)
 0x01d52340 # cmpbep_constant_fold_VECTOR_COMBINE (hits=32)
+0x01d525f0 # cmpbep_constant_fold_RSQ (hits=3)
 0x01d52740 # cmpbep_constant_fold_AND (hits=99)
+0x01d537e0 # cmpbep_constant_fold_OR (hits=4)
+0x01d58590 # cmpbep_constant_fold_FCLAMP (hits=3)
 0x01d58da0 # cmpbep_constant_fold_ASHR (hits=165)
+0x01d5b1b0 # cmpbep_constant_fold_LSHR (hits=2)
 0x01d5d970 # cmpbep_constant_fold_SHL (hits=1)
 0x01d5f320 # seed
 0x01d5f340 # seed
@@ -1188,6 +1203,7 @@
 0x01d63fb0 # seed
 0x01d640b0 # seed
 0x01d64270 # seed
+0x01d65660 # generate_nodes_and_blocks_for_one_iter (hits=1510)
 0x01d658f0 # seed
 0x01d68700 # seed
 0x01d68880 # seed
@@ -1209,6 +1225,8 @@
 0x01d6dfc0 # seed
 0x01d6e290 # seed
 0x01d6e600 # seed
+0x01d6e750 # cmpbep_get_truncated_node (hits=4)
+0x01d6e7d0 # cmpbep_is_representable_as_fp16 (hits=10)
 0x01d6e8d0 # seed
 0x01d71710 # seed
 0x01d73150 # transform_bitwise_cast (hits=9)
@@ -1220,13 +1238,16 @@
 0x01d74a50 # seed
 0x01d75100 # transform_div (hits=24)
 0x01d752f0 # seed
+0x01d76540 # transform_frcp (hits=25)
 0x01d76850 # seed
 0x01d77430 # seed
 0x01d774b0 # seed
 0x01d78350 # seed
+0x01d78620 # transform_fmin (hits=3)
 0x01d787d0 # seed
 0x01d78f30 # seed
 0x01d796f0 # transform_sub (hits=1076)
+0x01d79b00 # transform_umin (hits=1)
 0x01d79b40 # seed
 0x01d7a3b0 # seed
 0x01d7aa70 # seed
@@ -1234,6 +1255,7 @@
 0x01d7b9b0 # transform_store (hits=712)
 0x01d7c1e0 # transform_load (hits=795)
 0x01d7c380 # transform_fclamp3 (hits=4)
+0x01d7c9f0 # transform_sclamp (hits=3)
 0x01d7cdc0 # seed
 0x01d7cfe0 # seed
 0x01d7d2a0 # seed
@@ -1243,6 +1265,7 @@
 0x01d7da10 # seed
 0x01d7daf0 # seed
 0x01d7e4a0 # seed
+0x01d7e860 # are_equivalent_constants (hits=10)
 0x01d7e9b0 # simplify_fabs_fcmp_constant_bitwise_or_fcmp_zero (hits=345)
 0x01d7eb60 # is_truncate_profitable (hits=1454)
 0x01d7ebd0 # seed
@@ -1341,6 +1364,7 @@
 0x01d96200 # seed
 0x01d96250 # cmpbe_build_node3_fmf (hits=17)
 0x01d963b0 # cmpbe_build_id_node (hits=3)
+0x01d96450 # cmpbep_build_sqr_sum_16bits (hits=6)
 0x01d965f0 # seed
 0x01d96660 # seed
 0x01d96750 # seed
@@ -1355,12 +1379,15 @@
 0x01d97050 # seed
 0x01d97130 # seed
 0x01d97170 # seed
+0x01d971a0 # cmpbep_cfg_fixup_phi_nodes_on_block_split (hits=10)
 0x01d97230 # seed
 0x01d975c0 # seed
 0x01d97690 # seed
 0x01d97730 # seed
 0x01d977b0 # seed
+0x01d97810 # cmpbep_add_convenience_phi_nodes_to_block (hits=156)
 0x01d979b0 # seed
+0x01d97bf0 # add_dummy_false_edge_to_exit_block (hits=156)
 0x01d97d30 # seed
 0x01d97eb0 # seed
 0x01d97f00 # seed
@@ -1372,14 +1399,26 @@
 0x01d98490 # seed
 0x01d98870 # seed
 0x01d98930 # seed
+0x01d98cc0 # cmpbep_dominfo_control_equivalent (hits=1)
+0x01d98d40 # cmpbep_dominfo_dominates (hits=64)
 0x01d99070 # seed
 0x01d991d0 # seed
 0x01d99210 # seed
 0x01d99270 # seed
 0x01d99500 # seed
 0x01d9b020 # seed
+0x01d9b700 # cmpbep_loop_has_single_exit (hits=32)
+0x01d9b870 # cmpbep_loop_get_max_iter (hits=33)
 0x01d9bff0 # seed
+0x01d9c0d0 # full_body_set_worker (hits=1)
+0x01d9c160 # cmpbep_sim_loop_iterations (hits=1)
+0x01d9c680 # dset_find (hits=2611)
 0x01d9c6c0 # seed
+0x01d9c760 # get_increment (hits=32)
+0x01d9c880 # gather_iv_nodes_rec (hits=9)
+0x01d9ca00 # cmpbep_lcssa_process_loop (hits=31)
+0x01d9cfc0 # get_body_set_1 (hits=31)
+0x01d9d060 # rec_insert_phi_in_df_of_bb (hits=144)
 0x01d9d130 # seed
 0x01d9d280 # seed
 0x01d9d4c0 # seed
@@ -1412,6 +1451,7 @@
 0x01da1240 # seed
 0x01da1790 # seed
 0x01da1890 # seed
+0x01da1940 # cmpbep_node_supports_nuw_nsw (hits=11)
 0x01da1970 # seed
 0x01da19d0 # seed
 0x01da1a30 # seed
@@ -1424,6 +1464,7 @@
 0x01da24f0 # seed
 0x01da2570 # seed
 0x01da2600 # cmpbep_build_node3_fmf (hits=17)
+0x01da31d0 # cmpbep_rm_to_sf_rm (hits=39)
 0x01da3210 # cmpbe_bitcast_if_necessary (hits=44)
 0x01da3240 # cmpbep_build_id_node (hits=3)
 0x01da32e0 # seed
@@ -1435,10 +1476,12 @@
 0x01da3ae0 # seed
 0x01da3c40 # seed
 0x01da3cd0 # seed
+0x01da3e80 # cmpbep_create_broadcast_swizzle (hits=16)
 0x01da3ea0 # seed
 0x01da3fe0 # seed
 0x01da4010 # seed
 0x01da4070 # seed
+0x01da41f0 # cmpbep_create_identity_swizzle_with_offset (hits=6)
 0x01da4350 # seed
 0x01da4530 # seed
 0x01da46d0 # seed
@@ -1475,6 +1518,7 @@
 0x01da7910 # seed
 0x01da7d50 # seed
 0x01da7e80 # seed
+0x01da8220 # cmpbe_concatenate_vectors (hits=4)
 0x01da8630 # seed
 0x01da8780 # cmpbep_check_load_invariant (hits=165)
 0x01da8830 # cmpbep_is_node_all_identical_constant (hits=180)
@@ -1540,6 +1584,7 @@
 0x01ddf070 # seed
 0x01ddf1b0 # seed
 0x01ddf200 # seed
+0x01ddf350 # spir2lir::SPIR2LIR::is_bitwidth_rtz(cmpbe_type_bits) (hits=8)
 0x01ddf370 # seed
 0x01ddf390 # seed
 0x01ddf410 # seed
@@ -1555,6 +1600,7 @@
 0x01de0fe0 # seed
 0x01de1500 # seed
 0x01de1940 # seed
+0x01de1be0 # spir2lir::SPIR2LIR::multiply_vector_by_matrix(...) (hits=3)
 0x01de23b0 # seed
 0x01de2530 # spir2lir::SPIR2LIR::create_simple_node(spv::Op, cmpbe_bb*, unsigned int) (hits=2)
 0x01de25d0 # spir2lir::SPIR2LIR::build_simple_nodes(...) (hits=2)
@@ -1574,6 +1620,7 @@
 0x01de43b0 # seed
 0x01de4460 # seed
 0x01de4870 # seed
+0x01de4a50 # spir2lir::SPIR2LIR::on_Extension(char const*) (hits=2)
 0x01de4ac0 # seed
 0x01de4ae0 # seed
 0x01de4ba0 # seed
@@ -1584,6 +1631,7 @@
 0x01de5fe0 # seed
 0x01de6060 # seed
 0x01de64a0 # seed
+0x01de6550 # spir2lir::SPIR2LIR::on_LoopMerge(SPIR_LoopInfo*) (hits=156)
 0x01de65b0 # seed
 0x01de6660 # seed
 0x01de6890 # seed
@@ -1603,6 +1651,7 @@
 0x01df14d0 # seed
 0x01df1600 # seed
 0x01df1690 # seed
+0x01df16c0 # spir2lir::SPIR2LIR::on_track_loop_merge() (hits=156)
 0x01df1700 # seed
 0x01df1ae0 # spir2lir::SPIR2LIR::on_Phi(unsigned int const*, unsigned int) (hits=2)
 0x01df1b80 # spir2lir::SPIR2LIR::link_phi(...) (hits=4)
@@ -1621,11 +1670,13 @@
 0x01df3320 # seed
 0x01df34c0 # seed
 0x01df3550 # seed
+0x01df35c0 # SPIR_ParserHelper::on_Extension(SPIR_Parser*, unsigned int const*) (hits=2)
 0x01df3650 # seed
 0x01df3710 # seed
 0x01df3740 # seed
 0x01df37c0 # seed
 0x01df3a60 # seed
+0x01df3b40 # SPIR_ParserHelper::on_LoopMerge(SPIR_Parser*, unsigned int const*) (hits=156)
 0x01df3be0 # seed
 0x01df3c40 # seed
 0x01df3d40 # seed
@@ -1670,6 +1721,7 @@
 0x01dfa7f0 # seed
 0x01dfa8f0 # seed
 0x01dfaa20 # seed
+0x01dfbaf0 # mali_spirv_is_extension_supported (hits=2)
 0x01dfbbb0 # seed
 0x01dfbeb0 # seed
 0x01dfdad0 # seed
@@ -7031,16 +7083,23 @@
 0x02e250e0 # seed
 0x02e25120 # seed
 0x02e25830 # _mali_lt_sf32 (hits=8)
+0x02e25a20 # _mali_sf16_to_sf32 (hits=257)
+0x02e25b00 # _mali_sf32_to_sf16 (hits=149)
 0x02e25c80 # seed
 0x02e26320 # seed
+0x02e266d0 # _mali_u32_to_sf32 (hits=2)
 0x02e26820 # seed
+0x02e26910 # _mali_widen_mul_sf16 (hits=12)
 0x02e26b00 # seed
 0x02e271d0 # seed
 0x02e27570 # seed
 0x02e27b10 # seed
+0x02e283a0 # _mali_min_sf16 (hits=12)
+0x02e28450 # _mali_max_sf16 (hits=12)
 0x02e288c0 # seed
 0x02e290c0 # seed
 0x02e29270 # seed
+0x02e299d0 # _mali_frcp_sf16 (hits=64)
 0x02e2a1c0 # seed
 0x02e2a250 # seed
 0x02e2ac10 # eval_rcp(unsigned int) (hits=4)

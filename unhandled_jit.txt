@@ -87,6 +87,8 @@
 0x01d047f0 cmpbep_descriptor_metadata_get_info      5        0x01d05414 0x01d053f0
 0x01d04940 cmpbep_build_descriptorset_metadata_load_node 5        0x01d05414 0x01d053f0
 0x01d053f0 cmpbe_build_ssbo_base_pointer_from_descriptor 5        0x01d19748 0x01d196e0
+0x01d06fc0 cmpbe_build_arith_clamp                  39       0x01dfc5c0 0x01dfbeb0
+0x01d070b0 cmpbe_build_arith_mix_fmf                3        0x01dfc64c 0x01dfbeb0
 0x01d08a30 prepare_bitfield_insert_extract_arg      12       0x01d08c88 0x01d08be0
 0x01d08be0 cmpbe_build_bit_bitfield_extract         3        0x01deb760 0x01de9190
 0x01d08e20 cmpbe_build_bit_find_LSB                 1        0x01dfcab0 0x01dfbeb0
@@ -100,20 +102,36 @@
 0x01d38900 examine_data                             704      0x01d382e4 0x01d38220
 0x01d38a10 get_most_repeated_idx                    10       0x01d37de0 0x01d36590
 0x01d38db0 snprintf(char*, unsigned long pass_dynamic_object_size1, char const*, ...) 6        0x01d36c50 0x01d36590
+0x01d3c060 cmpbep_constant_fold_FADD                15       0x01d3b544 0x01d3b210
+0x01d3c1a0 cmpbep_constant_fold_FMUL                15       0x01d3b48c 0x01d3b210
 0x01d3c600 cmpbep_constant_fold_FRCP                1        0x01d3b610 0x01d3b210
 0x01d3c740 cmpbep_constant_fold_MUL                 99       0x01d3b4c8 0x01d3b210
 0x01d3d7e0 cmpbep_constant_fold_SUB                 364      0x01d3b56c 0x01d3b210
+0x01d3dfc0 cmpbep_constant_fold_UDIV                7        0x01d3b674 0x01d3b210
 0x01d3fdc0 cmpbep_constant_fold_ICMP                243      0x01d3b5ac 0x01d3b210
+0x01d47cf0 cmpbep_constant_fold_FPEXT               13       0x01d3b478 0x01d3b210
+0x01d48850 cmpbep_constant_fold_FPTRUNC             13       0x01d3b768 0x01d3b210
+0x01d4bb80 cmpbep_constant_fold_ITRUNC              15       0x01d3b5d4 0x01d3b210
 0x01d4f2b0 cmpbep_constant_fold_SEXT                99       0x01d3b69c 0x01d3b210
+0x01d4ff00 cmpbep_constant_fold_SITOFP              3        0x01d3b7a4 0x01d3b210
+0x01d502a0 cmpbep_constant_fold_UITOFP              2        0x01d3b34c 0x01d3b210
+0x01d50640 cmpbep_constant_fold_ZEXT                8        0x01d3b624 0x01d3b210
 0x01d517d0 cmpbep_constant_fold_SWIZZLE             110      0x01d3b324 0x01d3b210
 0x01d52340 cmpbep_constant_fold_VECTOR_COMBINE      32       0x01d3b43c 0x01d3b210
+0x01d525f0 cmpbep_constant_fold_RSQ                 3        0x01d3b360 0x01d3b210
 0x01d52740 cmpbep_constant_fold_AND                 99       0x01d3b5fc 0x01d3b210
+0x01d537e0 cmpbep_constant_fold_OR                  4        0x01d3b5c0 0x01d3b210
+0x01d58590 cmpbep_constant_fold_FCLAMP              3        0x01d3b2e8 0x01d3b210
 0x01d58da0 cmpbep_constant_fold_ASHR                165      0x01d3b7f4 0x01d3b210
+0x01d5b1b0 cmpbep_constant_fold_LSHR                2        0x01d3b7e0 0x01d3b210
 0x01d5d970 cmpbep_constant_fold_SHL                 1        0x01d3b740 0x01d3b210
 0x01d61950 add_address_expression_rec               1579     0x01d61128 0x01d604d0
 0x01d623b0 mark_qualified_load_or_store             220      0x01d61cd8 0x01d61a30
+0x01d65660 generate_nodes_and_blocks_for_one_iter   1510     0x01d64d50 0x01d64270
 0x01d68ce0 find_components                          46       0x01d65d90 0x01d658f0
 0x01d69d30 analyze_usage                            38       0x01d69c78 0x01d69a50
+0x01d6e750 cmpbep_get_truncated_node                4        0x01d8644c 0x01d86240
+0x01d6e7d0 cmpbep_is_representable_as_fp16          10       0x01d869d0 0x01d86640
 0x01d73150 transform_bitwise_cast                   9        0x01d86f98 0x01d86e40
 0x01d73320 transform_index                          3        0x01d86f98 0x01d86e40
 0x01d73730 transform_bitwise_not                    8        0x01d86f98 0x01d86e40
@@ -121,12 +139,17 @@
 0x01d74110 transform_bitwise_or                     346      0x01d86f98 0x01d86e40
 0x01d747d0 transform_bitwise_xor                    4        0x01d86f98 0x01d86e40
 0x01d75100 transform_div                            24       0x01d86f98 0x01d86e40
+0x01d76540 transform_frcp                           25       0x01d86e10 0x01d86dc0
+0x01d78620 transform_fmin                           3        0x01d86f98 0x01d86e40
 0x01d796f0 transform_sub                            1076     0x01d86f98 0x01d86e40
+0x01d79b00 transform_umin                           1        0x01d86f98 0x01d86e40
 0x01d7b9b0 transform_store                          712      0x01d86f98 0x01d86e40
 0x01d7c1e0 transform_load                           795      0x01d86f98 0x01d86e40
 0x01d7c380 transform_fclamp3                        4        0x01d86f98 0x01d86e40
+0x01d7c9f0 transform_sclamp                         3        0x01d86f98 0x01d86e40
 0x01d7d7b0 are_all_value_int                        473      0x01d73db8 0x01d73c40
 0x01d7d860 remove_redundant_comparisons             823      0x01d74160 0x01d74110
+0x01d7e860 are_equivalent_constants                 10       0x01d7e690 0x01d7e4a0
 0x01d7e9b0 simplify_fabs_fcmp_constant_bitwise_or_fcmp_zero 345      0x01d74740 0x01d74110
 0x01d7eb60 is_truncate_profitable                   1454     0x01d74d14 0x01d74a50
 0x01d7f490 is_normalize                             14       0x01d77190 0x01d76850
@@ -137,16 +160,37 @@
 0x01d95ef0 cmpbep_get_resource_rack_index_for_backend 2        0x01de0a58 0x01de0700
 0x01d96250 cmpbe_build_node3_fmf                    17       0x01debb78 0x01de9190
 0x01d963b0 cmpbe_build_id_node                      3        0x01d0a1fc 0x01d09490
+0x01d96450 cmpbep_build_sqr_sum_16bits              6        0x01d887ec 0x01d87010
 0x01d96840 cmpbe_build_memcpy_node                  110      0x01de54a4 0x01de4ba0
+0x01d971a0 cmpbep_cfg_fixup_phi_nodes_on_block_split 10       0x01d88f5c 0x01d88cb0
+0x01d97810 cmpbep_add_convenience_phi_nodes_to_block 156      0x01d97c98 0x01d97bf0
+0x01d97bf0 add_dummy_false_edge_to_exit_block       156      0x01d97abc 0x01d979b0
+0x01d98cc0 cmpbep_dominfo_control_equivalent        1        0x01d9c2d8 0x01d9c160
+0x01d98d40 cmpbep_dominfo_dominates                 64       0x01d9cc78 0x01d9ca00
+0x01d9b700 cmpbep_loop_has_single_exit              32       0x01d643e0 0x01d64270
+0x01d9b870 cmpbep_loop_get_max_iter                 33       0x01d643a4 0x01d64270
+0x01d9c0d0 full_body_set_worker                     1        0x01d9c1d0 0x01d9c160
+0x01d9c160 cmpbep_sim_loop_iterations               1        0x01d643c0 0x01d64270
+0x01d9c680 dset_find                                2611     0x01d9b35c 0x01d9b020
+0x01d9c760 get_increment                            32       0x01d9bcdc 0x01d9b870
+0x01d9c880 gather_iv_nodes_rec                      9        0x01d9c4f4 0x01d9c160
+0x01d9ca00 cmpbep_lcssa_process_loop                31       0x01d64ad4 0x01d64270
+0x01d9cfc0 get_body_set_1                           31       0x01d9ca80 0x01d9ca00
+0x01d9d060 rec_insert_phi_in_df_of_bb               144      0x01d9ccbc 0x01d9ca00
 0x01d9fca0 cmpbep_make_phi_node_edge                20       0x01d6b044 0x01d6a960
 0x01da07c0 cmpbe_build_float_constant               3        0x01d11a90 0x01d119b0
+0x01da1940 cmpbep_node_supports_nuw_nsw             11       0x01d74d20 0x01d74a50
 0x01da2600 cmpbep_build_node3_fmf                   17       0x01d96268 0x01d96250
+0x01da31d0 cmpbep_rm_to_sf_rm                       39       0x01d488c0 0x01d48850
 0x01da3210 cmpbe_bitcast_if_necessary               44       0x01df0d28 0x01de9190
 0x01da3240 cmpbep_build_id_node                     3        0x01d963c8 0x01d963b0
 0x01da3630 cmpbep_build_memcpy_node                 110      0x01d96858 0x01d96840
+0x01da3e80 cmpbep_create_broadcast_swizzle          16       0x01d7f37c 0x01d7f2a0
+0x01da41f0 cmpbep_create_identity_swizzle_with_offset 6        0x01d758e0 0x01d752f0
 0x01da4ea0 cmpbep_constants_eq                      11       0x01d7ce78 0x01d7cdc0
 0x01da6f30 cmpbep_node_is_any_load                  17       0x01d817dc 0x01d81760
 0x01da7220 cmpbep_clone_control_dependent_op        1        0x01d7bbb8 0x01d7b9b0
+0x01da8220 cmpbe_concatenate_vectors                4        0x01d37d44 0x01d36590
 0x01da8780 cmpbep_check_load_invariant              165      0x01c912fc 0x01c90f20
 0x01da8830 cmpbep_is_node_all_identical_constant    180      0x01d79558 0x01d78f30
 0x01da9500 is_node_cd_deps_stand_for_node           63       0x01d9ebe4 0x01d9eaa0
@@ -156,22 +200,30 @@
 0x01dddec0 cmpbe_chunk_cpp_print_TPGE               11       0x01dddc28 0x01ddd790
 0x01dde530 cmpbe_chunk_cpp_print_TPSE               11       0x01dddc60 0x01ddd790
 0x01dde660 cmpbe_chunk_cpp_print_FCST               41       0x01dde804 0x01dde710
+0x01ddf350 spir2lir::SPIR2LIR::is_bitwidth_rtz(cmpbe_type_bits) 8        0x01dfcb04 0x01dfbeb0
 0x01ddfac0 spir2lir::SPIR2LIR::build_remainder(...) 1        0x01deaa5c 0x01de9190
 0x01ddfe50 spir2lir::SPIR2LIR::build_shift(unsigned int, spv::Op, cmpbe_node*, cmpbe_node*) 48       0x01deae20 0x01de9190
+0x01de1be0 spir2lir::SPIR2LIR::multiply_vector_by_matrix(...) 3        0x01deba18 0x01de9190
 0x01de2530 spir2lir::SPIR2LIR::create_simple_node(spv::Op, cmpbe_bb*, unsigned int) 2        0x01de26e8 0x01de25d0
 0x01de25d0 spir2lir::SPIR2LIR::build_simple_nodes(...) 2        0x01df1b40 0x01df1ae0
 0x01de3bb0 spir2lir::SPIR2LIR::evaluate_and_convert_lir_node_explicit_sign(...) 18       0x01de9c78 0x01de9190
+0x01de4a50 spir2lir::SPIR2LIR::on_Extension(char const*) 2        0x01df35e0 0x01df35c0
+0x01de6550 spir2lir::SPIR2LIR::on_LoopMerge(SPIR_LoopInfo*) 156      0x01df5630 0x01df4d00
 0x01de8cb0 spir2lir::SPIR2LIR::set_workgroup_size(unsigned int const*) 1        0x01df5074 0x01df4d00
 0x01df13c0 spir2lir::SPIR2LIR::on_link_branch(unsigned int) 20       0x01df5630 0x01df4d00
+0x01df16c0 spir2lir::SPIR2LIR::on_track_loop_merge() 156      0x01df591c 0x01df4d00
 0x01df1ae0 spir2lir::SPIR2LIR::on_Phi(unsigned int const*, unsigned int) 2        0x01df5630 0x01df4d00
 0x01df1b80 spir2lir::SPIR2LIR::link_phi(...)        4        0x01df1f18 0x01df1e30
 0x01df1e30 spir2lir::SPIR2LIR::on_link_phi(unsigned int const*, unsigned int, unsigned int) 2        0x01df58fc 0x01df4d00
 0x01df1fb0 spir2lir::SPIR2LIR::on_link_switch(unsigned int const*, unsigned int) 2        0x01df5630 0x01df4d00
 0x01df2960 SPIR_ParserHelper::on_Branch(SPIR_Parser*, unsigned int const*) 20       0x01df5630 0x01df4d00
+0x01df35c0 SPIR_ParserHelper::on_Extension(SPIR_Parser*, unsigned int const*) 2        0x01df51fc 0x01df4d00
+0x01df3b40 SPIR_ParserHelper::on_LoopMerge(SPIR_Parser*, unsigned int const*) 156      0x01df5630 0x01df4d00
 0x01df3e60 SPIR_ParserHelper::on_Phi(SPIR_Parser*, unsigned int const*) 2        0x01df5630 0x01df4d00
 0x01df4060 SPIR_ParserHelper::on_Switch(SPIR_Parser*, unsigned int const*) 2        0x01df5630 0x01df4d00
 0x01df64c0 spir2lir::LIR_address::LIR_address(spir2lir::LIR_address::SSBO_params) 2        0x01de0d04 0x01de0700
 0x01df8000 spir2lir::LIR_address::set_component(cmpbe_bb*, unsigned int) 3        0x01dfe28c 0x01dfdc90
+0x01dfbaf0 mali_spirv_is_extension_supported        2        0x01df35e0 0x01df35c0
 0x01e05f30 spir2lir::SPIR2LIR::expand_memcpy(unsigned int, unsigned int, unsigned int, bool) 102      0x01deee3c 0x01de9190
 0x01e08aa0 code_to_str                              1        0x01e091e0 0x01e09040
 0x01e26550 gen2(...)                                1        0x01c7c81c 0x01c7c140
@@ -1524,6 +1576,13 @@
 0x02decb00 llvm::ConstantFolder::CreatePointerCast(llvm::Constant*, llvm::Type*) const 14       0x00b0e9f8 0x00b0e9b0
 0x02e24fc0 llvm::ConstantFold_valhall_recip_fast_f32(unsigned int) 4        0x01d3c6e8 0x01d3c600
 0x02e25830 _mali_lt_sf32                            8        0x01f280a8 0x01f27fc0
+0x02e25a20 _mali_sf16_to_sf32                       257      0x01d47d5c 0x01d47cf0
+0x02e25b00 _mali_sf32_to_sf16                       149      0x01d488cc 0x01d48850
+0x02e266d0 _mali_u32_to_sf32                        2        0x01d5053c 0x01d502a0
+0x02e26910 _mali_widen_mul_sf16                     12       0x01d3c228 0x01d3c1a0
+0x02e283a0 _mali_min_sf16                           12       0x01d58628 0x01d58590
+0x02e28450 _mali_max_sf16                           12       0x01d58670 0x01d58590
+0x02e299d0 _mali_frcp_sf16                          64       0x01d3c67c 0x01d3c600
 0x02e2ac10 eval_rcp(unsigned int)                   4        0x02e24c20 0x02e24950
 0x02e44620 std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long> std::__1::__lower_bound_onesided[abi:nn220000]<std::__1::_ClassicAlgPolicy, std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long>, std::__1::__tree_const_iterator<llvm::MCSymbol const*, std::__1::__tree_node<llvm::MCSymbol const*, void*>*, long>, llvm::MCSymbol const*, std::__1::__identity const, llvm::MCMBS2Assembler::SymbolCmp>(...) 15       0x02e40464 0x02e3fed0
 0x02e50d20 llvm::MCRegisterInfo::getMatchingSuperReg(...) 17       0x01fc10b8 0x01fc0f20
