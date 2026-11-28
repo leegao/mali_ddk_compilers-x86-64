@@ -113,7 +113,7 @@ int host_dispatch_compile_and_deserialize(
     cpu->x[3] = reinterpret_cast<uint64_t>(&src_len);
     cpu->x[4] = reinterpret_cast<uint64_t>(&desc);
     cpu->x[5] = reinterpret_cast<uint64_t>(&stage_val);
-    cpu->x[6] = 0;
+    cpu->x[6] = 7; // compile_flags_0: 0x1 | 0x2 | 0x4 (full compile, matching libGLES_mali.so callers)
     cpu->x[7] = 0;
     cpu->x[30] = 0xF000FFF0ULL;
 

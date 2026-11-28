@@ -1,4 +1,4 @@
-# Incremental AOT Seed Profile for libGLES_mali.so (5750 functions)
+# Incremental AOT Seed Profile for libGLES_mali.so (5776 functions)
 # <rva> # <name> (hits)
 0x000027e3 # seed
 0x00920050 # seed
@@ -1519,6 +1519,7 @@
 0x01e054f0 # seed
 0x01e05970 # seed
 0x01e05ce0 # seed
+0x01e08aa0 # code_to_str (hits=1)
 0x01e09890 # seed
 0x01e098c0 # seed
 0x01e09940 # seed
@@ -1810,11 +1811,13 @@
 0x01ed0aa0 # seed
 0x01ed0c00 # seed
 0x01ed0d10 # seed
+0x01ed0f20 # _ZNSt3__14nextB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_NS_15iterator_traitsIS6_E15difference_typeE (hits=1)
 0x01edc460 # seed
 0x01edece0 # seed
 0x01edff10 # seed
 0x01eedbd0 # seed
 0x01ef1120 # seed
+0x01ef1190 # llvm::MachineRegisterInfo::use_nodbg_empty(llvm::Register) const (hits=1)
 0x01ef1260 # seed
 0x01efb050 # seed
 0x01efb0a0 # seed
@@ -1866,6 +1869,7 @@
 0x01f0b6e0 # seed
 0x01f0b930 # seed
 0x01f0bba0 # seed
+0x01f15ec0 # llvm::MachineRegisterInfo::use_nodbg_operands(llvm::Register) const (hits=1)
 0x01f165e0 # (anonymous namespace)::ValhallMachineOptimizeNode::optimizeFADD(llvm::MachineInstr&)::$_1::operator()(llvm::MachineOperand const&) const (hits=16)
 0x01f16880 # (anonymous namespace)::ValhallMachineOptimizeNode::optimizeFADD(llvm::MachineInstr&)::$_3::operator()(llvm::MachineInstr&, llvm::Valhall::OperandMapping::OperandKind) const (hits=24)
 0x01f173d0 # seed
@@ -3891,7 +3895,9 @@
 0x02738bf0 # seed
 0x02739110 # seed
 0x02739450 # llvm::LiveRange::covers(llvm::LiveRange const&) const (hits=4)
+0x02739c80 # llvm::LiveRange::addSegment(llvm::LiveRange::Segment) (hits=1)
 0x02739f80 # seed
+0x0273a3f0 # llvm::LiveRange::extendInBlock(llvm::SlotIndex, llvm::SlotIndex) (hits=1)
 0x0273a6b0 # seed
 0x0273ab50 # seed
 0x0273afc0 # seed
@@ -3917,6 +3923,9 @@
 0x0273fda0 # seed
 0x02740e60 # seed
 0x02741300 # seed
+0x027414f0 # llvm::LiveIntervals::extendSegmentsToUses(...) (hits=1)
+0x02741af0 # llvm::LiveIntervals::shrinkToUses(...) (hits=1)
+0x02742470 # llvm::SmallVectorImpl<llvm::LiveRange::Segment>::swap(...) (hits=1)
 0x027427a0 # seed
 0x02742830 # seed
 0x02743190 # seed
@@ -3966,9 +3975,11 @@
 0x0275d380 # seed
 0x0275e4e0 # seed
 0x0275e570 # seed
+0x0275f5b0 # llvm::TargetInstrInfo::isTriviallyReMaterializable(...) (hits=1)
 0x0275f640 # seed
 0x02760320 # seed
 0x02760a50 # seed
+0x027617e0 # llvm::LiveIntervals::ReplaceMachineInstrInMaps(llvm::MachineInstr&, llvm::MachineInstr&) (hits=1)
 0x02763b30 # seed
 0x02763bc0 # seed
 0x02763cd0 # seed
@@ -4064,6 +4075,7 @@
 0x02796ff0 # seed
 0x027971f0 # seed
 0x02797430 # seed
+0x027974e0 # llvm::MachineFunction::CloneMachineInstr(llvm::MachineInstr const*) (hits=1)
 0x02797890 # seed
 0x02797960 # seed
 0x027979c0 # seed
@@ -4075,6 +4087,7 @@
 0x0279c7e0 # seed
 0x0279d630 # seed
 0x0279d9f0 # seed
+0x0279dbc0 # llvm::MachineInstr::MachineInstr(llvm::MachineFunction&, llvm::MachineInstr const&) (hits=1)
 0x0279ddb0 # seed
 0x0279de20 # seed
 0x0279de90 # seed
@@ -4093,6 +4106,7 @@
 0x027a05b0 # seed
 0x027a0920 # seed
 0x027a0c40 # llvm::MachineInstr::clearKillInfo() (hits=1)
+0x027a0d70 # llvm::MachineInstr::substituteRegister(...) (hits=1)
 0x027a0e80 # seed
 0x027a1070 # seed
 0x027a1150 # seed
@@ -4126,6 +4140,7 @@
 0x027b5d20 # seed
 0x027b5e60 # seed
 0x027b5ee0 # seed
+0x027b5fb0 # llvm::MachineOperand::substPhysReg(llvm::MCRegister, llvm::TargetRegisterInfo const&) (hits=1)
 0x027b6120 # seed
 0x027b6170 # seed
 0x027b61a0 # seed
@@ -4303,6 +4318,7 @@
 0x02810aa0 # seed
 0x02810ab0 # seed
 0x02810e80 # seed
+0x02811420 # llvm::LiveIntervals::getInstructionIndex(llvm::MachineInstr const&) const (hits=1)
 0x02814200 # seed
 0x028191e0 # seed
 0x02819350 # seed
@@ -4325,9 +4341,16 @@
 0x02821f30 # seed
 0x028220f0 # seed
 0x02822b60 # seed
+0x02823030 # (anonymous namespace)::RegisterCoalescer::shrinkToUses(llvm::LiveInterval*, llvm::SmallVectorImpl<llvm::MachineInstr*>*) (hits=1)
 0x02823270 # seed
 0x02826880 # seed
 0x02829400 # seed
+0x02829ff0 # llvm::detail::DenseSetImpl<llvm::Register, llvm::DenseMap<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >, llvm::DenseMapInfo<llvm::Register, void> >::count(...) (hits=1)
+0x0282a150 # definesFullReg(llvm::MachineInstr const&, llvm::Register) (hits=1)
+0x0282a1b0 # definesPartialUndefReg(llvm::MachineInstr const&, unsigned int) (hits=1)
+0x0282a220 # (anonymous namespace)::RegisterCoalescer::allUsesAvailableAt(llvm::MachineInstr const*, llvm::SlotIndex, llvm::SlotIndex) (hits=1)
+0x0282a400 # _ZNSt3__14prevB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_ (hits=1)
+0x0282a430 # llvm::MachineInstr::setDebugLoc(llvm::DebugLoc) (hits=1)
 0x0282a6b0 # seed
 0x0282a800 # seed
 0x0282adf0 # seed
@@ -4420,6 +4443,7 @@
 0x02868540 # seed
 0x028686a0 # seed
 0x02868fa0 # seed
+0x02869530 # llvm::TargetInstrInfo::reMaterialize(...) (hits=1)
 0x0286a880 # seed
 0x0286ac60 # seed
 0x0286ada0 # seed
@@ -5103,6 +5127,7 @@
 0x02d10c10 # seed
 0x02d110e0 # seed
 0x02d11860 # seed
+0x02d11b10 # llvm::ConstantDataSequential::getNumElements() const (hits=1)
 0x02d11b30 # seed
 0x02d11c50 # seed
 0x02d12490 # seed
@@ -5637,6 +5662,7 @@
 0x02e8e9e0 # seed
 0x02e8f120 # seed
 0x02e8fbf0 # seed
+0x02e8fc60 # llvm::APInt::tcCompare(unsigned long const*, unsigned long const*, unsigned int) (hits=1)
 0x02e8fca0 # seed
 0x02e909e0 # seed
 0x02e90fa0 # seed

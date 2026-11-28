@@ -183,7 +183,78 @@ int main(int argc, char** argv) {
         if (print_mbs2) {
             std::cout << "=== [MBS2 Deserialized C Struct] ===\n" << mbs2_c << "\n";
         }
-        // Scan for OBJC chunk in the C struct string
+        // Parse cmpbe_chunk_OBJC entries from the C struct text:
+        //   static const uint8_t b_<N>[] = "...";
+        //   static const cmpbe_chunk_OBJC OBJC_<N> = { <size>, (uint8_t*)b_<N> };
+        auto parse_c_bytes = [](const std::string& s, size_t q0, size_t q1) -> std::vector<uint8_t> {
+            std::vector<uint8_t> out;
+            for (size_t i = q0; i < q1; ++i) {
+                if (s[i] != '\\') {
+                    out.push_back(static_cast<uint8_t>(s[i]));
+                    continue;
+                }
+                if (++i >= q1) break;
+                char c = s[i];
+                if (c == 'x') {
+                    unsigned val = 0;
+                    for (int k = 0; k < 2 && i + 1 < q1; ++k) {
+                        char h = s[i + 1];
+                        int d = (h >= '0' && h <= '9') ? (h - '0')
+                              : (h >= 'a' && h <= 'f') ? (h - 'a' + 10)
+                              : (h >= 'A' && h <= 'F') ? (h - 'A' + 10) : -1;
+                        if (d < 0) break;
+                        val = (val << 4) | static_cast<unsigned>(d);
+                        ++i;
+                    }
+                    out.push_back(static_cast<uint8_t>(val));
+                } else if (c >= '0' && c <= '7') {
+                    unsigned val = static_cast<unsigned>(c - '0');
+                    for (int k = 0; k < 2 && i + 1 < q1 && s[i + 1] >= '0' && s[i + 1] <= '7'; ++k) {
+                        val = (val << 3) | static_cast<unsigned>(s[++i] - '0');
+                    }
+                    out.push_back(static_cast<uint8_t>(val));
+                } else if (c == 'n') out.push_back('\n');
+                else if (c == 'r') out.push_back('\r');
+                else if (c == 't') out.push_back('\t');
+                else if (c == 'a') out.push_back('\a');
+                else if (c == 'b') out.push_back('\b');
+                else if (c == 'f') out.push_back('\f');
+                else if (c == 'v') out.push_back('\v');
+                else out.push_back(static_cast<uint8_t>(c));
+            }
+            return out;
+        };
+        size_t pos = 0;
+        while ((pos = mbs2_c.find("cmpbe_chunk_OBJC OBJC_", pos)) != std::string::npos) {
+            size_t eq = mbs2_c.find('{', pos);
+            size_t end_brace = mbs2_c.find('}', eq == std::string::npos ? pos : eq);
+            if (eq != std::string::npos && end_brace != std::string::npos) {
+                std::string init = mbs2_c.substr(eq + 1, end_brace - eq - 1);
+                unsigned long chunk_sz = std::strtoul(init.c_str(), nullptr, 0);
+                size_t bpos = init.find("b_");
+                if (chunk_sz >= 8 && bpos != std::string::npos) {
+                    size_t bend = bpos + 2;
+                    while (bend < init.size() && std::isdigit(static_cast<unsigned char>(init[bend]))) ++bend;
+                    std::string var_decl = "uint8_t " + init.substr(bpos, bend - bpos) + "[] = \"";
+                    size_t vpos = mbs2_c.rfind(var_decl, pos);
+                    if (vpos != std::string::npos) {
+                        size_t q0 = vpos + var_decl.size();
+                        size_t q1 = q0;
+                        while (q1 < pos && mbs2_c[q1] != '"') {
+                            if (mbs2_c[q1] == '\\' && q1 + 1 < pos) q1 += 2;
+                            else ++q1;
+                        }
+                        std::vector<uint8_t> code = parse_c_bytes(mbs2_c, q0, q1);
+                        if (code.size() >= chunk_sz) {
+                            std::cout << "=== [Valhall ISA (OBJC " << chunk_sz << " bytes / " << (chunk_sz / 8) << " instructions)] ===\n";
+                            disassemble_valhall(stdout, code.data(), chunk_sz, true, nullptr);
+                        }
+                    }
+                }
+            }
+            pos += 16;
+        }
+        // Fallback: scan for raw binary OBJC chunk if present
         for (size_t off = 0; off + 8 <= mbs2_len; off += 4) {
             if (std::memcmp(mbs2 + off, "OBJC", 4) == 0) {
                 uint32_t chunk_sz = *reinterpret_cast<const uint32_t*>(mbs2 + off + 4);

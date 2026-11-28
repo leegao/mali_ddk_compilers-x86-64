@@ -1037,8 +1037,14 @@ struct MaliJitProfileEntry {
 };
 
 static std::mutex g_jit_mtx;
-static std::mutex g_jit_prof_mtx;
-static std::unordered_map<uint64_t, std::unique_ptr<MaliJitProfileEntry>> g_jit_profile_map;
+static std::mutex& jit_prof_mtx() {
+    static auto* m = new std::mutex();
+    return *m;
+}
+static std::unordered_map<uint64_t, std::unique_ptr<MaliJitProfileEntry>>& jit_profile_map() {
+    static auto* m = new std::unordered_map<uint64_t, std::unique_ptr<MaliJitProfileEntry>>();
+    return *m;
+}
 static std::unordered_set<uint64_t> g_jit_compiled_rvas;
 static std::unordered_set<uint64_t> g_jit_failed_rvas;
 static void* g_icd_self_handle = nullptr;
@@ -1170,9 +1176,10 @@ static bool mali_jit_ensure_loaded_locked() {
 }
 
 static MaliJitProfileEntry* mali_jit_get_or_create_profile_entry(uint64_t rva, const char* fn_name = nullptr, uint32_t fn_size = 0) {
-    std::lock_guard<std::mutex> lk(g_jit_prof_mtx);
-    auto it = g_jit_profile_map.find(rva);
-    if (it != g_jit_profile_map.end()) return it->second.get();
+    std::lock_guard<std::mutex> lk(jit_prof_mtx());
+    auto& prof_map = jit_profile_map();
+    auto it = prof_map.find(rva);
+    if (it != prof_map.end()) return it->second.get();
 
     auto ent = std::make_unique<MaliJitProfileEntry>();
     ent->rva = rva;
@@ -1190,7 +1197,7 @@ static MaliJitProfileEntry* mali_jit_get_or_create_profile_entry(uint64_t rva, c
         ent->name = buf;
     }
     MaliJitProfileEntry* raw = ent.get();
-    g_jit_profile_map[rva] = std::move(ent);
+    prof_map[rva] = std::move(ent);
     return raw;
 }
 
@@ -1324,8 +1331,8 @@ static void mali_jit_dump_profile_impl(bool print_summary) {
 
     std::vector<const MaliJitProfileEntry*> executed;
     {
-        std::lock_guard<std::mutex> lk(g_jit_prof_mtx);
-        for (const auto& kv : g_jit_profile_map) {
+        std::lock_guard<std::mutex> lk(jit_prof_mtx());
+        for (const auto& kv : jit_profile_map()) {
             if (kv.second->hits.load(std::memory_order_relaxed) > 0) {
                 executed.push_back(kv.second.get());
             }
@@ -1411,7 +1418,7 @@ static void mali_jit_dump_profile_impl(bool print_summary) {
 
     const char* auto_seed = std::getenv("MALI_AOT_AUTO_UPDATE_SEEDS");
     if (!auto_seed || std::strcmp(auto_seed, "0") != 0) {
-        write_merged_seed_file("src/r54p3_vulkan_icd/aot_seeds.txt", executed);
+        write_merged_seed_file("aot_seeds.txt", executed);
     }
 
     if (print_summary && (mali_icd_log_enabled() || std::getenv("MALI_AOT_JIT_LOG"))) {
@@ -1422,7 +1429,7 @@ static void mali_jit_dump_profile_impl(bool print_summary) {
                      "   JIT Functions Compiled     : %u\n"
                      "   Unique JIT Funcs Executed  : %zu\n"
                      "   Total JIT Function Calls   : %" PRIu64 "\n"
-                     "   Profile Output             : %s (and src/r54p3_vulkan_icd/aot_seeds.txt)\n"
+                     "   Profile Output             : %s (and aot_seeds.txt)\n"
                      "================================================================================\n",
                      g_jit_batches_compiled.load(),
                      g_jit_funcs_compiled.load(),
@@ -1800,4 +1807,3 @@ uint64_t icdAllocKbaseBo(MaliIcdDevice* dev, uint64_t pages, uint64_t flags) {
     }
     return cookie_or_va;
 }
-

@@ -1,0 +1,27 @@
+# <rva> <name> <hits> <first_lr> <caller_rva>
+0x01e08aa0 code_to_str                              1        0x01e091e0 0x01e09040
+0x01ed0f20 _ZNSt3__14nextB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_NS_15iterator_traitsIS6_E15difference_typeE 1        0x02826d70 0x02826880
+0x01ef1190 llvm::MachineRegisterInfo::use_nodbg_empty(llvm::Register) const 1        0x0282743c 0x02826880
+0x01f15ec0 llvm::MachineRegisterInfo::use_nodbg_operands(llvm::Register) const 1        0x02827470 0x02826880
+0x02739c80 llvm::LiveRange::addSegment(llvm::LiveRange::Segment) 1        0x02741e88 0x02741af0
+0x0273a3f0 llvm::LiveRange::extendInBlock(llvm::SlotIndex, llvm::SlotIndex) 1        0x027416fc 0x027414f0
+0x027414f0 llvm::LiveIntervals::extendSegmentsToUses(...) 1        0x02741ea4 0x02741af0
+0x02741af0 llvm::LiveIntervals::shrinkToUses(...)   1        0x02823050 0x02823030
+0x02742470 llvm::SmallVectorImpl<llvm::LiveRange::Segment>::swap(...) 1        0x02741eb0 0x02741af0
+0x0275f5b0 llvm::TargetInstrInfo::isTriviallyReMaterializable(...) 1        0x02826bc8 0x02826880
+0x027617e0 llvm::LiveIntervals::ReplaceMachineInstrInMaps(llvm::MachineInstr&, llvm::MachineInstr&) 1        0x02826edc 0x02826880
+0x027974e0 llvm::MachineFunction::CloneMachineInstr(llvm::MachineInstr const*) 1        0x02869564 0x02869530
+0x0279dbc0 llvm::MachineInstr::MachineInstr(llvm::MachineFunction&, llvm::MachineInstr const&) 1        0x0279752c 0x027974e0
+0x027a0d70 llvm::MachineInstr::substituteRegister(...) 1        0x02869580 0x02869530
+0x027b5fb0 llvm::MachineOperand::substPhysReg(llvm::MCRegister, llvm::TargetRegisterInfo const&) 1        0x027a0e10 0x027a0d70
+0x02811420 llvm::LiveIntervals::getInstructionIndex(llvm::MachineInstr const&) const 1        0x0282739c 0x02826880
+0x02823030 (anonymous namespace)::RegisterCoalescer::shrinkToUses(llvm::LiveInterval*, llvm::SmallVectorImpl<llvm::MachineInstr*>*) 1        0x0282749c 0x02826880
+0x02829ff0 llvm::detail::DenseSetImpl<llvm::Register, llvm::DenseMap<llvm::Register, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Register, void>, llvm::detail::DenseSetPair<llvm::Register> >, llvm::DenseMapInfo<llvm::Register, void> >::count(...) 1        0x02827460 0x02826880
+0x0282a150 definesFullReg(llvm::MachineInstr const&, llvm::Register) 1        0x02826bdc 0x02826880
+0x0282a1b0 definesPartialUndefReg(llvm::MachineInstr const&, unsigned int) 1        0x02826c30 0x02826880
+0x0282a220 (anonymous namespace)::RegisterCoalescer::allUsesAvailableAt(llvm::MachineInstr const*, llvm::SlotIndex, llvm::SlotIndex) 1        0x02826d44 0x02826880
+0x0282a400 _ZNSt3__14prevB8nn220000IN4llvm26MachineInstrBundleIteratorINS1_12MachineInstrELb0EEETnNS_9enable_ifIXsr29__has_input_iterator_categoryIT_EE5valueEiE4typeELi0EEES6_S6_ 1        0x02826da4 0x02826880
+0x0282a430 llvm::MachineInstr::setDebugLoc(llvm::DebugLoc) 1        0x02826dcc 0x02826880
+0x02869530 llvm::TargetInstrInfo::reMaterialize(...) 1        0x02826d9c 0x02826880
+0x02d11b10 llvm::ConstantDataSequential::getNumElements() const 1        0x02598b80 0x02598220
+0x02e8fc60 llvm::APInt::tcCompare(unsigned long const*, unsigned long const*, unsigned int) 1        0x02e7c138 0x02e7c060

@@ -70,3 +70,4 @@ Testing/
 !ddk/libGLES_mali.so
 build*/
 mali_r55p0_pass_runner
+.mali_jit_cache/
