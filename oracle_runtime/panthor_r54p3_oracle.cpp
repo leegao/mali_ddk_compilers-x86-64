@@ -59,7 +59,7 @@ struct LibcxxString {
     bool isLong() const { return (w0 & 1ULL) != 0; }
     size_t size() const { return isLong() ? static_cast<size_t>(w1) : static_cast<size_t>((reinterpret_cast<const uint8_t*>(this)[0]) >> 1); }
     const char* c_str() const { return isLong() ? reinterpret_cast<const char*>(w2) : (reinterpret_cast<const char*>(this) + 1); }
-    void destroy() { if (isLong() && w2) std::free(reinterpret_cast<void*>(w2)); w0 = w1 = w2 = 0; }
+    void destroy() { w0 = w1 = w2 = 0; }
     void setFromSpan(const char* src, size_t len) {
         std::string tmp(src ? src : "", len);
         destroy();
@@ -71,7 +71,7 @@ struct LibcxxString {
         } else {
             size_t cap = (len + 16) & ~15ULL;
             if ((cap & 1ULL) == 0) cap |= 1ULL;
-            char* buf = static_cast<char*>(std::malloc(cap + 1));
+            char* buf = reinterpret_cast<char*>(guest_heap_alloc(cap + 1, 16));
             std::memcpy(buf, tmp.data(), len);
             buf[len] = '\0';
             w0 = cap | 1ULL; w1 = len; w2 = reinterpret_cast<uint64_t>(buf);
@@ -94,10 +94,7 @@ static void shim_str_assign_str(AOTCPUState* st) {
 static void shim_new_aligned(AOTCPUState* st) {
     size_t sz = std::max<size_t>(st->x[0], 16);
     size_t align = std::max<size_t>(st->x[1], sizeof(void*));
-    void* p = nullptr;
-    if (posix_memalign(&p, align, sz) != 0) p = std::calloc(1, sz);
-    else std::memset(p, 0, sz);
-    st->x[0] = reinterpret_cast<uint64_t>(p);
+    st->x[0] = guest_heap_alloc(sz, align);
 }
 
 static void on_segv(int sig) {

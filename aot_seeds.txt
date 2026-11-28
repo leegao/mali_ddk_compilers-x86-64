@@ -1,4 +1,4 @@
-# Incremental AOT Seed Profile for libGLES_mali.so (5776 functions)
+# Incremental AOT Seed Profile for libGLES_mali.so (6800 functions)
 # <rva> # <name> (hits)
 0x000027e3 # seed
 0x00920050 # seed
@@ -25,6 +25,7 @@
 0x00953680 # seed
 0x00953850 # seed
 0x00956300 # seed
+0x00956340 # hal::halp::command_list_base::~command_list_base() (hits=1)
 0x00959370 # seed
 0x009593b0 # seed
 0x0095ec80 # seed
@@ -77,6 +78,8 @@
 0x00acbf70 # seed
 0x00accbf0 # seed
 0x00accc10 # seed
+0x00acd4b0 # llvm::detail::PassModel<llvm::Function, llvm::EarlyCSEPass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) (hits=1)
+0x00acd4d0 # llvm::detail::PassModel<llvm::Function, llvm::EarlyCSEPass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::name(...) (hits=2)
 0x00acd580 # seed
 0x00acd880 # seed
 0x00acda00 # seed
@@ -99,7 +102,9 @@
 0x00ad0990 # seed
 0x00ad09c0 # seed
 0x00ad09e0 # seed
+0x00ad0fd0 # llvm::IRBuilderBase::CreateAlloca(llvm::Type*, llvm::Value*, llvm::Twine const&) (hits=9)
 0x00ad1160 # seed
+0x00ad2300 # llvm::IRBuilderBase::CreateMul(llvm::Value*, llvm::Value*, llvm::Twine const&, bool, bool) (hits=9)
 0x00ad2470 # seed
 0x00ad2f90 # seed
 0x00ad3860 # seed
@@ -143,6 +148,7 @@
 0x00afa9f0 # seed
 0x00afb110 # seed
 0x00afed00 # seed
+0x00afee40 # llvm::IRBuilderBase::CreateAlignedLoad(...) (hits=165)
 0x00afef40 # seed
 0x00aff960 # seed
 0x00b0cdb0 # seed
@@ -161,12 +167,16 @@
 0x00b13b90 # seed
 0x00b13dc0 # seed
 0x00b16d70 # seed
+0x00b29b30 # llvm::IRBuilderBase::CreatePHI(llvm::Type*, unsigned int, llvm::Twine const&) (hits=60)
 0x00b2a090 # seed
 0x00b2a610 # seed
 0x00b2a860 # seed
 0x00b2aff0 # seed
+0x00b2b230 # llvm::IRBuilderBase::CreateAnd(llvm::Value*, llvm::Value*, llvm::Twine const&) (hits=2)
 0x00b3c5a0 # seed
 0x00b4ea20 # seed
+0x00b50510 # llvm::IRBuilderBase::CreateXor(llvm::Value*, llvm::Value*, llvm::Twine const&) (hits=1)
+0x00b50650 # llvm::IRBuilderBase::CreateNot(llvm::Value*, llvm::Twine const&) (hits=2)
 0x00b5eac0 # seed
 0x00b5eb50 # seed
 0x00b63280 # seed
@@ -191,18 +201,33 @@
 0x00c6fd70 # seed
 0x00c706f0 # seed
 0x00c77b50 # seed
+0x00c77cf0 # llvm::IRBuilderBase::CreatePointerBitCastOrAddrSpaceCast(...) (hits=11)
 0x00c7b720 # seed
 0x00c7e560 # seed
 0x00c812d0 # seed
+0x00c82250 # llvm::IRBuilderBase::CreateCall(...) (hits=8)
+0x00c82890 # llvm::IRBuilderBase::InsertPointGuard::~InsertPointGuard() (hits=9)
+0x00c9ad30 # llvm::IRBuilderBase::CreateLShr(llvm::Value*, llvm::Value*, llvm::Twine const&, bool) (hits=167)
+0x00c9b020 # llvm::IRBuilderBase::CreateAShr(llvm::Value*, llvm::Value*, llvm::Twine const&, bool) (hits=194)
+0x00cb14b0 # llvm::IRBuilderBase::CreateGEP(llvm::Type*, llvm::Value*, llvm::Value*, llvm::Twine const&) (hits=5)
+0x00cc7380 # bool llvm::DenseMapBase<llvm::SmallDenseMap<clang::VarDecl const*, clang::FieldDecl*, 4u, llvm::DenseMapInfo<clang::VarDecl const*, void>, llvm::detail::DenseMapPair<clang::VarDecl const*, clang::FieldDecl*> >, clang::VarDecl const*, clang::FieldDecl*, llvm::DenseMapInfo<clang::VarDecl const*, void>, llvm::detail::DenseMapPair<clang::VarDecl const*, clang::FieldDecl*> >::LookupBucketFor<clang::VarDecl const*>(...) (hits=1)
 0x00cc7be0 # seed
+0x00ce8480 # llvm::SlotIndex& llvm::SmallVectorTemplateBase<llvm::SlotIndex, true>::growAndEmplaceBack<llvm::SlotIndex&>(...) (hits=1)
 0x00cf5fa0 # seed
 0x00cf6130 # seed
 0x00d14060 # seed
 0x00d15a90 # seed
 0x00d43f20 # seed
 0x00d44060 # seed
+0x00d61be0 # std::__1::pair<llvm::DenseMapIterator<clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*> >, clang::ObjCProtocolDecl const*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::ObjCProtocolDecl const*, void>, llvm::detail::DenseSetPair<clang::ObjCProtocolDecl const*> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) (hits=17)
 0x00d6ce20 # seed
 0x00d6cfc0 # seed
+0x00d6d740 # std::__1::pair<llvm::DenseMapIterator<llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int> >, llvm::SCEV const*, unsigned int, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, unsigned int> >::try_emplace<unsigned int>(...) (hits=1)
+0x00d87460 # llvm::APInt::getSignedMaxValue(unsigned int) (hits=4)
+0x00d87c40 # llvm::IRBuilderBase::CreateShl(llvm::Value*, unsigned long, llvm::Twine const&, bool, bool) (hits=11)
+0x00d87ca0 # llvm::APInt::shl(unsigned int) const (hits=117)
+0x00d8aae0 # llvm::IRBuilderBase::CreateTruncOrBitCast(llvm::Value*, llvm::Type*, llvm::Twine const&) (hits=1)
+0x00da3030 # llvm::operator-(llvm::APInt) (hits=65)
 0x00ddbbd0 # seed
 0x00ddbc70 # seed
 0x00de38e0 # seed
@@ -217,18 +242,27 @@
 0x00e88490 # seed
 0x00e88640 # seed
 0x00e96d10 # seed
+0x00ecb8c0 # llvm::AAResults::Model<llvm::SCEVAAResult>::getArgModRefInfo(...) (hits=26)
+0x00ede660 # char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<unsigned int>(...) (hits=1918)
 0x00ede900 # seed
 0x00edee90 # seed
 0x00eeb140 # seed
+0x0103a1e0 # llvm::Attribute* llvm::SmallVectorImpl<llvm::Attribute>::insert_one_impl<llvm::Attribute>(...) (hits=16)
 0x010507c0 # seed
 0x01058880 # seed
 0x01095f50 # seed
 0x010a47d0 # seed
+0x010a4b70 # llvm::APInt::isPowerOf2() const (hits=6)
+0x010acd40 # llvm::APInt::operator==(unsigned long) const (hits=80)
 0x010acda0 # seed
+0x010ad050 # llvm::operator&(llvm::APInt, unsigned long) (hits=71)
 0x010b8460 # seed
 0x010b84a0 # seed
+0x010b85c0 # llvm::APInt::isStrictlyPositive() const (hits=2)
 0x010c2600 # seed
+0x010c2650 # llvm::APInt::isMaxSignedValue() const (hits=3)
 0x010c26c0 # seed
+0x010c3420 # llvm::APInt::logBase2() const (hits=2)
 0x010c3650 # seed
 0x010d8fc0 # seed
 0x01120910 # seed
@@ -237,8 +271,14 @@
 0x012830d0 # seed
 0x013165f0 # seed
 0x0132bd20 # seed
+0x01331670 # llvm::operator^(llvm::APInt, llvm::APInt const&) (hits=20)
+0x0139d5e0 # llvm::Optional<llvm::APInt>::operator=(llvm::APInt&&) (hits=31)
 0x01422db0 # seed
 0x01473da0 # seed
+0x01473f40 # bool llvm::DenseMapBase<llvm::SmallDenseMap<clang::DeclContext*, llvm::detail::DenseSetEmpty, 16u, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >, clang::DeclContext*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >::LookupBucketFor<clang::DeclContext*>(...) (hits=1)
+0x01474000 # llvm::SmallDenseMap<clang::DeclContext*, llvm::detail::DenseSetEmpty, 16u, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >::grow(...) (hits=1)
+0x01474290 # llvm::DenseMapBase<llvm::SmallDenseMap<clang::DeclContext*, llvm::detail::DenseSetEmpty, 16u, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >, clang::DeclContext*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<clang::DeclContext*, void>, llvm::detail::DenseSetPair<clang::DeclContext*> >::moveFromOldBuckets(...) (hits=1)
+0x01506980 # llvm::APInt::getSignedMinValue(unsigned int) (hits=4)
 0x015cfe60 # seed
 0x0170bd90 # seed
 0x0171c950 # seed
@@ -247,16 +287,19 @@
 0x0174b660 # seed
 0x0174bab0 # seed
 0x0174dd40 # seed
+0x01789c80 # llvm::APInt::isSameValue(llvm::APInt const&, llvm::APInt const&) (hits=30)
 0x01806090 # seed
 0x018061f0 # seed
 0x018062a0 # seed
 0x0181ca20 # seed
 0x01875480 # seed
 0x018755d0 # seed
+0x0187d750 # char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<unsigned long>(...) (hits=56)
 0x01880240 # seed
 0x0189fd90 # seed
 0x018af100 # seed
 0x018af160 # seed
+0x0190e710 # llvm::APInt::abs() const (hits=8)
 0x0190fc70 # seed
 0x01928c10 # seed
 0x019ecf60 # seed
@@ -732,7 +775,9 @@
 0x01c80be0 # seed
 0x01c80c40 # seed
 0x01c80d40 # seed
+0x01c80dd0 # LIR2LLVMConverter::CreateOvlIntrinsicCall(...) (hits=2)
 0x01c80e30 # seed
+0x01c80ea0 # LIR2LLVMConverter::CreateOvlIntrinsicCall(...) (hits=3)
 0x01c80f10 # seed
 0x01c80f90 # seed
 0x01c81120 # seed
@@ -753,7 +798,13 @@
 0x01c85880 # seed
 0x01c85bf0 # seed
 0x01c86000 # seed
+0x01c86350 # LIR2LLVMConverter::convert_minmax(cmpbe_node const*) (hits=12)
+0x01c86660 # LIR2LLVMConverter::convert_fclamp(cmpbe_node const*) (hits=1)
+0x01c86990 # LIR2LLVMConverter::convert_ashr(cmpbe_node const*) (hits=194)
+0x01c86ae0 # LIR2LLVMConverter::convert_clz(cmpbe_node const*) (hits=1)
 0x01c86b50 # seed
+0x01c86c50 # LIR2LLVMConverter::convert_lshr(cmpbe_node const*) (hits=167)
+0x01c86cc0 # LIR2LLVMConverter::convert_shl(cmpbe_node const*) (hits=175)
 0x01c87020 # seed
 0x01c87ed0 # seed
 0x01c880c0 # seed
@@ -761,6 +812,7 @@
 0x01c88610 # seed
 0x01c88a00 # seed
 0x01c88f70 # seed
+0x01c8aea0 # LIR2LLVMConverter::convert_compute_id(cmpbe_node const*, unsigned int) (hits=1)
 0x01c8b190 # seed
 0x01c8b270 # seed
 0x01c8bd00 # seed
@@ -771,17 +823,30 @@
 0x01c8d050 # seed
 0x01c8d110 # seed
 0x01c8d190 # seed
+0x01c8d220 # LIR2LLVMConverter::convert_all_any(cmpbe_node const*, bool) (hits=1)
+0x01c8d5f0 # LIR2LLVMConverter::convert_and(cmpbe_node const*) (hits=103)
+0x01c8d6e0 # LIR2LLVMConverter::convert_not(cmpbe_node const*) (hits=2)
+0x01c8d720 # LIR2LLVMConverter::convert_or(cmpbe_node const*) (hits=74)
+0x01c8d810 # LIR2LLVMConverter::convert_xor(cmpbe_node const*) (hits=1)
 0x01c8d880 # seed
 0x01c8de40 # seed
+0x01c8e090 # LIR2LLVMConverter::convert_alloca(cmpbe_node const*) (hits=9)
 0x01c8f0d0 # seed
 0x01c8fd50 # seed
 0x01c90060 # seed
 0x01c90530 # seed
+0x01c90de0 # LIR2LLVMConverter::convert_load(cmpbe_node const*) (hits=165)
+0x01c90f20 # LIR2LLVMConverter::create_load(...) (hits=165)
 0x01c913b0 # seed
+0x01c919f0 # LIR2LLVMConverter::convert_store(cmpbe_node const*) (hits=2)
+0x01c91b60 # LIR2LLVMConverter::convert_memcpy(cmpbe_node const*) (hits=8)
+0x01c91d50 # LIR2LLVMConverter::get_ssbo_symbol(cmpbe_node const*) (hits=5)
 0x01c91f20 # seed
 0x01c924a0 # seed
 0x01c92c70 # seed
 0x01c943e0 # seed
+0x01c945c0 # LIR2LLVMConverter::AddLoadAliasingMetadata(llvm::Value*, cmpbe_addrspace) (hits=161)
+0x01c946b0 # LIR2LLVMConverter::AddStoreAliasingMetadata(llvm::Value*, cmpbe_addrspace) (hits=8)
 0x01c94760 # seed
 0x01c94800 # seed
 0x01c94ae0 # seed
@@ -791,7 +856,13 @@
 0x01c95960 # seed
 0x01c95a90 # seed
 0x01c95d10 # seed
+0x01c966a0 # LIR2LLVMConverter::convert_phi(cmpbe_node const*) (hits=48)
+0x01c99820 # LIR2LLVMConverter::convert_bitcast(cmpbe_node const*) (hits=2)
 0x01c99db0 # seed
+0x01c9a1d0 # LIR2LLVMConverter::convert_itrunc(cmpbe_node const*) (hits=1)
+0x01c9a240 # LIR2LLVMConverter::convert_sext(cmpbe_node const*) (hits=152)
+0x01c9a2b0 # LIR2LLVMConverter::convert_fptoi(cmpbe_node const*, bool) (hits=1)
+0x01c9a8f0 # LIR2LLVMConverter::convert_uitofp(cmpbe_node const*) (hits=1)
 0x01c9b1b0 # seed
 0x01c9b500 # seed
 0x01c9b610 # seed
@@ -1017,12 +1088,20 @@
 0x01cfc820 # seed
 0x01cfc8f0 # seed
 0x01cfe470 # seed
+0x01d01260 # cmpbe_cfold_create_context (hits=4)
+0x01d047f0 # cmpbep_descriptor_metadata_get_info (hits=5)
+0x01d04940 # cmpbep_build_descriptorset_metadata_load_node (hits=5)
+0x01d053f0 # cmpbe_build_ssbo_base_pointer_from_descriptor (hits=5)
 0x01d05ec0 # seed
 0x01d06070 # seed
 0x01d06ee0 # seed
 0x01d07990 # seed
+0x01d08a30 # prepare_bitfield_insert_extract_arg (hits=12)
+0x01d08be0 # cmpbe_build_bit_bitfield_extract (hits=3)
+0x01d08e20 # cmpbe_build_bit_find_LSB (hits=1)
 0x01d09490 # seed
 0x01d0ff20 # seed
+0x01d119b0 # cmpbe_build_packnorm (hits=1)
 0x01d16290 # seed
 0x01d16590 # seed
 0x01d167f0 # seed
@@ -1031,6 +1110,9 @@
 0x01d16f30 # seed
 0x01d17ac0 # seed
 0x01d18110 # seed
+0x01d19100 # cmpbe_get_ssbo_rack_index (hits=2)
+0x01d19220 # get_ssbo_info (hits=5)
+0x01d196e0 # cmpbe_get_ssbo_base_pointer (hits=5)
 0x01d19c00 # seed
 0x01d1c140 # seed
 0x01d1c210 # seed
@@ -1052,6 +1134,12 @@
 0x01d2e330 # seed
 0x01d2ea90 # seed
 0x01d36590 # seed
+0x01d38220 # find_load_store_recurse (hits=1888)
+0x01d38380 # extract_offset_and_infer_stride (hits=16)
+0x01d38820 # update_type_of_succs (hits=708)
+0x01d38900 # examine_data (hits=704)
+0x01d38a10 # get_most_repeated_idx (hits=10)
+0x01d38db0 # snprintf(char*, unsigned long pass_dynamic_object_size1, char const*, ...) (hits=6)
 0x01d38e30 # seed
 0x01d3a8b0 # seed
 0x01d3abf0 # seed
@@ -1060,6 +1148,16 @@
 0x01d3b210 # seed
 0x01d3b880 # seed
 0x01d3c2e0 # seed
+0x01d3c600 # cmpbep_constant_fold_FRCP (hits=1)
+0x01d3c740 # cmpbep_constant_fold_MUL (hits=99)
+0x01d3d7e0 # cmpbep_constant_fold_SUB (hits=364)
+0x01d3fdc0 # cmpbep_constant_fold_ICMP (hits=243)
+0x01d4f2b0 # cmpbep_constant_fold_SEXT (hits=99)
+0x01d517d0 # cmpbep_constant_fold_SWIZZLE (hits=110)
+0x01d52340 # cmpbep_constant_fold_VECTOR_COMBINE (hits=32)
+0x01d52740 # cmpbep_constant_fold_AND (hits=99)
+0x01d58da0 # cmpbep_constant_fold_ASHR (hits=165)
+0x01d5d970 # cmpbep_constant_fold_SHL (hits=1)
 0x01d5f320 # seed
 0x01d5f340 # seed
 0x01d5f5d0 # seed
@@ -1070,7 +1168,9 @@
 0x01d60230 # seed
 0x01d604d0 # seed
 0x01d61700 # seed
+0x01d61950 # add_address_expression_rec (hits=1579)
 0x01d61a30 # seed
+0x01d623b0 # mark_qualified_load_or_store (hits=220)
 0x01d63a00 # seed
 0x01d63fb0 # seed
 0x01d640b0 # seed
@@ -1079,9 +1179,11 @@
 0x01d68700 # seed
 0x01d68880 # seed
 0x01d68bc0 # seed
+0x01d68ce0 # find_components (hits=46)
 0x01d68de0 # seed
 0x01d69090 # seed
 0x01d69a50 # seed
+0x01d69d30 # analyze_usage (hits=38)
 0x01d6a460 # seed
 0x01d6a530 # seed
 0x01d6a960 # seed
@@ -1096,7 +1198,14 @@
 0x01d6e600 # seed
 0x01d6e8d0 # seed
 0x01d71710 # seed
+0x01d73150 # transform_bitwise_cast (hits=9)
+0x01d73320 # transform_index (hits=3)
+0x01d73730 # transform_bitwise_not (hits=8)
+0x01d73c40 # transform_bitwise_and (hits=477)
+0x01d74110 # transform_bitwise_or (hits=346)
+0x01d747d0 # transform_bitwise_xor (hits=4)
 0x01d74a50 # seed
+0x01d75100 # transform_div (hits=24)
 0x01d752f0 # seed
 0x01d76850 # seed
 0x01d77430 # seed
@@ -1104,28 +1213,41 @@
 0x01d78350 # seed
 0x01d787d0 # seed
 0x01d78f30 # seed
+0x01d796f0 # transform_sub (hits=1076)
 0x01d79b40 # seed
 0x01d7a3b0 # seed
 0x01d7aa70 # seed
 0x01d7b490 # seed
+0x01d7b9b0 # transform_store (hits=712)
+0x01d7c1e0 # transform_load (hits=795)
+0x01d7c380 # transform_fclamp3 (hits=4)
 0x01d7cdc0 # seed
 0x01d7cfe0 # seed
 0x01d7d2a0 # seed
 0x01d7d500 # seed
+0x01d7d7b0 # are_all_value_int (hits=473)
+0x01d7d860 # remove_redundant_comparisons (hits=823)
 0x01d7da10 # seed
 0x01d7daf0 # seed
 0x01d7e4a0 # seed
+0x01d7e9b0 # simplify_fabs_fcmp_constant_bitwise_or_fcmp_zero (hits=345)
+0x01d7eb60 # is_truncate_profitable (hits=1454)
 0x01d7ebd0 # seed
 0x01d7f0f0 # seed
 0x01d7f2a0 # seed
+0x01d7f490 # is_normalize (hits=14)
 0x01d7f970 # seed
+0x01d7fc10 # create_constant_helper (hits=33)
+0x01d801a0 # is_add_chain_with_constant (hits=236)
 0x01d804e0 # seed
 0x01d80860 # seed
 0x01d80880 # seed
 0x01d81440 # seed
+0x01d81760 # find_ssbo_stores_recurse (hits=15)
 0x01d81810 # seed
 0x01d82560 # seed
 0x01d82b20 # seed
+0x01d82f30 # is_only_used_in_load_store (hits=308)
 0x01d83000 # seed
 0x01d833a0 # seed
 0x01d835d0 # seed
@@ -1197,15 +1319,19 @@
 0x01d95d60 # seed
 0x01d95e90 # seed
 0x01d95eb0 # seed
+0x01d95ef0 # cmpbep_get_resource_rack_index_for_backend (hits=2)
 0x01d95fa0 # seed
 0x01d95ff0 # seed
 0x01d96110 # seed
 0x01d96160 # seed
 0x01d961b0 # seed
 0x01d96200 # seed
+0x01d96250 # cmpbe_build_node3_fmf (hits=17)
+0x01d963b0 # cmpbe_build_id_node (hits=3)
 0x01d965f0 # seed
 0x01d96660 # seed
 0x01d96750 # seed
+0x01d96840 # cmpbe_build_memcpy_node (hits=110)
 0x01d96890 # seed
 0x01d969c0 # seed
 0x01d96a80 # seed
@@ -1258,6 +1384,7 @@
 0x01d9eaa0 # seed
 0x01d9f500 # seed
 0x01d9fc00 # seed
+0x01d9fca0 # cmpbep_make_phi_node_edge (hits=20)
 0x01d9fd90 # seed
 0x01d9fe50 # seed
 0x01d9ff40 # seed
@@ -1266,6 +1393,7 @@
 0x01da0290 # seed
 0x01da0300 # seed
 0x01da04c0 # seed
+0x01da07c0 # cmpbe_build_float_constant (hits=3)
 0x01da0930 # seed
 0x01da11d0 # seed
 0x01da1240 # seed
@@ -1282,8 +1410,12 @@
 0x01da2420 # seed
 0x01da24f0 # seed
 0x01da2570 # seed
+0x01da2600 # cmpbep_build_node3_fmf (hits=17)
+0x01da3210 # cmpbe_bitcast_if_necessary (hits=44)
+0x01da3240 # cmpbep_build_id_node (hits=3)
 0x01da32e0 # seed
 0x01da3480 # seed
+0x01da3630 # cmpbep_build_memcpy_node (hits=110)
 0x01da36d0 # seed
 0x01da3720 # seed
 0x01da3920 # seed
@@ -1301,6 +1433,7 @@
 0x01da4bc0 # seed
 0x01da4de0 # seed
 0x01da4e50 # seed
+0x01da4ea0 # cmpbep_constants_eq (hits=11)
 0x01da55a0 # seed
 0x01da57e0 # seed
 0x01da58e0 # seed
@@ -1315,11 +1448,13 @@
 0x01da6d60 # seed
 0x01da6d90 # seed
 0x01da6ef0 # seed
+0x01da6f30 # cmpbep_node_is_any_load (hits=17)
 0x01da6f80 # seed
 0x01da6fd0 # seed
 0x01da7030 # seed
 0x01da70a0 # seed
 0x01da7110 # seed
+0x01da7220 # cmpbep_clone_control_dependent_op (hits=1)
 0x01da7270 # seed
 0x01da72d0 # seed
 0x01da7480 # seed
@@ -1328,16 +1463,21 @@
 0x01da7d50 # seed
 0x01da7e80 # seed
 0x01da8630 # seed
+0x01da8780 # cmpbep_check_load_invariant (hits=165)
+0x01da8830 # cmpbep_is_node_all_identical_constant (hits=180)
 0x01da89e0 # seed
 0x01da8a70 # seed
 0x01da9410 # seed
+0x01da9500 # is_node_cd_deps_stand_for_node (hits=63)
 0x01dc8eb0 # seed
+0x01dc9230 # cmpbe_build_symbol_init (hits=6)
 0x01dc9360 # seed
 0x01dc9480 # seed
 0x01dc96d0 # seed
 0x01dc9800 # seed
 0x01dc9ad0 # seed
 0x01dc9b80 # seed
+0x01dc9bb0 # cmpbe_bytes_to_type_bits (hits=30)
 0x01dc9dd0 # seed
 0x01dc9ec0 # seed
 0x01dcaf20 # seed
@@ -1374,6 +1514,7 @@
 0x01dd67c0 # seed
 0x01dd6800 # seed
 0x01dd68f0 # seed
+0x01dd7360 # cutils_math_gcd (hits=16)
 0x01dd7880 # seed
 0x01dd8180 # seed
 0x01dd81c0 # seed
@@ -1392,17 +1533,22 @@
 0x01ddf6e0 # seed
 0x01ddf890 # seed
 0x01ddf920 # seed
+0x01ddfac0 # spir2lir::SPIR2LIR::build_remainder(...) (hits=1)
+0x01ddfe50 # spir2lir::SPIR2LIR::build_shift(unsigned int, spv::Op, cmpbe_node*, cmpbe_node*) (hits=48)
 0x01de0700 # seed
 0x01de0fe0 # seed
 0x01de1500 # seed
 0x01de1940 # seed
 0x01de23b0 # seed
+0x01de2530 # spir2lir::SPIR2LIR::create_simple_node(spv::Op, cmpbe_bb*, unsigned int) (hits=2)
+0x01de25d0 # spir2lir::SPIR2LIR::build_simple_nodes(...) (hits=2)
 0x01de2ae0 # seed
 0x01de2c80 # seed
 0x01de2ce0 # seed
 0x01de38f0 # seed
 0x01de3950 # seed
 0x01de3a60 # seed
+0x01de3bb0 # spir2lir::SPIR2LIR::evaluate_and_convert_lir_node_explicit_sign(...) (hits=18)
 0x01de3ca0 # seed
 0x01de41e0 # seed
 0x01de4210 # seed
@@ -1432,18 +1578,25 @@
 0x01de7120 # seed
 0x01de74c0 # seed
 0x01de7970 # seed
+0x01de8cb0 # spir2lir::SPIR2LIR::set_workgroup_size(unsigned int const*) (hits=1)
 0x01de8d80 # seed
 0x01de9190 # seed
 0x01df12c0 # seed
 0x01df1340 # seed
+0x01df13c0 # spir2lir::SPIR2LIR::on_link_branch(unsigned int) (hits=20)
 0x01df14d0 # seed
 0x01df1600 # seed
 0x01df1690 # seed
 0x01df1700 # seed
+0x01df1ae0 # spir2lir::SPIR2LIR::on_Phi(unsigned int const*, unsigned int) (hits=2)
+0x01df1b80 # spir2lir::SPIR2LIR::link_phi(...) (hits=4)
+0x01df1e30 # spir2lir::SPIR2LIR::on_link_phi(unsigned int const*, unsigned int, unsigned int) (hits=2)
+0x01df1fb0 # spir2lir::SPIR2LIR::on_link_switch(unsigned int const*, unsigned int) (hits=2)
 0x01df2460 # seed
 0x01df2540 # seed
 0x01df2710 # seed
 0x01df27d0 # seed
+0x01df2960 # SPIR_ParserHelper::on_Branch(SPIR_Parser*, unsigned int const*) (hits=20)
 0x01df2a60 # seed
 0x01df2c30 # seed
 0x01df2f60 # seed
@@ -1461,8 +1614,10 @@
 0x01df3c40 # seed
 0x01df3d40 # seed
 0x01df3de0 # seed
+0x01df3e60 # SPIR_ParserHelper::on_Phi(SPIR_Parser*, unsigned int const*) (hits=2)
 0x01df3ed0 # seed
 0x01df3f70 # seed
+0x01df4060 # SPIR_ParserHelper::on_Switch(SPIR_Parser*, unsigned int const*) (hits=2)
 0x01df42a0 # seed
 0x01df4320 # seed
 0x01df4390 # seed
@@ -1475,6 +1630,7 @@
 0x01df63c0 # seed
 0x01df63f0 # seed
 0x01df6470 # seed
+0x01df64c0 # spir2lir::LIR_address::LIR_address(spir2lir::LIR_address::SSBO_params) (hits=2)
 0x01df6700 # seed
 0x01df6830 # seed
 0x01df6870 # seed
@@ -1485,6 +1641,7 @@
 0x01df7870 # seed
 0x01df7e50 # seed
 0x01df7fc0 # seed
+0x01df8000 # spir2lir::LIR_address::set_component(cmpbe_bb*, unsigned int) (hits=3)
 0x01df8050 # seed
 0x01df8100 # seed
 0x01df8940 # seed
@@ -1519,6 +1676,7 @@
 0x01e054f0 # seed
 0x01e05970 # seed
 0x01e05ce0 # seed
+0x01e05f30 # spir2lir::SPIR2LIR::expand_memcpy(unsigned int, unsigned int, unsigned int, bool) (hits=102)
 0x01e08aa0 # code_to_str (hits=1)
 0x01e09890 # seed
 0x01e098c0 # seed
@@ -1546,6 +1704,7 @@
 0x01e21840 # seed
 0x01e22120 # seed
 0x01e242c0 # gen1(...) (hits=1)
+0x01e26550 # gen2(...) (hits=1)
 0x01e3b2a0 # seed
 0x01e3d4f0 # seed
 0x01e48340 # seed
@@ -1630,6 +1789,7 @@
 0x01e658e0 # seed
 0x01e65ba0 # seed
 0x01e65ce0 # seed
+0x01e65df0 # llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > >, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > > > >, llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > >, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, std::__1::unique_ptr<llvm::DomTreeNodeBase<llvm::BasicBlock>, std::__1::default_delete<llvm::DomTreeNodeBase<llvm::BasicBlock> > > > >::moveFromOldBuckets(...) (hits=2)
 0x01e65f80 # seed
 0x01e66780 # seed
 0x01e66970 # seed
@@ -1993,6 +2153,8 @@
 0x01f62d40 # seed
 0x01f62d60 # seed
 0x01f62e00 # seed
+0x01f62e20 # llvm::detail::PassModel<llvm::Function, llvm::Mali::MaliStoreLoadForwarding, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) (hits=1)
+0x01f62ec0 # llvm::detail::PassModel<llvm::Function, llvm::Mali::MaliStoreLoadForwarding, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::name(...) (hits=2)
 0x01f62f00 # seed
 0x01f62f30 # seed
 0x01f62f50 # seed
@@ -2007,6 +2169,8 @@
 0x01f63cb0 # seed
 0x01f63d60 # seed
 0x01f63f20 # seed
+0x01f641b0 # llvm::detail::PassModel<llvm::Function, llvm::LoopVectorizePass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::run(...) (hits=1)
+0x01f641d0 # llvm::detail::PassModel<llvm::Function, llvm::LoopVectorizePass, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>>::name(...) (hits=2)
 0x01f64460 # seed
 0x01f64480 # seed
 0x01f646b0 # seed
@@ -2066,15 +2230,21 @@
 0x01f66ec0 # seed
 0x01f67960 # seed
 0x01f67a10 # seed
+0x01f67be0 # llvm::TargetTransformInfo::Model<ValhallTTIImpl>::isLegalAddressingMode(...) (hits=23)
+0x01f67e20 # llvm::TargetTransformInfo::Model<ValhallTTIImpl>::isProfitableToHoist(llvm::Instruction*) (hits=4)
 0x01f68260 # seed
 0x01f68280 # seed
 0x01f682b0 # llvm::TargetTransformInfo::Model<ValhallTTIImpl>::getMaximumVF(unsigned int, unsigned int) const (hits=6)
 0x01f682c0 # seed
 0x01f683c0 # seed
+0x01f684f0 # llvm::TargetTransformInfo::Model<ValhallTTIImpl>::getCmpSelInstrCost(...) (hits=1)
+0x01f69a20 # llvm::TargetTransformInfo::Model<ValhallTTIImpl>::hasClampOutputModifier(...) (hits=4)
 0x01f69aa0 # seed
 0x01f6aef0 # seed
 0x01f6b8e0 # seed
 0x01f6ba60 # seed
+0x01f6bc10 # llvm::BasicTTIImplBase<llvm::Mali::MaliTTIImpl>::getCmpSelInstrCost(...) (hits=188)
+0x01f6c0b0 # llvm::BasicTTIImplBase<llvm::Mali::MaliTTIImpl>::getMemoryOpCost(...) (hits=7)
 0x01f6d440 # seed
 0x01f6e170 # seed
 0x01f6e400 # seed
@@ -2162,6 +2332,7 @@
 0x01f94b50 # seed
 0x01f95be0 # seed
 0x01f967b0 # seed
+0x01f9a770 # llvm::SelectInst* llvm::IRBuilderBase::Insert<llvm::SelectInst>(...) (hits=5)
 0x01f9a7e0 # seed
 0x01f9a9b0 # seed
 0x01f9ab40 # seed
@@ -2238,6 +2409,7 @@
 0x01fe8ee0 # seed
 0x01fe9410 # seed
 0x01fe9490 # seed
+0x01fe9760 # char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<bool>(...) (hits=249)
 0x01fe9a00 # seed
 0x01fe9a20 # seed
 0x01feada0 # seed
@@ -2550,6 +2722,13 @@
 0x02030c90 # seed
 0x02031570 # seed
 0x02031630 # seed
+0x02031720 # llvm::detail::AnalysisPassModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator>::run(...) (hits=1)
+0x02031860 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::BlockFrequencyInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::~AnalysisResultModel(...) (hits=1)
+0x02031890 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::BlockFrequencyAnalysis, llvm::BlockFrequencyInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::invalidate(...) (hits=1)
+0x020318a0 # llvm::detail::AnalysisPassModel<llvm::Function, llvm::BranchProbabilityAnalysis, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator>::run(...) (hits=1)
+0x02031af0 # llvm::SmallDenseMap<llvm::BasicBlock const*, unsigned int, 4u, llvm::DenseMapInfo<llvm::BasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock const*, unsigned int> >::swap(...) (hits=2)
+0x02031f00 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::BranchProbabilityAnalysis, llvm::BranchProbabilityInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::~AnalysisResultModel(...) (hits=1)
+0x02031f30 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::BranchProbabilityAnalysis, llvm::BranchProbabilityInfo, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::invalidate(...) (hits=1)
 0x02032490 # seed
 0x02032aa0 # seed
 0x02032b80 # seed
@@ -2605,17 +2784,21 @@
 0x02069a60 # seed
 0x02069b60 # seed
 0x02069b70 # seed
+0x02069b80 # llvm::AAResults::Model<llvm::BasicAAResult>::getArgModRefInfo(...) (hits=13)
 0x02069b90 # seed
 0x02069ba0 # seed
+0x02069bb0 # llvm::AAResults::Model<llvm::BasicAAResult>::getModRefInfo(...) (hits=13)
 0x02069ce0 # seed
 0x0206a0a0 # seed
 0x0206a1a0 # seed
 0x0206a2a0 # seed
+0x0206a2b0 # llvm::AAResults::Model<llvm::ScopedNoAliasAAResult>::getModRefInfo(...) (hits=13)
 0x0206a2d0 # seed
 0x0206a3d0 # seed
 0x0206a4d0 # seed
 0x0206a4e0 # seed
 0x0206a4f0 # seed
+0x0206a500 # llvm::AAResults::Model<llvm::TypeBasedAAResult>::getModRefInfo(...) (hits=13)
 0x0206a520 # seed
 0x0206a700 # seed
 0x0206a800 # seed
@@ -2631,6 +2814,9 @@
 0x0206bd00 # seed
 0x0206be60 # seed
 0x0206c110 # seed
+0x0206c280 # llvm::detail::AnalysisPassModel<llvm::Function, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator>::run(...) (hits=1)
+0x0206c470 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::~AnalysisResultModel(...) (hits=1)
+0x0206c570 # llvm::detail::AnalysisResultModel<llvm::Function, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>, llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result, llvm::PreservedAnalyses, llvm::AnalysisManager<llvm::Function>::Invalidator, true>::invalidate(...) (hits=1)
 0x0206d950 # seed
 0x0207c8e0 # seed
 0x0207def0 # seed
@@ -2648,21 +2834,31 @@
 0x020a40a0 # seed
 0x020a4240 # seed
 0x020a43f0 # seed
+0x020a5100 # llvm::IRBuilderBase::CreateAlloca(llvm::Type*, unsigned int, llvm::Value*, llvm::Twine const&) (hits=18)
 0x020b8280 # seed
 0x020c3a30 # seed
 0x020dada0 # seed
 0x020f07b0 # seed
+0x020fcb50 # llvm::APInt::operator!=(unsigned long) const (hits=379)
 0x02106ce0 # seed
+0x02107450 # llvm::ConstantRange::getSingleElement() const (hits=5)
 0x0210b670 # seed
 0x02126580 # seed
 0x02126a40 # seed
 0x02126cc0 # seed
+0x0212faa0 # llvm::CallBase::onlyReadsMemory(unsigned int) const (hits=8)
 0x0212fd50 # seed
+0x0213c420 # llvm::DenseMapBase<llvm::DenseMap<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u>, llvm::DenseMapInfo<llvm::GlobalValue*, void>, llvm::detail::DenseMapPair<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u> > >, llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u>, llvm::DenseMapInfo<llvm::GlobalValue*, void>, llvm::detail::DenseMapPair<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u> > >::FindAndConstruct(...) (hits=14)
+0x0213c580 # llvm::DenseMapBase<llvm::DenseMap<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u>, llvm::DenseMapInfo<llvm::GlobalValue*, void>, llvm::detail::DenseMapPair<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u> > >, llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u>, llvm::DenseMapInfo<llvm::GlobalValue*, void>, llvm::detail::DenseMapPair<llvm::GlobalValue*, llvm::SmallPtrSet<llvm::GlobalValue*, 4u> > >::grow(...) (hits=1)
 0x0214cfe0 # seed
 0x0214d0b0 # seed
 0x0214d9e0 # seed
 0x0215ad80 # seed
+0x02160180 # std::__1::pair<llvm::DenseMapIterator<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >, unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) (hits=34)
+0x021602d0 # bool llvm::DenseMapBase<llvm::DenseMap<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >, unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >::LookupBucketFor<unsigned int>(...) (hits=17)
+0x02160380 # llvm::DenseMap<unsigned int, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<unsigned int, void>, llvm::detail::DenseSetPair<unsigned int> >::grow(...) (hits=17)
 0x021609d0 # seed
+0x02169120 # bool llvm::DenseMapBase<llvm::SmallDenseMap<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, llvm::detail::DenseSetEmpty, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, void>, llvm::detail::DenseSetPair<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> > >, std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*>, void>, llvm::detail::DenseSetPair<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> > >::LookupBucketFor<std::__1::pair<llvm::LazyCallGraph::Node*, llvm::LazyCallGraph::SCC*> >(...) (hits=2)
 0x02178f30 # seed
 0x02181cf0 # seed
 0x02192bf0 # seed
@@ -2675,6 +2871,8 @@
 0x02201c24 # seed
 0x02201cd4 # seed
 0x02201d7c # seed
+0x02201e04 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >, llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >::LookupBucketFor<llvm::Use*>(...) (hits=27)
+0x02201e9c # llvm::DenseMap<llvm::Use*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::Use*, void>, llvm::detail::DenseSetPair<llvm::Use*> >::grow(...) (hits=9)
 0x02202438 # seed
 0x022024f8 # seed
 0x02202598 # seed
@@ -2683,11 +2881,14 @@
 0x02202b6c # seed
 0x02202ca8 # seed
 0x02202ef8 # seed
+0x02203cd0 # void llvm::SmallVectorImpl<llvm::Value*>::append<llvm::Use*, void>(llvm::Use*, llvm::Use*) (hits=21)
+0x02203d54 # llvm::CallBase::getNumOperandBundles() const (hits=88)
 0x022043ec # void llvm::SmallVectorImpl<llvm::Value*>::resizeImpl<false>(unsigned long) (hits=16)
 0x02205e20 # seed
 0x022343a0 # seed
 0x0225aeb0 # seed
 0x0225c210 # seed
+0x0225c550 # llvm::Negator::Negate(bool, llvm::Value*, llvm::InstCombinerImpl&) (hits=1)
 0x0225cae0 # seed
 0x0225cc30 # seed
 0x0225cd70 # seed
@@ -2700,23 +2901,39 @@
 0x0225de20 # seed
 0x0225de60 # seed
 0x0225df40 # seed
+0x0225e800 # llvm::InstCombinerImpl::shouldChangeType(unsigned int, unsigned int) const (hits=20)
+0x0225e960 # llvm::InstCombinerImpl::shouldChangeType(llvm::Type*, llvm::Type*) const (hits=20)
 0x0225ea00 # seed
 0x0225eb30 # seed
 0x0225f6b0 # seed
+0x0225f7f0 # llvm::InstCombinerImpl::InsertNewInstWith(llvm::Instruction*, llvm::Instruction&) (hits=14)
+0x0225f8a0 # llvm::InstCombinerImpl::tryFactorization(...) (hits=2)
 0x0225fde0 # seed
 0x02260440 # seed
 0x022608a0 # seed
+0x02260930 # llvm::InstCombinerImpl::replaceInstUsesWith(llvm::Instruction&, llvm::Value*) (hits=18)
+0x02260a40 # llvm::InstCombinerImpl::dyn_castNegVal(llvm::Value*) const (hits=1)
 0x02260be0 # seed
+0x02260d50 # llvm::InstCombinerImpl::FoldOpIntoSelect(llvm::Instruction&, llvm::SelectInst*) (hits=9)
+0x022612c0 # llvm::InstCombinerImpl::foldOpIntoPhi(llvm::Instruction&, llvm::PHINode*) (hits=22)
+0x02261f50 # llvm::InstCombinerImpl::InsertNewInstBefore(llvm::Instruction*, llvm::Instruction&) (hits=9)
 0x02262040 # seed
 0x02262400 # seed
 0x02262ca0 # seed
 0x02263bd0 # seed
+0x02263f10 # shouldMergeGEPs(llvm::GEPOperator&, llvm::GEPOperator&) (hits=21)
+0x022640c0 # isMergedGEPInBounds(llvm::GEPOperator&, llvm::GEPOperator&) (hits=21)
 0x02264410 # seed
+0x02266e00 # llvm::InstCombinerImpl::visitAllocSite(llvm::Instruction&) (hits=18)
 0x02267dd0 # seed
+0x02267ea0 # llvm::InstCombinerImpl::replaceUse(llvm::Use&, llvm::Value*) (hits=11)
 0x02267fa0 # seed
 0x0226af50 # seed
 0x0226b2d0 # seed
 0x0226b370 # seed
+0x0226d860 # llvm::SmallSet<llvm::DebugVariable, 4u, std::__1::less<llvm::DebugVariable> >::~SmallSet() (hits=3)
+0x0226d8e0 # void std::__1::__introsort<std::__1::_ClassicAlgPolicy, TryToSinkInstruction(...) (hits=3)
+0x0226e870 # std::__1::__tree<llvm::DebugVariable, std::__1::less<llvm::DebugVariable>, std::__1::allocator<llvm::DebugVariable> >::destroy(...) (hits=3)
 0x0226e910 # seed
 0x0226ea00 # seed
 0x0226ece0 # seed
@@ -2727,19 +2944,29 @@
 0x0226f290 # seed
 0x02272140 # seed
 0x02272350 # seed
+0x022756d0 # llvm::Mali::MaliInstCombiner::visitSDiv(llvm::BinaryOperator&) (hits=4)
+0x02275720 # llvm::Mali::MaliInstCombiner::visitAnd(llvm::BinaryOperator&) (hits=64)
 0x02276200 # seed
+0x02276af0 # llvm::Mali::MaliInstCombiner::visitXor(llvm::BinaryOperator&) (hits=7)
 0x02276d00 # seed
 0x022776d0 # seed
 0x02277710 # seed
 0x02277910 # seed
 0x02277db0 # seed
 0x02279360 # seed
+0x0227a2b0 # llvm::Mali::MaliInstCombiner::visitPHINode(llvm::PHINode&) (hits=32)
 0x0227b6b0 # seed
+0x0227bff0 # llvm::Mali::MaliInstCombiner::visitLoadInst(llvm::LoadInst&) (hits=47)
 0x0227c050 # seed
 0x0227c820 # seed
+0x0227ce90 # llvm::Mali::MaliInstCombiner::targetHasManyFAUs() const (hits=3)
+0x0227cf30 # llvm::Mali::MaliInstCombiner::shouldFoldSelectToPhi(llvm::SelectInst const&) (hits=25)
+0x0227cf50 # llvm::Mali::MaliInstCombiner::hasSingleUserWithOpcode(llvm::Instruction&, unsigned int) const (hits=6)
+0x0227cfc0 # llvm::Mali::MaliInstCombiner::canShiftBinOpWithConstantRHS(...) (hits=22)
 0x0227d0d0 # seed
 0x0227d210 # seed
 0x0227d2d0 # seed
+0x0227d910 # llvm::Mali::MaliInstCombiner::foldSelectOpOp(...) (hits=4)
 0x0227db10 # seed
 0x0227dd30 # seed
 0x0227df00 # seed
@@ -2752,20 +2979,43 @@
 0x022805e0 # seed
 0x022807b0 # seed
 0x02281720 # bool llvm::PatternMatch::SplatVec2_match<llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true> >::match<llvm::Value>(...) (hits=8)
+0x02281820 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true>::match<llvm::Value>(...) (hits=24)
+0x02281ab0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::SplatVec2_match<llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true> > >, 18u, true>::match<llvm::Value>(...) (hits=8)
+0x02281d50 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOpC_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 18u, true> >, 18u, true>::match<llvm::Value>(...) (hits=8)
 0x02282280 # seed
 0x022823f0 # seed
 0x022824c0 # seed
+0x02282600 # llvm::Mali::MaliInstCombiner::tryOptimizeDivToZero(llvm::BinaryOperator&, bool) (hits=4)
 0x02282a30 # seed
+0x02282a90 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, 28u, true>, 28u, true>::match<llvm::Value const>(...) (hits=66)
+0x02282c60 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, 28u, true>::match<llvm::Value>(...) (hits=53)
+0x02282ef0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CmpClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::FCmpInst, llvm::CmpInst::Predicate, false>, llvm::PatternMatch::CmpClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::FCmpInst, llvm::CmpInst::Predicate, false>, 28u, false>::match<llvm::Instruction const>(...) (hits=62)
 0x02283150 # seed
+0x02283320 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, 29u, true>::match<llvm::Value>(...) (hits=3)
 0x022836f0 # seed
 0x02283860 # seed
+0x02283a50 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, 30u, true>, 30u, true>::match<llvm::Value const>(...) (hits=7)
+0x02283c20 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, false>, 30u, true>::match<llvm::Value>(...) (hits=7)
 0x02283eb0 # seed
+0x022841c0 # llvm::Mali::MaliInstCombiner::OptimizeFPToI(llvm::Instruction*) (hits=4)
+0x02284790 # llvm::Mali::MaliInstCombiner::OptimizeFPToIFAdd(llvm::Instruction*, float, float) (hits=4)
 0x022849c0 # seed
+0x02284e90 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 17u, true>::match<llvm::Value>(...) (hits=10)
+0x022850a0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 13u, true>::match<llvm::Value>(...) (hits=10)
+0x022852b0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 28u, true>::match<llvm::Value>(...) (hits=10)
+0x022854c0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 30u, true>::match<llvm::Value>(...) (hits=10)
+0x022856d0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::CheckPilotable_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::Mali::MaliInstCombiner, true>, 29u, true>::match<llvm::Value>(...) (hits=10)
 0x022861a0 # seed
+0x02286920 # llvm::Mali::MaliInstCombiner::tryShrinkLoad(...) (hits=3)
+0x02286ad0 # llvm::Mali::MaliInstCombiner::shouldAndCanBeSelect(llvm::Instruction const&, llvm::Value const*) (hits=57)
+0x02287020 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_const_intval_ty, 13u, true>::match<llvm::Value>(...) (hits=2)
 0x02287c40 # seed
 0x02288050 # seed
+0x02289940 # llvm::InstCombinerImpl::visitAllocaInst(llvm::AllocaInst&) (hits=27)
+0x0228b160 # llvm::InstCombinerImpl::visitLoadInst(llvm::LoadInst&) (hits=47)
 0x0228be60 # seed
 0x0228cf70 # seed
+0x0228cfe0 # llvm::InstCombinerImpl::mergeStoreIntoSuccessor(llvm::StoreInst&) (hits=1)
 0x0228e290 # seed
 0x0228e860 # seed
 0x0228e9f0 # seed
@@ -2778,14 +3028,26 @@
 0x022931d0 # seed
 0x022933b0 # seed
 0x02293430 # seed
+0x02293490 # llvm::operator|(llvm::APInt const&, llvm::APInt&&) (hits=7)
+0x02293530 # llvm::InstCombinerImpl::SimplifyDemandedUseBits(...) (hits=18)
+0x022938f0 # llvm::KnownBits::commonBits(llvm::KnownBits const&, llvm::KnownBits const&) (hits=5557)
+0x02293a10 # llvm::APInt::ule(unsigned long) const (hits=10)
 0x02293a70 # seed
+0x02293b70 # llvm::KnownBits::sext(unsigned int) const (hits=10)
 0x02293be0 # seed
+0x02293c80 # llvm::InstCombinerImpl::simplifyShrShlDemandedBits(...) (hits=29)
 0x02294420 # seed
+0x022944b0 # llvm::APInt::setHighBits(unsigned int) (hits=2)
 0x02294500 # seed
 0x02294560 # seed
+0x022945c0 # llvm::APInt::lshrInPlace(unsigned int) (hits=9)
 0x02294600 # seed
+0x02294690 # llvm::ConstantInt::isMinusOne() const (hits=60)
+0x022946e0 # llvm::APInt::getSignMask(unsigned int) (hits=4)
 0x02294850 # seed
 0x02297100 # seed
+0x02297210 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u> >, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, 13u, true>::match<llvm::Instruction>(...) (hits=24)
+0x022975c0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >, 13u, false>::match<llvm::Instruction>(...) (hits=24)
 0x022977c0 # seed
 0x02297960 # seed
 0x02297c00 # seed
@@ -2797,27 +3059,79 @@
 0x02299f10 # seed
 0x0229a770 # seed
 0x0229a9a0 # seed
+0x0229ae50 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 38u> >(...) (hits=2)
+0x0229aed0 # foldAndOrOfICmpsUsingRanges(...) (hits=3)
 0x0229b630 # seed
 0x0229bb30 # seed
+0x0229c710 # llvm::InstCombinerImpl::narrowMaskedBinOp(llvm::BinaryOperator&) (hits=51)
+0x0229cad0 # llvm::InstCombinerImpl::visitAnd(llvm::BinaryOperator&) (hits=62)
+0x0229dfd0 # foldAndToXor(...) (hits=51)
 0x0229e430 # seed
 0x0229efc0 # seed
+0x0229f210 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 30u, false> > >(...) (hits=38)
 0x0229f2d0 # seed
+0x0229f390 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 27u, false>, 40u> > >(...) (hits=38)
 0x0229f420 # seed
+0x0229f710 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 30u, true> > >(...) (hits=102)
 0x0229f7f0 # seed
+0x0229f8a0 # llvm::InstCombiner::isFreeToInvert(llvm::Value*, bool) (hits=121)
+0x0229fbe0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::specificval_ty, 29u, true> >(...) (hits=43)
+0x0229fc90 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::specificval_ty, 30u, true> >(...) (hits=2)
 0x0229fe00 # seed
 0x022a00b0 # seed
 0x022a0140 # seed
+0x022a03f0 # llvm::InstCombinerImpl::matchSelectFromAndOr(...) (hits=80)
 0x022a0aa0 # seed
 0x022a2410 # seed
 0x022a2630 # seed
+0x022a28d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, 29u, true> >(...) (hits=20)
 0x022a2db0 # seed
 0x022a2e80 # seed
 0x022a37c0 # seed
+0x022a3a20 # llvm::InstCombinerImpl::foldNot(llvm::BinaryOperator&) (hits=6)
+0x022a5840 # llvm::InstCombinerImpl::visitXor(llvm::BinaryOperator&) (hits=7)
+0x022a6b00 # visitMaskedMerge(...) (hits=6)
+0x022a6f40 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::bind_ty<llvm::Constant>, 29u, false> > >(...) (hits=6)
+0x022a7040 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::bind_ty<llvm::Constant>, 28u, false> > >(...) (hits=6)
+0x022a7140 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 27u, false>, 38u>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 27u, false> > > >(...) (hits=6)
+0x022a7200 # llvm::APInt::lshr(llvm::APInt const&) const (hits=4)
+0x022a7260 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::specificval_ty, 28u, true> >(...) (hits=2)
+0x022a7310 # canonicalizeAbs(...) (hits=6)
+0x022a7500 # getMaskedICmpType(llvm::Value*, llvm::Value*, llvm::Value*, llvm::CmpInst::Predicate) (hits=2)
+0x022a8380 # bool llvm::PatternMatch::api_pred_ty<llvm::PatternMatch::is_power2>::match<llvm::Value>(...) (hits=9)
+0x022a8480 # bool llvm::PatternMatch::CmpClass_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::specificval_ty> >, llvm::PatternMatch::specific_intval<false>, llvm::ICmpInst, llvm::CmpInst::Predicate, false>::match<llvm::ICmpInst>(...) (hits=4)
+0x022a8630 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::icmp_pred_with_threshold, llvm::ConstantInt>::match<llvm::Constant>(...) (hits=8)
 0x022a8740 # seed
+0x022a8af0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::SpecificBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, true>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>::match<llvm::Value>(...) (hits=62)
+0x022a99a0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true> >, 0u, true>::match<llvm::Value>(...) (hits=62)
+0x022a9ef0 # bool llvm::PatternMatch::ThreeOps_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, 57u>::match<llvm::Value>(...) (hits=63)
+0x022aa080 # bool llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::smax_pred_ty, false>::match<llvm::Value>(...) (hits=63)
+0x022aa2a0 # bool llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::smin_pred_ty, false>::match<llvm::Value>(...) (hits=63)
+0x022aa4c0 # bool llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::umax_pred_ty, false>::match<llvm::Value>(...) (hits=63)
+0x022aa6e0 # bool llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::umin_pred_ty, false>::match<llvm::Value>(...) (hits=63)
+0x022aa900 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::specificval_ty, 29u, true>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>::match<llvm::Value>(...) (hits=3)
 0x022aad90 # seed
+0x022aaec0 # matchFunnelShift(...) (hits=18)
+0x022ab9d0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specific_intval<false>, llvm::PatternMatch::specificval_ty, 15u, false>::match<llvm::Value>(...) (hits=8)
+0x022abb20 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<false>, 27u, false>::match<llvm::Value>(...) (hits=36)
+0x022ac1e0 # llvm::InstCombiner::shouldAvoidAbsorbingNotIntoSelect(llvm::SelectInst const&) (hits=2)
+0x022ac2b0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, 29u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 29u, true>, 30u, false>::match<llvm::BinaryOperator>(...) (hits=7)
+0x022ac530 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, 28u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 28u, true>, 30u, false>::match<llvm::BinaryOperator>(...) (hits=7)
+0x022acc00 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 30u, true>, llvm::PatternMatch::bind_ty<llvm::Value> >, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true>::match<llvm::Value>(...) (hits=2)
+0x022acf30 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::apint_match, 28u, false>::match<llvm::Value>(...) (hits=2)
 0x022ad090 # seed
+0x022ad1c0 # bool llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::is_logical_shift_op>::match<llvm::Value>(...) (hits=21)
+0x022ad2d0 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>::match<llvm::Constant>(...) (hits=44)
+0x022ad420 # bool llvm::PatternMatch::AnyBinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u> >, llvm::PatternMatch::apint_match, true>::match<llvm::BinaryOperator>(...) (hits=6)
+0x022ad600 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false> >, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_sign_mask, llvm::ConstantInt>, 28u, false>::match<llvm::BinaryOperator>(...) (hits=51)
+0x022ad8d0 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_sign_mask, llvm::ConstantInt>::match<llvm::Value>(...) (hits=4)
+0x022adc50 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::icmp_pred_with_threshold, llvm::ConstantInt>::match<llvm::Value>(...) (hits=5)
+0x022add70 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 30u, true>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>::match<llvm::Value>(...) (hits=102)
 0x022ae1f0 # seed
 0x022ae350 # seed
+0x022ae470 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<false>, 27u, false> >, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true>::match<llvm::BinaryOperator>(...) (hits=51)
+0x022ae600 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<false>, 27u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true> >, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true>::match<llvm::BinaryOperator>(...) (hits=51)
+0x022ae790 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<false>, 27u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>::match<llvm::Value>(...) (hits=36)
 0x022aeb70 # seed
 0x022aed00 # seed
 0x022af130 # seed
@@ -2830,30 +3144,95 @@
 0x022b0350 # seed
 0x022b0480 # seed
 0x022b05b0 # seed
+0x022b06e0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::class_match<llvm::Value>, 28u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, 28u, true>, 30u, true>::match<llvm::BinaryOperator>(...) (hits=6)
 0x022b0900 # seed
 0x022b09d0 # seed
+0x022b0b50 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::ConstantInt>, 30u, false>, llvm::PatternMatch::bind_ty<llvm::ConstantInt>, 26u, false>::match<llvm::Value>(...) (hits=6)
+0x022b0cf0 # bool llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, 29u, true> >::match<llvm::Value>(...) (hits=73)
+0x022b0de0 # bool llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, 28u, true> >::match<llvm::Value>(...) (hits=6)
+0x022b0ed0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 30u, false> >, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 29u, true> >, 30u, true>::match<llvm::BinaryOperator>(...) (hits=12)
+0x022b13b0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 30u, true>::match<llvm::BinaryOperator>(...) (hits=6)
+0x022b15e0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::bind_ty<llvm::Value>, 29u, true>::match<llvm::Value>(...) (hits=2)
+0x022b16f0 # decomposeSimpleLinearExpr(llvm::Value*, unsigned int&, unsigned long&) (hits=9)
 0x022b1ce0 # seed
 0x022b1e60 # seed
+0x022b2560 # llvm::InstCombinerImpl::visitTrunc(llvm::TruncInst&) (hits=5)
+0x022b3600 # canEvaluateTruncated(llvm::Value*, llvm::Type*, llvm::InstCombinerImpl&, llvm::Instruction*) (hits=10)
+0x022b3eb0 # shrinkSplatShuffle(...) (hits=5)
+0x022b3fb0 # shrinkInsertElt(...) (hits=5)
+0x022b40b0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Constant>, 25u, false> >(...) (hits=5)
+0x022b41e0 # foldVecTruncToExtElt(llvm::TruncInst&, llvm::InstCombinerImpl&) (hits=5)
+0x022b44d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::TwoOps_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::ConstantInt>, 61u> > >(...) (hits=4)
+0x022b4560 # llvm::ExtractElementInst::Create(...) (hits=1)
 0x022b45c0 # seed
 0x022b5d90 # seed
 0x022b8340 # seed
 0x022ba850 # seed
+0x022bb7a0 # bool llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 38u>, llvm::PatternMatch::bind_ty<llvm::Constant>, llvm::PatternMatch::is_right_shift_op>::match<llvm::Value>(...) (hits=5)
+0x022bb930 # bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 39u> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >::match<llvm::Value>(...) (hits=4)
 0x022bba30 # seed
 0x022bc280 # seed
+0x022bc490 # llvm::InstCombinerImpl::foldSelectOpOp(...) (hits=4)
+0x022bd280 # llvm::InstCombinerImpl::foldSelectIntoOp(llvm::SelectInst&, llvm::Value*, llvm::Value*) (hits=25)
+0x022bd760 # isSelect01(llvm::APInt const&, llvm::APInt const&) (hits=4)
+0x022bd8a0 # llvm::InstCombinerImpl::foldSelectInstWithICmp(llvm::SelectInst&, llvm::ICmpInst*) (hits=19)
+0x022c03d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::is_zero>(...) (hits=120)
+0x022c0430 # foldSelectICmpLshrAshr(...) (hits=19)
+0x022c06d0 # foldSelectCttzCtlz(...) (hits=19)
+0x022c09a0 # canonicalizeSaturatedSubtract(...) (hits=19)
+0x022c0e80 # canonicalizeSaturatedAdd(...) (hits=19)
+0x022c1a20 # llvm::InstCombinerImpl::foldSelectExtConst(llvm::SelectInst&) (hits=25)
+0x022c1ca0 # llvm::InstCombinerImpl::matchSAddSubSat(llvm::Instruction&) (hits=5)
+0x022c2800 # llvm::InstCombinerImpl::foldVectorSelect(llvm::SelectInst&) (hits=25)
 0x022c2d20 # seed
+0x022c52c0 # foldSetClearBits(...) (hits=25)
+0x022c5750 # foldSelectZeroOrMul(llvm::SelectInst&, llvm::InstCombinerImpl&) (hits=25)
+0x022c5ad0 # llvm::InstCombinerImpl::visitSelectInst(...) (hits=10)
+0x022c5c80 # moveAddAfterMinMax(...) (hits=5)
+0x022c6000 # factorizeMinMaxTree(...) (hits=5)
+0x022c61f0 # bool llvm::isa<llvm::FPMathOperator, llvm::SelectInst>(llvm::SelectInst const&) (hits=25)
+0x022c6570 # foldSelectCmpBitcasts(...) (hits=25)
+0x022c67c0 # foldSelectCmpXchg(llvm::SelectInst&) (hits=25)
+0x022c6910 # foldSelectBinOpIdentity(...) (hits=25)
+0x022c6b70 # foldSelectFunnelShift(...) (hits=25)
+0x022c7000 # foldSelectToCopysign(...) (hits=25)
+0x022c7500 # foldSelectToPhi(...) (hits=8)
+0x022c7b20 # foldSelectWithFrozenICmp(...) (hits=25)
+0x022c7d20 # bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_any_apint, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Constant> >::match<llvm::Value>(...) (hits=34)
+0x022c7fe0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_any_apint, llvm::ConstantInt> >(...) (hits=3)
+0x022c8180 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::api_pred_ty<llvm::PatternMatch::is_power2>, 28u, false>::match<llvm::Value>(...) (hits=1)
+0x022c83a0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true> >(...) (hits=61)
 0x022c87c0 # seed
+0x022c8850 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::api_pred_ty<llvm::PatternMatch::is_power2>, 29u, false>::match<llvm::Value>(...) (hits=24)
+0x022c8b40 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 13u, true> >(...) (hits=61)
+0x022c9780 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 13u, 2u>::match<llvm::Value>(...) (hits=5)
+0x022c9b00 # llvm::InstCombiner::isSignBitCheck(llvm::CmpInst::Predicate, llvm::APInt const&, bool&) (hits=37)
 0x022ca990 # seed
+0x022cab40 # bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::specificval_ty> >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::undef_match, llvm::PatternMatch::is_zero> > >::match<llvm::Value>(...) (hits=1)
+0x022cac10 # bool llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::undef_match, llvm::PatternMatch::is_zero> > >::match<llvm::Value>(...) (hits=9)
 0x022ce870 # seed
 0x022ceb30 # seed
+0x022cf420 # llvm::APInt::ashr(llvm::APInt const&) const (hits=50)
+0x022cf820 # llvm::APInt::negate() (hits=432)
+0x022cf8f0 # llvm::InstCombiner::getFlippedStrictnessPredicateAndConstant(...) (hits=2)
 0x022cfa70 # seed
 0x022d06e0 # seed
+0x022da540 # llvm::InstCombinerImpl::foldICmpIntrinsicWithConstant(...) (hits=2)
 0x022db260 # seed
+0x022db960 # llvm::InstCombinerImpl::foldMultiplicationOverflowCheck(llvm::ICmpInst&) (hits=27)
 0x022dbf10 # seed
 0x022ddce0 # seed
+0x022ddda0 # foldICmpWithLowBitMaskedVal(...) (hits=27)
+0x022ddfc0 # foldICmpWithTruncSignExtendedVal(...) (hits=27)
+0x022de420 # foldShiftIntoShiftInAnotherHandOfAndInICmp(...) (hits=27)
 0x022dec90 # seed
+0x022e08f0 # llvm::ConstantInt::getLimitedValue(unsigned long) const (hits=2)
 0x022e0950 # seed
 0x022e18c0 # seed
 0x022e3210 # seed
+0x022e3310 # llvm::APInt::ceilLogBase2() const (hits=1)
+0x022e33b0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false> >(...) (hits=54)
+0x022e3470 # llvm::InstCombiner::getFlippedStrictnessPredicateAndConstant(...) (hits=2)
 0x022e3580 # seed
 0x022e4f70 # seed
 0x022e5860 # seed
@@ -2861,29 +3240,64 @@
 0x022e65e0 # seed
 0x022e6ce0 # seed
 0x022e6dd0 # seed
+0x022e8930 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 25u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 25u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 13u, false> >, llvm::PatternMatch::match_combine_or<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 26u, false>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 26u, false> > >, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_lowbit_mask, llvm::ConstantInt> >, llvm::PatternMatch::bind_ty<llvm::Value> >, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, true>::match<llvm::Value>(...) (hits=54)
+0x022e8ae0 # bool llvm::PatternMatch::match_combine_or<llvm::PatternMatch::match_combine_or<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 25u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, true>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 25u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 13u, false> >, llvm::PatternMatch::match_combine_or<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 26u, false>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 26u, false> > >::match<llvm::Value>(...) (hits=8)
+0x022e8e60 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_lowbit_mask, llvm::ConstantInt>::match<llvm::Value>(...) (hits=8)
+0x022e9030 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 26u, false>::match<llvm::Value>(...) (hits=14)
+0x022e94f0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 25u, false>, llvm::PatternMatch::apint_match, 27u, false>::match<llvm::Value>(...) (hits=4)
+0x022e9bd0 # bool llvm::PatternMatch::match_combine_or<llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::smax_pred_ty, false>, llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::smin_pred_ty, false> >::match<llvm::Value>(...) (hits=6)
+0x022e9d60 # bool llvm::PatternMatch::match_combine_or<llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::umax_pred_ty, false>, llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::umin_pred_ty, false> >::match<llvm::Value>(...) (hits=6)
 0x022e9ef0 # seed
 0x022ea050 # seed
 0x022ea1b0 # seed
 0x022ea310 # seed
 0x022ea470 # seed
 0x022ea970 # seed
+0x022eab20 # bool llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 17u, true>, llvm::PatternMatch::bind_ty<llvm::Instruction> >, llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::is_idiv_op>::match<llvm::Value>(...) (hits=4)
+0x022eb230 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 13u, false>, 28u, true>::match<llvm::BinaryOperator>(...) (hits=27)
+0x022eb660 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::specificval_ty, 15u, false>, llvm::PatternMatch::specificval_ty, 28u, true>::match<llvm::Value>(...) (hits=24)
+0x022eba70 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::api_pred_ty<llvm::PatternMatch::is_power2>, llvm::PatternMatch::bind_ty<llvm::Value>, 26u, false>::match<llvm::Value>(...) (hits=1)
 0x022ebbf0 # seed
 0x022ec050 # seed
+0x022ec370 # canTryToConstantAddTwoShiftAmounts(llvm::Value*, llvm::Value*, llvm::Value*, llvm::Value*) (hits=49)
 0x022ec470 # seed
 0x022ec4d0 # seed
 0x022ec970 # seed
+0x022ed220 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Constant>, 13u, false> >(...) (hits=9)
+0x022ed2e0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Constant>, 23u, false> >(...) (hits=23)
+0x022ed3a0 # llvm::InstCombinerImpl::canShiftBinOpWithConstantRHS(...) (hits=22)
 0x022ed450 # seed
+0x022ed890 # getShiftedValue(...) (hits=3)
 0x022edfd0 # seed
 0x022ef6d0 # seed
 0x022ef750 # seed
+0x022ef8d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::specificval_ty, llvm::PatternMatch::is_right_shift_op> >(...) (hits=8)
+0x022ef940 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, llvm::PatternMatch::is_right_shift_op> > >(...) (hits=1)
 0x022efa00 # seed
 0x022efad0 # seed
 0x022efb90 # seed
+0x022efc10 # llvm::InstCombinerImpl::visitLShr(llvm::BinaryOperator&) (hits=74)
+0x022f0a00 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 40u> >(...) (hits=116)
+0x022f0a80 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, 2u> > >(...) (hits=4)
+0x022f0b80 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Instruction>, 38u> > >(...) (hits=40)
+0x022f0c10 # llvm::InstCombinerImpl::visitAShr(llvm::BinaryOperator&) (hits=29)
+0x022f1e00 # foldShiftOfShiftedLogic(...) (hits=32)
+0x022f1fd0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 30u, false>::match<llvm::Value>(...) (hits=14)
 0x022f2190 # seed
+0x022f2470 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::specificval_ty, llvm::PatternMatch::is_right_shift_op> >, llvm::PatternMatch::apint_match, 28u, false>::match<llvm::Value>(...) (hits=8)
+0x022f26a0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, llvm::PatternMatch::is_right_shift_op> >, llvm::PatternMatch::apint_match, 28u, false>::match<llvm::Value>(...) (hits=1)
+0x022f2b00 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, 25u, false> >, llvm::PatternMatch::bind_ty<llvm::Value>, 13u, true>::match<llvm::Value>(...) (hits=17)
+0x022f2de0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false>, llvm::PatternMatch::deferredval_ty<llvm::Value>, 29u, true>::match<llvm::Value>(...) (hits=4)
+0x022f30c0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<false>, 23u, false>::match<llvm::Value>(...) (hits=4)
+0x022f3380 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 17u, 1u>::match<llvm::Value>(...) (hits=40)
+0x022f3aa0 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 25u, 2u>::match<llvm::Value>(...) (hits=4)
 0x022f3d40 # seed
+0x022f4a90 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> > >(...) (hits=1)
 0x022f4b50 # seed
+0x022f4bd0 # llvm::APInt::isMask() const (hits=56)
 0x022f4cb0 # seed
 0x022f5040 # seed
+0x022f5310 # MatchMul(llvm::Value*, llvm::Value*&, llvm::APInt&) (hits=8)
 0x022f54b0 # seed
 0x022f5c30 # seed
 0x022f6610 # seed
@@ -2894,6 +3308,21 @@
 0x022f7800 # seed
 0x022f7d20 # seed
 0x022f7db0 # seed
+0x022f9590 # llvm::InstCombinerImpl::visitSub(llvm::BinaryOperator&) (hits=1)
+0x022fab10 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::bind_ty<llvm::Constant>, llvm::PatternMatch::match_unless<llvm::PatternMatch::class_match<llvm::ConstantExpr> > >, 13u, false> >(...) (hits=59)
+0x022fabb0 # bool llvm::none_of<llvm::iterator_range<llvm::Value::user_iterator_impl<llvm::User> >, llvm::InstCombinerImpl::visitSub(...) (hits=1)
+0x022fac30 # llvm::InstCombinerImpl::visitSub(llvm::BinaryOperator&)::$_1::operator()() const (hits=62)
+0x022fad00 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 13u, false> > >(...) (hits=1)
+0x022fae30 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::bind_ty<llvm::Constant>, llvm::PatternMatch::match_unless<llvm::PatternMatch::class_match<llvm::ConstantExpr> > >, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >(...) (hits=56)
+0x022faf00 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >(...) (hits=61)
+0x022fafa0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 13u, false> >(...) (hits=1)
+0x022fb050 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Constant>, 28u, false> > >(...) (hits=61)
+0x022fb110 # llvm::Instruction* llvm::InstCombinerImpl::visitSub(...) (hits=61)
+0x022fb260 # llvm::Instruction* llvm::InstCombinerImpl::visitSub(...) (hits=61)
+0x022fb420 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 47u> >(...) (hits=61)
+0x022fb4a0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::CastClass_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 47u>, 38u> >(...) (hits=61)
+0x022fb620 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::specificval_ty> >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > > > >(...) (hits=61)
+0x022fb6c0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::specific_intval<false> >(...) (hits=61)
 0x022fcd50 # seed
 0x022fceb0 # seed
 0x022fe820 # seed
@@ -2909,16 +3338,47 @@
 0x022fff00 # seed
 0x02300010 # seed
 0x02300340 # seed
+0x02300d80 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >, llvm::PatternMatch::bind_ty<llvm::Value>, 13u, true>::match<llvm::Value>(...) (hits=2)
+0x02301040 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >, 28u, true>::match<llvm::Value>(...) (hits=2)
+0x023013c0 # bool llvm::PatternMatch::MaxMin_match<llvm::ICmpInst, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, llvm::PatternMatch::umax_pred_ty, true>::match<llvm::Value>(...) (hits=9)
 0x023017c0 # seed
 0x023025e0 # seed
+0x02302e00 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Constant>, 13u, false> > >(...) (hits=6)
+0x02302f20 # bool llvm::PatternMatch::match<llvm::BinaryOperator, llvm::PatternMatch::AnyBinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<true>, 27u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, 29u, false>, llvm::PatternMatch::deferredval_ty<llvm::Value>, true> >(...) (hits=20)
 0x02302fa0 # seed
 0x02303220 # seed
+0x023040b0 # llvm::InstCombinerImpl::simplifyDivRemOfSelectWithZeroOp(llvm::BinaryOperator&) (hits=4)
+0x02304330 # llvm::InstCombinerImpl::commonIDivTransforms(llvm::BinaryOperator&) (hits=4)
+0x02304c40 # simplifyValueKnownNonZero(llvm::Value*, llvm::InstCombinerImpl&, llvm::Instruction&) (hits=4)
+0x023050e0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >(...) (hits=2)
+0x023052d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 25u, 2u> >(...) (hits=4)
+0x023054d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::bind_ty<llvm::Value>, 17u, true> >(...) (hits=4)
+0x02306280 # llvm::InstCombinerImpl::visitSDiv(llvm::BinaryOperator&) (hits=4)
 0x02308260 # seed
 0x023083f0 # seed
 0x023088d0 # seed
+0x02308a60 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_negated_power2, llvm::ConstantInt>::match<llvm::Value>(...) (hits=2)
+0x02308cc0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, false> >, llvm::PatternMatch::bind_ty<llvm::Value>, 17u, true>::match<llvm::BinaryOperator>(...) (hits=20)
+0x02308ff0 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specific_intval<true>, 27u, false>, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, 29u, false>::match<llvm::Value>(...) (hits=40)
+0x02309bc0 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 17u, 2u>::match<llvm::Value>(...) (hits=4)
+0x02309cf0 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 25u, 1u>::match<llvm::Value>(...) (hits=18)
+0x02309e30 # bool llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_negative, llvm::ConstantInt>::match<llvm::Value>(...) (hits=18)
+0x02309f60 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::is_zero, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, 2u>::match<llvm::Value>(...) (hits=4)
+0x0230a080 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::is_zero, llvm::PatternMatch::bind_ty<llvm::Value>, 15u, 2u> >, llvm::PatternMatch::bind_ty<llvm::Value>, 20u, false>::match<llvm::BinaryOperator>(...) (hits=4)
+0x0230a170 # bool llvm::PatternMatch::AnyBinaryOp_match<llvm::PatternMatch::OneUse_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt> > > >, llvm::PatternMatch::deferredval_ty<llvm::Value>, true>::match<llvm::BinaryOperator>(...) (hits=4)
+0x0230a5a0 # llvm::InstCombinerImpl::SimplifyAnyMemTransfer(llvm::AnyMemTransferInst*) (hits=1)
+0x0230ac40 # llvm::MemIntrinsic::isVolatile() const (hits=1)
 0x0230bcd0 # seed
 0x02311cb0 # seed
+0x02311d20 # canonicalizeConstantArg0ToArg1(llvm::CallInst&) (hits=8)
+0x023131d0 # foldCttzCtlz(llvm::IntrinsicInst&, llvm::InstCombinerImpl&) (hits=2)
+0x02314950 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::OneUse_match<llvm::PatternMatch::CastClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, 46u> > >(...) (hits=8)
 0x02315be0 # seed
+0x02317830 # llvm::InstCombinerImpl::foldIntegerTypedPHI(llvm::PHINode&) (hits=12)
+0x023180e0 # llvm::InstCombinerImpl::foldPHIArgBinOpIntoPHI(llvm::PHINode&) (hits=6)
+0x02318a30 # llvm::InstCombinerImpl::foldPHIArgOpIntoPHI(llvm::PHINode&) (hits=6)
+0x0231b7f0 # llvm::InstCombinerImpl::visitPHINode(llvm::PHINode&) (hits=32)
+0x0231c970 # simplifyUsingControlFlow(llvm::InstCombiner&, llvm::PHINode&, llvm::DominatorTree const&) (hits=32)
 0x0231d830 # seed
 0x0231d8f0 # seed
 0x0231ec60 # seed
@@ -2926,6 +3386,7 @@
 0x02333190 # seed
 0x0237cdc0 # seed
 0x023a0af0 # seed
+0x023ae8a0 # void llvm::function_ref<void (...) (hits=16)
 0x023b4a30 # seed
 0x023b4e20 # seed
 0x023b5f20 # seed
@@ -2950,14 +3411,19 @@
 0x023c3c80 # seed
 0x023c3de0 # seed
 0x023c3e90 # seed
+0x023c3fc0 # llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec> >, llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InfoRec> >::moveFromOldBuckets(...) (hits=2)
 0x023c72d0 # seed
 0x023cbb2c # seed
 0x023cc050 # seed
 0x023cc0fc # seed
 0x023cc1ac # seed
+0x023cdccc # llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*>* llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >, llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::InsertIntoBucketImpl<llvm::SCEV const*>(...) (hits=229)
+0x023cdd70 # llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::grow(...) (hits=3)
+0x023cde28 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >, llvm::SCEV const*, llvm::SCEV const*, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SCEV const*> >::moveFromOldBuckets(...) (hits=2)
 0x023cf210 # seed
 0x023cf2f0 # seed
 0x023d1504 # seed
+0x023d159c # llvm::DenseMap<llvm::MemoryAccess const*, unsigned long, llvm::DenseMapInfo<llvm::MemoryAccess const*, void>, llvm::detail::DenseMapPair<llvm::MemoryAccess const*, unsigned long> >::grow(...) (hits=3)
 0x023d35d8 # seed
 0x023d63b0 # seed
 0x023d6790 # seed
@@ -3101,6 +3567,7 @@
 0x024041f0 # seed
 0x02404410 # seed
 0x0240ba70 # seed
+0x0240bf80 # std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int>, false>, bool> llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::try_emplace<unsigned int const&>(...) (hits=14)
 0x0240c8a0 # seed
 0x0240cc40 # seed
 0x0240d220 # seed
@@ -3201,6 +3668,7 @@
 0x0242ccd0 # seed
 0x0242ceb0 # seed
 0x0242ced0 # seed
+0x0242e9c0 # llvm::Type::getWithNewBitWidth(unsigned int) const (hits=89)
 0x02430850 # seed
 0x024312a0 # seed
 0x02431990 # seed
@@ -3228,6 +3696,10 @@
 0x0244fa90 # seed
 0x0244fbc0 # seed
 0x0244fe60 # seed
+0x02450110 # bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 32u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::LookupBucketFor<llvm::BasicBlock*>(...) (hits=1)
+0x024501c0 # llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 32u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::grow(...) (hits=3)
+0x02450740 # llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 32u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::BasicBlock*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >::moveFromOldBuckets(...) (hits=3)
+0x024508a0 # llvm::SmallVectorTemplateBase<std::__1::pair<llvm::BasicBlock*, llvm::SmallVector<llvm::Instruction*, 32u> >, false>::grow(...) (hits=2)
 0x02450f70 # seed
 0x024511e0 # seed
 0x02451220 # seed
@@ -3276,6 +3748,7 @@
 0x02470a50 # seed
 0x02470b10 # seed
 0x02470b50 # seed
+0x02470d00 # llvm::Mali::isQualifiedPilotType(llvm::Type const*) (hits=40)
 0x02471ac0 # seed
 0x02471b00 # seed
 0x02471c50 # seed
@@ -3296,12 +3769,14 @@
 0x02479ba0 # seed
 0x02479c70 # seed
 0x0247a1c0 # seed
+0x0247a1e0 # (anonymous namespace)::MaliVectorizer::areLoadsMergeable(llvm::Instruction*, llvm::Instruction*) const (hits=30)
 0x0247a6a0 # seed
 0x0247b1f0 # seed
 0x0247b2c0 # seed
 0x0247e0b0 # seed
 0x0247e380 # seed
 0x0247e7b0 # seed
+0x0247e8a0 # (anonymous namespace)::MaliVectorizer::buildLoadedValue(llvm::SmallVectorImpl<llvm::Value*>&, llvm::Value*, unsigned int, double, bool) (hits=57)
 0x0247fb10 # seed
 0x024814a0 # seed
 0x02481540 # seed
@@ -3319,6 +3794,7 @@
 0x0248dbb0 # seed
 0x0248e280 # seed
 0x0248e8a0 # (anonymous namespace)::MaliOptimizeNodeImpl::OptimizeFAddFAdd(llvm::Instruction*) const::{lambda(llvm::Value*, llvm::Value*)#1}::operator()(llvm::Value*, llvm::Value*) const (hits=8)
+0x024901b0 # llvm::Mali::createMaliOptimizeSubgroupLegacyPass() (hits=1)
 0x024904d0 # seed
 0x02491e60 # seed
 0x02492190 # seed
@@ -3353,11 +3829,15 @@
 0x024b2770 # seed
 0x024b3280 # seed
 0x024b3760 # seed
+0x024b3a30 # (anonymous namespace)::MaliScalarizerImpl::getBitwidthOfOperation(llvm::Value const*) (hits=70)
 0x024b3d80 # seed
 0x024b4500 # seed
 0x024b4790 # seed
+0x024b4830 # (anonymous namespace)::MaliScalarizerImpl::scalarizeInsertElement(llvm::Instruction*, (anonymous namespace)::InstrScalarInfo const&) (hits=3)
 0x024b4e00 # seed
 0x024b5270 # seed
+0x024b5a20 # (anonymous namespace)::MaliScalarizerImpl::scalarizeCmp(llvm::CmpInst*, (anonymous namespace)::InstrScalarInfo const&) (hits=3)
+0x024b5de0 # (anonymous namespace)::MaliScalarizerImpl::scalarize(llvm::SelectInst*, (anonymous namespace)::InstrScalarInfo const&) (hits=2)
 0x024b69e0 # seed
 0x024b6e00 # seed
 0x024b7350 # seed
@@ -3367,12 +3847,15 @@
 0x024b7a00 # seed
 0x024b8220 # seed
 0x024b84c0 # seed
+0x024b8830 # (anonymous namespace)::MaliScalarizerImpl::scalarizePHI(llvm::PHINode*)::$_0::operator()(unsigned int, llvm::Type*) const (hits=12)
 0x024b8a70 # seed
+0x024b8db0 # (anonymous namespace)::InstrScalarInfo::generatePostPHIOperands(llvm::DenseMap<llvm::BasicBlock const*, unsigned int, llvm::DenseMapInfo<llvm::BasicBlock const*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock const*, unsigned int> > const&, int) (hits=57)
 0x024b8fd0 # seed
 0x024b9070 # seed
 0x024b9450 # seed
 0x024b9490 # seed
 0x024b94a0 # seed
+0x024bb7d0 # llvm::Mali::MaliStoreLoadForwarding::run(...) (hits=1)
 0x024bbb80 # seed
 0x024bbd30 # seed
 0x024bcd80 # seed
@@ -3402,14 +3885,24 @@
 0x024d1a10 # seed
 0x024d1a50 # seed
 0x024d24f0 # seed
+0x024f594c # llvm::LoopVectorizePass::LoopVectorizePass(llvm::LoopVectorizeOptions) (hits=1)
+0x024f5f64 # llvm::LoopVectorizePass::runImpl(...) (hits=1)
+0x024fac98 # llvm::LoopVectorizePass::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) (hits=1)
 0x024fafd8 # seed
 0x024fd7d8 # seed
 0x024fd820 # seed
 0x024fd914 # seed
+0x024fe1e0 # bool llvm::CallBase::hasFnAttrImpl<llvm::Attribute::AttrKind>(llvm::Attribute::AttrKind) const (hits=52)
+0x024fe240 # llvm::CallBase::isFnAttrDisallowedByOpBundle(llvm::Attribute::AttrKind) const (hits=52)
+0x024fe328 # llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::BasicBlock*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::BasicBlock*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::BasicBlock*> >::FindAndConstruct(...) (hits=625)
+0x024fe5fc # llvm::hashing::detail::hash_combine_recursive_helper::hash_combine_recursive_helper() (hits=5860)
+0x024fe6a4 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<unsigned int, llvm::hash_code>(...) (hits=767)
+0x024fef40 # bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >::LookupBucketFor<llvm::BasicBlock*>(...) (hits=23)
 0x024feff4 # seed
 0x02501660 # seed
 0x02501bd0 # seed
 0x02501e1c # seed
+0x02501f1c # llvm::AssumeInst::classof(llvm::Value const*) (hits=1753)
 0x02501f6c # seed
 0x025020bc # seed
 0x02503c30 # seed
@@ -3422,10 +3915,14 @@
 0x025068e0 # seed
 0x02506940 # seed
 0x0250b4dc # seed
+0x0250e2fc # llvm::SetVector<llvm::MemoryAccess*, std::__1::vector<llvm::MemoryAccess*, std::__1::allocator<llvm::MemoryAccess*> >, llvm::DenseSet<llvm::MemoryAccess*, llvm::DenseMapInfo<llvm::MemoryAccess*, void> > >::insert(...) (hits=18)
 0x0250e7c8 # seed
 0x02510c10 # seed
 0x02511c20 # llvm::getInsertIndex(llvm::Value*, unsigned int) (hits=20)
 0x025126dc # seed
+0x025137b4 # llvm::CallBase::hasIdenticalOperandBundleSchema(llvm::CallBase const&) const (hits=44)
+0x02518f98 # llvm::SmallVectorTemplateBase<llvm::APInt, false>::push_back(llvm::APInt&&) (hits=6)
+0x02518fe0 # llvm::SmallVector<llvm::APInt, 2u>::~SmallVector() (hits=6)
 0x0251d5f0 # seed
 0x0251dad4 # seed
 0x0251e2d0 # seed
@@ -3455,6 +3952,7 @@
 0x025297dc # seed
 0x0252a8f8 # seed
 0x0252a99c # seed
+0x0252d018 # llvm::APInt const* llvm::SmallVectorTemplateCommon<llvm::APInt, void>::reserveForParamAndGetAddressImpl<llvm::SmallVectorTemplateBase<llvm::APInt, false> >(...) (hits=6)
 0x0252e368 # seed
 0x0252e638 # seed
 0x0252e6bc # seed
@@ -3467,6 +3965,9 @@
 0x0252f83c # seed
 0x0252ff9c # seed
 0x02530050 # seed
+0x02536d18 # llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, 4u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >, llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >::find(...) (hits=10)
+0x02536e24 # llvm::BasicBlock** std::__1::remove[abi:nn220000]<llvm::BasicBlock**, decltype(...) (hits=10)
+0x02536e78 # bool llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, 4u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >, llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >::LookupBucketFor<llvm::BasicBlock const*>(...) (hits=10)
 0x0253a534 # seed
 0x0253e4f0 # seed
 0x0253e5dc # seed
@@ -3503,6 +4004,7 @@
 0x02549ba0 # seed
 0x0254add0 # seed
 0x0254be40 # seed
+0x0254c7f0 # int llvm::array_pod_sort_comparator<long>(void const*, void const*) (hits=24)
 0x0254c950 # seed
 0x0254e2e0 # seed
 0x0254e8d0 # seed
@@ -3567,7 +4069,10 @@
 0x025643d0 # seed
 0x02564620 # seed
 0x02564720 # seed
+0x025647e0 # llvm::KnownBits::isUnknown() const (hits=147)
+0x02564b00 # llvm::APInt::setBitsFrom(unsigned int) (hits=4)
 0x02564b50 # seed
+0x02564bf0 # llvm::APInt::clearLowBits(unsigned int) (hits=1364)
 0x02564cd0 # seed
 0x02565460 # seed
 0x025658c0 # seed
@@ -3816,6 +4321,7 @@
 0x026a4c80 # seed
 0x026a4f70 # seed
 0x026a51e0 # seed
+0x026acbf0 # llvm::KnownBits::anyextOrTrunc(unsigned int) const (hits=3)
 0x026acd90 # seed
 0x026b08e0 # seed
 0x026b0e80 # seed
@@ -4043,6 +4549,7 @@
 0x02780bf0 # seed
 0x02785710 # seed
 0x02785760 # seed
+0x02785920 # callDefaultCtorMachineCSE() (hits=1)
 0x02789c60 # seed
 0x02789ef0 # seed
 0x0278c810 # seed
@@ -4056,6 +4563,9 @@
 0x0278ea60 # seed
 0x0278ef30 # seed
 0x0278f690 # seed
+0x0278fbe0 # llvm::DomTreeNodeBase<llvm::BasicBlock>::setIDom(llvm::DomTreeNodeBase<llvm::BasicBlock>*) (hits=68)
+0x0278fee0 # llvm::DominatorTreeBase<llvm::BasicBlock, false>::getDescendants(...) (hits=10)
+0x02790110 # llvm::DominatorTreeBase<llvm::BasicBlock, false>::properlyDominates(...) (hits=7)
 0x027902e0 # seed
 0x02790430 # seed
 0x02790740 # seed
@@ -4541,7 +5051,13 @@
 0x028cdfc0 # seed
 0x028ce120 # seed
 0x028ce3f0 # seed
+0x028d3440 # llvm::gvn::AvailableValue::MaterializeAdjustedValue(...) (hits=1)
+0x028d3650 # llvm::GVNPass::AnalyzeLoadAvailability(...) (hits=40)
+0x028d3f10 # tryToConvertLoadOfPtrSelect(...) (hits=66)
+0x028d49b0 # ConstructSSAForLoadSet(...) (hits=7)
+0x028d5350 # reportLoadElim(llvm::LoadInst*, llvm::Value*, llvm::OptimizationRemarkEmitter*) (hits=1)
 0x028d56d0 # seed
+0x028d6890 # bool llvm::isa<llvm::DbgInfoIntrinsic, llvm::Instruction*>(llvm::Instruction* const&) (hits=2)
 0x028d68f0 # seed
 0x028d7160 # seed
 0x028d72a0 # seed
@@ -4550,19 +5066,66 @@
 0x028d7bb0 # seed
 0x028d7d30 # seed
 0x028d8070 # seed
+0x028e34a0 # std::__1::default_delete<llvm::MemorySSAUpdater>::operator(...) (hits=1)
 0x028ef920 # seed
+0x028fe600 # llvm::GraphDiff<llvm::BasicBlock*, false>::GraphDiff(...) (hits=10)
+0x028fe8e0 # llvm::GraphDiff<llvm::BasicBlock*, false>::~GraphDiff() (hits=10)
+0x028fea60 # void llvm::cfg::LegalizeUpdates<llvm::BasicBlock*>(...) (hits=10)
+0x028feec0 # llvm::SmallDenseMap<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int> >::grow(...) (hits=10)
+0x028ff330 # bool llvm::DenseMapBase<llvm::SmallDenseMap<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int> >, std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int, llvm::DenseMapInfo<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int> >::LookupBucketFor<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*> >(...) (hits=116)
+0x028ff450 # llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int>* llvm::DenseMapBase<llvm::SmallDenseMap<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int> >, std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int, llvm::DenseMapInfo<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*>, int> >::InsertIntoBucketImpl<std::__1::pair<llvm::BasicBlock*, llvm::BasicBlock*> >(...) (hits=30)
+0x028ff510 # void std::__1::__introsort<std::__1::_ClassicAlgPolicy, llvm::cfg::LegalizeUpdates<llvm::BasicBlock*>(...) (hits=10)
+0x028ffd10 # llvm::cfg::LegalizeUpdates<llvm::BasicBlock*>(...) (hits=28)
+0x02902210 # llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts>* llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, 4u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >, llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::GraphDiff<llvm::BasicBlock*, false>::DeletesInserts> >::InsertIntoBucket<llvm::BasicBlock*>(...) (hits=40)
+0x02905b80 # llvm::sroa::AllocaSlices::partitions() (hits=2)
+0x02905f20 # llvm::SROAPass::presplitLoadsAndStores(llvm::AllocaInst&, llvm::sroa::AllocaSlices&) (hits=1)
+0x02909a70 # getAdjustedPtr(...) (hits=8)
+0x0290a740 # llvm::sroa::AllocaSliceRewriter::visit((anonymous namespace)::Slice const*) (hits=9)
+0x0290cf30 # llvm::SROAPass::splitAlloca(llvm::AllocaInst&, llvm::sroa::AllocaSlices&) (hits=1)
+0x0290fdc0 # llvm::SROAPass::runOnAlloca(llvm::AllocaInst&) (hits=17)
+0x0290fffc # sub_0290fdc0 (hits=17)
+0x02910ad0 # sub_0290fdc0 (hits=200)
+0x02910ae0 # sub_0290fdc0 (hits=9)
+0x02910af0 # sub_0290fdc0 (hits=445)
+0x02910b40 # sub_0290fdc0 (hits=219)
+0x02910b50 # sub_0290fdc0 (hits=210)
+0x02910b58 # sub_0290fdc0 (hits=210)
+0x02910cd0 # sub_0290fdc0 (hits=9)
+0x02910e60 # sub_0290fdc0 (hits=200)
 0x02912880 # seed
 0x02915c80 # seed
+0x02915d00 # llvm::sroa::AllocaSlices::partition_iterator::advance() (hits=4)
+0x02916c70 # canConvertValue(llvm::DataLayout const&, llvm::Type*, llvm::Type*) (hits=4)
+0x02916ea0 # isIntegerWideningViableForSlice(...) (hits=9)
+0x02918210 # isVectorPromotionViableForSlice(...) (hits=9)
+0x029184c0 # (anonymous namespace)::IRBuilderPrefixedInserter::InsertHelper(llvm::Instruction*, llvm::Twine const&, llvm::BasicBlock*, llvm::ilist_iterator<llvm::ilist_detail::node_options<llvm::Instruction, false, false, void>, false, false>) const (hits=25)
+0x02919ac0 # llvm::sroa::AllocaSliceRewriter::visitMemTransferInst(llvm::MemTransferInst&) (hits=8)
+0x0291a940 # (anonymous namespace)::AggLoadStoreRewriter::enqueueUsers(llvm::Instruction&) (hits=436)
+0x0291b950 # llvm::sroa::AllocaSlices::SliceBuilder::insertUse(...) (hits=49)
+0x0291c5c0 # llvm::sroa::AllocaSlices::SliceBuilder::visitMemTransferInst(llvm::MemTransferInst&) (hits=16)
+0x0291cba0 # llvm::SmallDenseMap<llvm::Instruction*, unsigned int, 4u, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, unsigned int> >::grow(...) (hits=1)
+0x0291cd60 # llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Instruction*, unsigned int, 4u, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, unsigned int> >, llvm::Instruction*, unsigned int, llvm::DenseMapInfo<llvm::Instruction*, void>, llvm::detail::DenseMapPair<llvm::Instruction*, unsigned int> >::moveFromOldBuckets(...) (hits=1)
+0x0291cec0 # void std::__1::__stable_sort<std::__1::_ClassicAlgPolicy, std::__1::__less<void, void>&, (...) (hits=1)
 0x029240e0 # seed
 0x02924330 # seed
 0x02926d50 # seed
+0x02927330 # (anonymous namespace)::ConstantOffsetExtractor::distributeExtsAndCloneChain(unsigned int) (hits=46)
+0x029274b0 # (anonymous namespace)::ConstantOffsetExtractor::removeConstOffset(unsigned int) (hits=46)
+0x029275f0 # (anonymous namespace)::ConstantOffsetExtractor::applyExts(llvm::Value*) (hits=46)
 0x029276f0 # seed
 0x02927800 # seed
+0x02927b70 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u> > >, llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u> > >::FindAndConstruct(...) (hits=4)
+0x02927cc0 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u> > >, llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallVector<llvm::Instruction*, 2u> > >::grow(...) (hits=1)
+0x02927f80 # llvm::TargetTransformInfo& llvm::function_ref<llvm::TargetTransformInfo& (...) (hits=23)
 0x02928260 # seed
 0x02928320 # seed
 0x02928990 # seed
 0x02928af0 # seed
 0x029299a0 # seed
+0x0292a8a0 # llvm::MemIntrinsicBase<llvm::MemIntrinsic>::setDestAlignment(llvm::Align) (hits=8)
+0x0292a91c # llvm::MemTransferBase<llvm::MemIntrinsic>::setSourceAlignment(llvm::Align) (hits=8)
+0x0292c90c # void llvm::SmallVectorImpl<llvm::BasicBlock*>::append<llvm::PredIterator<llvm::BasicBlock, llvm::Value::user_iterator_impl<llvm::User> >, void>(...) (hits=239)
+0x0292c9c0 # llvm::BasicBlock** std::__1::uninitialized_copy[abi:nn220000]<llvm::PredIterator<llvm::BasicBlock, llvm::Value::user_iterator_impl<llvm::User> >, llvm::BasicBlock**>(...) (hits=239)
 0x0292d23c # seed
 0x02934bc4 # seed
 0x02934c2c # seed
@@ -4570,8 +5133,53 @@
 0x02934f3c # seed
 0x029380a4 # seed
 0x02938274 # seed
+0x02938578 # (anonymous namespace)::DSEState::isOverwrite(llvm::Instruction const*, llvm::Instruction const*, llvm::MemoryLocation const&, llvm::MemoryLocation const&, long&, long&) (hits=8)
+0x02938aa4 # std::__1::pair<llvm::DenseMapIterator<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >, llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >::try_emplace<bool>(...) (hits=1)
+0x02938b2c # llvm::detail::DenseMapPair<llvm::Value const*, bool>* llvm::DenseMapBase<llvm::DenseMap<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >, llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >::InsertIntoBucketImpl<llvm::Value const*>(...) (hits=1)
+0x02938bd0 # llvm::DenseMap<llvm::Value const*, bool, llvm::DenseMapInfo<llvm::Value const*, void>, llvm::detail::DenseMapPair<llvm::Value const*, bool> >::grow(...) (hits=1)
+0x02938d2c # (anonymous namespace)::DSEState::isInvisibleToCallerOnUnwind(llvm::Value const*) (hits=17)
+0x02938de0 # (anonymous namespace)::DSEState::isReadClobber(llvm::MemoryLocation const&, llvm::Instruction*) (hits=16)
+0x02938ec4 # (anonymous namespace)::DSEState::isRemovable(llvm::Instruction*) (hits=35)
+0x02938f7c # (anonymous namespace)::DSEState::isGuaranteedLoopIndependent(llvm::Instruction const*, llvm::Instruction const*, llvm::MemoryLocation const&) (hits=16)
+0x0293920c # (anonymous namespace)::isNoopIntrinsic(llvm::Instruction*) (hits=24)
+0x02939278 # (anonymous namespace)::DSEState::isGuaranteedLoopInvariant(llvm::Value const*) (hits=16)
+0x02939478 # (anonymous namespace)::DSEState::isInvisibleToCallerAfterRet(llvm::Value const*) (hits=9)
+0x0293a13c # llvm::MemSetInst::classof(llvm::Value const*) (hits=18)
+0x0293a2ac # std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >, llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >::try_emplace<llvm::Value*>(...) (hits=49)
+0x0293a334 # llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*>* llvm::DenseMapBase<llvm::DenseMap<llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >, llvm::BasicBlock*, llvm::Value*, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, llvm::Value*> >::InsertIntoBucketImpl<llvm::BasicBlock*>(...) (hits=48)
+0x0293bf40 # llvm::EarlyCSEPass::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) (hits=1)
+0x0293d4c0 # std::__1::deque<(...) (hits=103)
+0x0293d8e0 # (anonymous namespace)::SimpleValue::canHandle(llvm::Instruction*) (hits=1816)
+0x0293d9cc # llvm::ScopedHashTable<(...) (hits=1526)
+0x0293da54 # llvm::ScopedHashTable<(...) (hits=1463)
+0x0293daa8 # (anonymous namespace)::EarlyCSE::ParseMemoryInst::ParseMemoryInst(llvm::Instruction*, llvm::TargetTransformInfo const&) (hits=290)
+0x0293dbc0 # (anonymous namespace)::EarlyCSE::ParseMemoryInst::isUnordered() const (hits=125)
+0x0293dc38 # llvm::ScopedHashTable<llvm::Value*, (...) (hits=125)
+0x0293dcd4 # (anonymous namespace)::EarlyCSE::getMatchingValue((anonymous namespace)::EarlyCSE::LoadValue&, (anonymous namespace)::EarlyCSE::ParseMemoryInst&, unsigned int) (hits=123)
+0x0293defc # llvm::ScopedHashTable<llvm::Value*, (...) (hits=125)
 0x0293e094 # seed
 0x0293e18c # seed
+0x0293e284 # llvm::DenseMapBase<llvm::DenseMap<(...) (hits=1589)
+0x0293e350 # bool llvm::DenseMapBase<llvm::DenseMap<(...) (hits=5613)
+0x0293e978 # llvm::DenseMapInfo<(...) (hits=49902)
+0x0293ecb0 # matchSelectWithOptionalNotCond(...) (hits=1932)
+0x0293efb8 # llvm::hash_code llvm::hash_combine<unsigned int, llvm::Value*, llvm::Value*>(...) (hits=24)
+0x0293f030 # llvm::hash_code llvm::hash_combine<unsigned int, llvm::hash_code>(...) (hits=767)
+0x0293f094 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<llvm::Value*, llvm::Value*>(...) (hits=4119)
+0x0293f104 # char* llvm::hashing::detail::hash_combine_recursive_helper::combine_data<llvm::Value*>(...) (hits=9288)
+0x0293f1e8 # bool llvm::PatternMatch::CmpClass_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::CmpInst, llvm::CmpInst::Predicate, false>::match<llvm::Value>(...) (hits=183)
+0x0293f244 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<unsigned int, llvm::Value*, llvm::Value*, llvm::Value*>(...) (hits=41)
+0x0293f2d4 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<unsigned int, llvm::CmpInst::Predicate, llvm::Value*, llvm::Value*, llvm::Value*, llvm::Value*>(...) (hits=142)
+0x0293f3b4 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<llvm::Type*, llvm::Value*>(...) (hits=725)
+0x0293f50c # llvm::GCRelocateInst::classof(llvm::Value const*) (hits=927)
+0x0293f55c # llvm::hash_code llvm::hashing::detail::hash_combine_range_impl<llvm::User::value_op_iterator>(...) (hits=767)
+0x0293f784 # llvm::DenseMapBase<llvm::DenseMap<(...) (hits=10)
+0x0293f8d0 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >, llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >::LookupBucketFor<llvm::MemoryLocation>(...) (hits=55)
+0x0293fa14 # llvm::MemoryLocation::operator==(llvm::MemoryLocation const&) const (hits=1740)
+0x0293fa34 # llvm::ScopedHashTable<llvm::MemoryLocation, unsigned int, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::RecyclingAllocator<llvm::BumpPtrAllocatorImpl<llvm::MallocAllocator, 4096ul, 4096ul, 128ul>, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>, 72ul, 8ul> >::insertIntoScope(...) (hits=18)
+0x0293fac8 # llvm::DenseMapBase<llvm::DenseMap<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >, llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >::FindAndConstruct(...) (hits=18)
+0x0293fbc0 # llvm::DenseMap<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*, llvm::DenseMapInfo<llvm::MemoryLocation, void>, llvm::detail::DenseMapPair<llvm::MemoryLocation, llvm::ScopedHashTableVal<llvm::MemoryLocation, unsigned int>*> >::grow(...) (hits=1)
+0x02940234 # llvm::DenseMapBase<llvm::DenseMap<llvm::Value*, llvm::ScopedHashTableVal<llvm::Value*, (...) (hits=125)
 0x02942710 # seed
 0x02948204 # seed
 0x02948670 # seed
@@ -4589,6 +5197,10 @@
 0x02958588 # seed
 0x0295948c # seed
 0x0295aecc # seed
+0x0296193c # std::__1::pair<llvm::DenseMapIterator<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*>, false>, bool> llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >::try_emplace<llvm::detail::DenseSetEmpty&>(...) (hits=22)
+0x029619d0 # llvm::detail::DenseSetPair<llvm::BasicBlock*>* llvm::DenseMapBase<llvm::SmallDenseMap<llvm::BasicBlock*, llvm::detail::DenseSetEmpty, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >, llvm::BasicBlock*, llvm::detail::DenseSetEmpty, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseSetPair<llvm::BasicBlock*> >::InsertIntoBucketImpl<llvm::BasicBlock*>(...) (hits=22)
+0x0296253c # llvm::PredIteratorCache::GetNumPreds(llvm::BasicBlock*) const (hits=625)
+0x02962614 # llvm::PredIteratorCache::GetPreds(llvm::BasicBlock*) (hits=625)
 0x02977fc8 # seed
 0x02978c84 # seed
 0x02978d98 # seed
@@ -4605,6 +5217,12 @@
 0x029ef090 # seed
 0x029efc00 # seed
 0x029efc70 # seed
+0x029f2bb0 # SplitBlockPredecessorsImpl(...) (hits=1)
+0x029f49d0 # llvm::GetIfCondition(llvm::BasicBlock*, llvm::BasicBlock*&, llvm::BasicBlock*&) (hits=96)
+0x029f6730 # UpdateAnalysisInformation(...) (hits=1)
+0x029f71a0 # UpdatePHINodes(...) (hits=1)
+0x029f7e40 # llvm::SplitCriticalEdge(...) (hits=10)
+0x029f7ec0 # llvm::SplitKnownCriticalEdge(...) (hits=10)
 0x029f8940 # seed
 0x029fae50 # seed
 0x029fb160 # seed
@@ -4617,23 +5235,34 @@
 0x02a12ec0 # seed
 0x02a12f20 # seed
 0x02a13400 # seed
+0x02a14240 # llvm::TryToSimplifyUncondBranchFromEmptyBlock(llvm::BasicBlock*, llvm::DomTreeUpdater*) (hits=2)
 0x02a15d30 # seed
 0x02a16200 # seed
 0x02a16740 # seed
 0x02a17920 # seed
 0x02a18390 # seed
+0x02a18a50 # llvm::removeAllNonTerminatorAndEHPadInstructions(llvm::BasicBlock*) (hits=10)
 0x02a18ba0 # seed
 0x02a19c00 # seed
 0x02a1b1d0 # seed
+0x02a1b440 # llvm::combineMetadataForCSE(llvm::Instruction*, llvm::Instruction const*, bool) (hits=1)
 0x02a1b780 # seed
+0x02a1b8c0 # llvm::replaceDominatedUsesWith(...) (hits=90)
 0x02a1be50 # seed
 0x02a1c310 # seed
+0x02a1e990 # (anonymous namespace)::BitPart::BitPart(llvm::Value*, unsigned int) (hits=90)
+0x02a1ea20 # llvm::Optional<(anonymous namespace)::BitPart>::operator=((anonymous namespace)::BitPart&&) (hits=90)
+0x02a1ea90 # llvm::Optional<(...) (hits=16)
+0x02a1ec40 # llvm::SmallVectorImpl<signed char>::insert(signed char*, unsigned long, signed char) (hits=16)
 0x02a1ef60 # seed
 0x02a1f180 # seed
 0x02a25fa0 # seed
 0x02a2bde0 # seed
+0x02a31090 # llvm::PromoteMemToReg(...) (hits=1)
+0x02a312c0 # (anonymous namespace)::PromoteMem2Reg::run() (hits=1)
 0x02a35190 # seed
 0x02a36f10 # seed
+0x02a37310 # llvm::SmallVector<llvm::BasicBlock*, 8u> llvm::GraphDiff<llvm::BasicBlock*, false>::getChildren<false>(...) (hits=78)
 0x02a4e4c0 # seed
 0x02a4e9e0 # seed
 0x02a4f040 # seed
@@ -4644,12 +5273,31 @@
 0x02a4fcc0 # seed
 0x02a56320 # seed
 0x02a569e0 # seed
+0x02a56ad0 # (anonymous namespace)::SimplifyCFGOpt::simplifySwitch(llvm::SwitchInst*, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter>&) (hits=2)
+0x02a5c5e0 # passingValueIsAlwaysUndefined(llvm::Value*, llvm::Instruction*, bool) (hits=429)
+0x02a5d460 # dominatesMergePoint(...) (hits=567)
 0x02a5db40 # seed
+0x02a60760 # void llvm::SetVector<llvm::BasicBlock*, llvm::SmallVector<llvm::BasicBlock*, 16u>, llvm::SmallDenseSet<llvm::BasicBlock*, 16u, llvm::DenseMapInfo<llvm::BasicBlock*, void> > >::insert<llvm::PredIterator<llvm::BasicBlock, llvm::Value::user_iterator_impl<llvm::User> > >(...) (hits=7)
 0x02a60900 # seed
+0x02a60a20 # (anonymous namespace)::SimplifyCFGOpt::SimplifyEqualityComparisonWithOnlyPredecessor(llvm::Instruction*, llvm::BasicBlock*, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter>&) (hits=14)
+0x02a61780 # (anonymous namespace)::SimplifyCFGOpt::FoldValueComparisonIntoPredecessors(llvm::Instruction*, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter>&) (hits=7)
+0x02a63af0 # (anonymous namespace)::SimplifyCFGOpt::HoistThenElseCodeToIf(llvm::BranchInst*, llvm::TargetTransformInfo const&, bool) (hits=127)
 0x02a64eb0 # seed
 0x02a66fc0 # seed
 0x02a67d40 # seed
+0x02a67e10 # (anonymous namespace)::SimplifyCFGOpt::GetValueEqualityComparisonCases(llvm::Instruction*, std::__1::vector<(anonymous namespace)::ValueEqualityComparisonCase, std::__1::allocator<(anonymous namespace)::ValueEqualityComparisonCase> >&) (hits=36)
+0x02a68120 # EraseTerminatorAndDCECond(llvm::Instruction*, llvm::MemorySSAUpdater*) (hits=7)
+0x02a68280 # int llvm::array_pod_sort_comparator<(...) (hits=36)
+0x02a68530 # llvm::MapVector<llvm::BasicBlock*, int, llvm::SmallDenseMap<llvm::BasicBlock*, unsigned int, 8u, llvm::DenseMapInfo<llvm::BasicBlock*, void>, llvm::detail::DenseMapPair<llvm::BasicBlock*, unsigned int> >, llvm::SmallVector<std::__1::pair<llvm::BasicBlock*, int>, 8u> >::operator[](...) (hits=7)
+0x02a68850 # llvm::iplist_impl<llvm::simple_ilist<llvm::Instruction>, llvm::SymbolTableListTraits<llvm::Instruction> >::splice(...) (hits=2)
+0x02a694c0 # void llvm::set_intersect<llvm::SmallPtrSet<llvm::Value*, 4u>, llvm::SmallPtrSet<llvm::Value*, 4u> >(...) (hits=81)
+0x02a6ae60 # GetCaseResults(...) (hits=2)
+0x02a6b860 # std::__1::pair<llvm::DenseMapIterator<llvm::Value*, llvm::Constant*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::Constant*>, false>, bool> llvm::DenseMapBase<llvm::SmallDenseMap<llvm::Value*, llvm::Constant*, 4u, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::Constant*> >, llvm::Value*, llvm::Constant*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::Value*, llvm::Constant*> >::try_emplace<llvm::Constant*>(...) (hits=2)
 0x02a7d620 # seed
+0x02a83e70 # llvm::VNCoercion::canCoerceMustAliasedValueToLoad(...) (hits=1)
+0x02a846a0 # llvm::VNCoercion::analyzeLoadFromClobberingMemInst(...) (hits=39)
+0x02a84940 # llvm::VNCoercion::getStoreValueForLoad(...) (hits=1)
+0x02a84bc0 # llvm::Value* llvm::VNCoercion::coerceAvailableValueToLoadTypeHelper<llvm::Value, llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderDefaultInserter> >(...) (hits=1)
 0x02a85ff0 # seed
 0x02a860a0 # seed
 0x02a86210 # seed
@@ -4673,14 +5321,19 @@
 0x02af9fd0 # seed
 0x02afa1b0 # seed
 0x02afa250 # seed
+0x02afa410 # llvm::AAResults::pointsToConstantMemory(llvm::MemoryLocation const&, llvm::AAQueryInfo&, bool) (hits=105)
+0x02afacf0 # llvm::AAResults::getModRefInfo(...) (hits=13)
 0x02afb180 # seed
 0x02afb350 # seed
 0x02afb770 # seed
 0x02afb8a0 # seed
+0x02afc110 # llvm::isIdentifiedFunctionLocal(llvm::Value const*) (hits=13)
 0x02afc350 # seed
 0x02afc3a0 # seed
 0x02afcd10 # seed
+0x02afcda0 # llvm::isNoAliasCall(llvm::Value const*) (hits=3863)
 0x02afce70 # seed
+0x02afcf80 # llvm::isNotVisibleOnUnwind(llvm::Value const*, bool&) (hits=17)
 0x02afda60 # seed
 0x02afdec0 # seed
 0x02aff910 # seed
@@ -4693,14 +5346,23 @@
 0x02b015f0 # seed
 0x02b016a0 # seed
 0x02b01a90 # seed
+0x02b01b30 # llvm::SimpleCaptureInfo::isNotCapturedBeforeOrAt(llvm::Value const*, llvm::Instruction const*) (hits=13)
 0x02b02130 # seed
+0x02b02b80 # GetLinearExpression(...) (hits=312)
+0x02b03280 # (anonymous namespace)::LinearExpression::mul(llvm::APInt const&, bool) const (hits=204)
+0x02b033f0 # (anonymous namespace)::LinearExpression::operator=((anonymous namespace)::LinearExpression&&) (hits=102)
+0x02b03490 # (anonymous namespace)::LinearExpression::~LinearExpression() (hits=204)
 0x02b034e0 # seed
 0x02b03610 # seed
 0x02b03970 # seed
 0x02b03b70 # seed
+0x02b03c50 # llvm::BasicAAResult::getArgModRefInfo(llvm::CallBase const*, unsigned int) (hits=13)
 0x02b03d40 # seed
 0x02b03d80 # seed
+0x02b04410 # llvm::BasicAAResult::getModRefInfo(...) (hits=13)
 0x02b04e90 # seed
+0x02b06c70 # llvm::BasicAAResult::constantOffsetHeuristic(...) (hits=3)
+0x02b07e30 # llvm::BasicAAResult::isValueEqualInPotentialCycles(llvm::Value const*, llvm::Value const*) (hits=3)
 0x02b07fe0 # seed
 0x02b08070 # seed
 0x02b080d0 # seed
@@ -4709,10 +5371,17 @@
 0x02b085a0 # seed
 0x02b086e0 # seed
 0x02b08730 # seed
+0x02b08d90 # (anonymous namespace)::LinearExpression::LinearExpression((anonymous namespace)::CastedValue const&) (hits=264)
+0x02b08eb0 # (anonymous namespace)::CastedValue::getBitWidth() const (hits=184)
+0x02b08f00 # (anonymous namespace)::CastedValue::evaluateWith(llvm::APInt) const (hits=210)
 0x02b092c0 # seed
+0x02b09420 # llvm::SmallDenseMap<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry, 8u, llvm::DenseMapInfo<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry> >::grow(...) (hits=13)
+0x02b09910 # llvm::DenseMapBase<llvm::SmallDenseMap<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry, 8u, llvm::DenseMapInfo<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry> >, std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry, llvm::DenseMapInfo<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::AACacheLoc, llvm::AACacheLoc>, llvm::AAQueryInfo::CacheEntry> >::moveFromOldBuckets(...) (hits=13)
 0x02b09c10 # seed
 0x02b09dd0 # seed
+0x02b09e00 # llvm::BlockFrequencyInfo::invalidate(...) (hits=1)
 0x02b09f90 # seed
+0x02b0fa40 # llvm::BlockFrequencyAnalysis::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) (hits=1)
 0x02b0fd90 # seed
 0x02b10450 # seed
 0x02b10680 # seed
@@ -4729,27 +5398,44 @@
 0x02b17c60 # seed
 0x02b17d30 # seed
 0x02b18070 # seed
+0x02b18b40 # llvm::BranchProbabilityInfo::invalidate(...) (hits=1)
 0x02b19070 # seed
 0x02b192a0 # seed
 0x02b19770 # seed
 0x02b1e520 # seed
 0x02b1e6f0 # seed
 0x02b1e810 # seed
+0x02b1ee20 # llvm::BranchProbabilityAnalysis::run(llvm::Function&, llvm::AnalysisManager<llvm::Function>&) (hits=1)
 0x02b1f490 # seed
 0x02b20ce0 # seed
+0x02b21370 # llvm::isCriticalEdge(llvm::Instruction const*, llvm::BasicBlock const*, bool) (hits=20)
+0x02b21470 # llvm::isPotentiallyReachableFromMany(...) (hits=47)
+0x02b21d40 # llvm::isPotentiallyReachable(...) (hits=47)
+0x02b22400 # llvm::PointerMayBeCaptured(llvm::Value const*, llvm::CaptureTracker*, unsigned int) (hits=13)
+0x02b22a10 # llvm::PointerMayBeCaptured(...) (hits=140)
+0x02b22b70 # llvm::isNonEscapingLocalObject(...) (hits=13)
+0x02b22d30 # (anonymous namespace)::SimpleCaptureTracker::tooManyUses() (hits=5)
 0x02b23390 # seed
 0x02b233f0 # seed
 0x02b24d10 # seed
 0x02b25070 # seed
 0x02b25400 # seed
 0x02b25830 # seed
+0x02b25860 # llvm::ConstantFoldConstant(...) (hits=6)
 0x02b258e0 # seed
 0x02b26a00 # seed
 0x02b26f60 # seed
 0x02b27aa0 # seed
 0x02b28780 # seed
 0x02b28f30 # seed
+0x02b2a250 # llvm::isMathLibCallNoop(llvm::CallBase const*, llvm::TargetLibraryInfo const*) (hits=8)
+0x02b2a910 # llvm::TargetFolder::FoldAdd(llvm::Value*, llvm::Value*, bool, bool) const (hits=9)
+0x02b2a9d0 # llvm::TargetFolder::FoldAnd(llvm::Value*, llvm::Value*) const (hits=3)
 0x02b2ab50 # seed
+0x02b2af20 # llvm::TargetFolder::CreateMul(llvm::Constant*, llvm::Constant*, bool, bool) const (hits=9)
+0x02b2b3d0 # llvm::TargetFolder::CreateShl(llvm::Constant*, llvm::Constant*, bool, bool) const (hits=1)
+0x02b2b640 # llvm::TargetFolder::CreateBinOp(...) (hits=2)
+0x02b2cc20 # (anonymous namespace)::StripPtrCastKeepAS(llvm::Constant*) (hits=6)
 0x02b2cc80 # seed
 0x02b312e0 # seed
 0x02b31680 # seed
@@ -4763,11 +5449,18 @@
 0x02b51110 # seed
 0x02b51170 # seed
 0x02b51460 # seed
+0x02b51710 # SimplifySubInst(...) (hits=2)
 0x02b51c70 # seed
+0x02b51ea0 # llvm::SimplifySDivInst(llvm::Value*, llvm::Value*, llvm::SimplifyQuery const&) (hits=4)
 0x02b52000 # seed
+0x02b520e0 # SimplifyLShrInst(...) (hits=499)
+0x02b52450 # SimplifyAShrInst(...) (hits=682)
+0x02b52600 # SimplifyAndInst(...) (hits=429)
 0x02b52f30 # seed
+0x02b53450 # SimplifyXorInst(...) (hits=2)
 0x02b535f0 # seed
 0x02b55430 # seed
+0x02b55b40 # simplifyWithOpReplaced(...) (hits=868)
 0x02b56150 # seed
 0x02b56db0 # seed
 0x02b574b0 # seed
@@ -4776,17 +5469,29 @@
 0x02b58420 # seed
 0x02b589d0 # seed
 0x02b58aa0 # seed
+0x02b58fb0 # SimplifyBinOp(...) (hits=2)
+0x02b59530 # llvm::SimplifyBinOp(...) (hits=12)
 0x02b596e0 # seed
 0x02b5b110 # seed
 0x02b5bbe0 # seed
 0x02b5cf40 # seed
 0x02b5d340 # seed
+0x02b5d3d0 # ThreadBinOpOverSelect(...) (hits=318)
+0x02b5d620 # ThreadBinOpOverPHI(...) (hits=198)
 0x02b5d850 # seed
 0x02b5d970 # seed
+0x02b5dad0 # simplifyDiv(...) (hits=4)
+0x02b5dd50 # simplifyDivRem(...) (hits=4)
+0x02b5e0d0 # isDivZero(llvm::Value*, llvm::Value*, llvm::SimplifyQuery const&, unsigned int, bool) (hits=4)
+0x02b5e660 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::specificval_ty, 17u, true> >(...) (hits=4)
 0x02b5ea90 # seed
 0x02b5ef30 # seed
 0x02b5f040 # seed
+0x02b5f160 # SimplifyRightShift(...) (hits=1181)
+0x02b5f3a0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::class_match<llvm::Value>, 29u, true> >(...) (hits=738)
 0x02b5f4e0 # seed
+0x02b5f6c0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::specificval_ty, 15u, false> >(...) (hits=738)
+0x02b5f780 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_all_ones, llvm::ConstantInt>, 13u, false> >(...) (hits=738)
 0x02b5f830 # seed
 0x02b5fc60 # seed
 0x02b60140 # seed
@@ -4794,14 +5499,27 @@
 0x02b60880 # seed
 0x02b60ff0 # seed
 0x02b610f0 # seed
+0x02b61470 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::apint_match, 25u, 1u>, llvm::PatternMatch::bind_ty<llvm::Value> >, llvm::PatternMatch::bind_ty<llvm::Value>, 29u, true>::match<llvm::Value>(...) (hits=366)
+0x02b61600 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::bind_ty<llvm::BinaryOperator>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 29u, true> >, 30u, true>::match<llvm::Value>(...) (hits=369)
 0x02b61950 # seed
 0x02b625f0 # seed
+0x02b62770 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::ThreeOps_match<llvm::PatternMatch::specificval_ty, llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_one, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 57u> >(...) (hits=12)
+0x02b627c0 # bool llvm::PatternMatch::NotForbidUndef_match<llvm::PatternMatch::bind_ty<llvm::Value> >::match<llvm::Value>(...) (hits=80)
 0x02b628d0 # seed
+0x02b62d90 # SimplifyXorInst(...) (hits=4)
 0x02b63030 # seed
 0x02b638b0 # seed
+0x02b64650 # ThreadCmpOverPHI(...) (hits=63)
+0x02b648b0 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::apint_match, 17u, 1u>::match<llvm::Value>(...) (hits=299)
+0x02b649c0 # bool llvm::PatternMatch::OverflowingBinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::apint_match, 17u, 2u>::match<llvm::Value>(...) (hits=299)
+0x02b64ad0 # simplifyICmpWithBinOpOnLHS(...) (hits=572)
 0x02b660d0 # seed
 0x02b662c0 # seed
 0x02b663f0 # seed
+0x02b66810 # simplifySelectBitTest(llvm::Value*, llvm::Value*, llvm::Value*, llvm::APInt const*, bool) (hits=6)
+0x02b66d80 # bool llvm::PatternMatch::match_combine_or<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::class_match<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > > >::match<llvm::Value>(...) (hits=157)
+0x02b66ec0 # bool llvm::PatternMatch::match_combine_or<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::deferredval_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::deferredval_ty<llvm::Value> > >, llvm::PatternMatch::Argument_match<llvm::PatternMatch::bind_ty<llvm::Value> > > >::match<llvm::Value>(...) (hits=157)
+0x02b67030 # bool llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_zero_int, llvm::ConstantInt>, llvm::PatternMatch::match_combine_and<llvm::PatternMatch::IntrinsicID_match, llvm::PatternMatch::Argument_match<llvm::PatternMatch::specificval_ty> >, 15u, false>::match<llvm::Value>(...) (hits=157)
 0x02b67190 # seed
 0x02b67210 # seed
 0x02b67550 # seed
@@ -4809,6 +5527,7 @@
 0x02b67840 # seed
 0x02b67980 # seed
 0x02b67f70 # seed
+0x02b681d0 # bool llvm::PatternMatch::match<llvm::Value, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::cstval_pred_ty<llvm::PatternMatch::is_negative, llvm::ConstantInt>, llvm::PatternMatch::class_match<llvm::Value>, 27u, false> >(...) (hits=3)
 0x02b688d0 # seed
 0x02b68a40 # seed
 0x02b68a70 # seed
@@ -4820,6 +5539,11 @@
 0x02b69300 # seed
 0x02b6a450 # seed
 0x02b6acc0 # seed
+0x02b6af60 # isDereferenceableAndAlignedPointer(...) (hits=3)
+0x02b6b730 # llvm::isDereferenceableAndAlignedPointer(...) (hits=3)
+0x02b6c680 # getAvailableLoadStore(...) (hits=239)
+0x02b6c890 # llvm::FindAvailableLoadedValue(llvm::LoadInst*, llvm::AAResults&, bool*, unsigned int) (hits=47)
+0x02b6ca80 # isAligned(llvm::Value const*, llvm::APInt const&, llvm::Align, llvm::DataLayout const&) (hits=7)
 0x02b76270 # seed
 0x02b764c0 # seed
 0x02b76910 # seed
@@ -4829,15 +5553,41 @@
 0x02b7ba60 # seed
 0x02b7bae0 # seed
 0x02b7c050 # seed
+0x02b7eb80 # cfold_create_context (hits=4)
+0x02b7ec40 # cfold_destroy_context (hits=4)
 0x02b7ec90 # seed
+0x02b7ed60 # llvm::isMallocOrCallocLikeFn(llvm::Value const*, llvm::TargetLibraryInfo const*) (hits=5)
 0x02b7fb50 # seed
 0x02b7fc10 # seed
+0x02b7fd10 # llvm::getObjectSize(...) (hits=120)
+0x02b7fe50 # llvm::ObjectSizeOffsetVisitor::compute(llvm::Value*) (hits=120)
+0x02b804f0 # getSizeWithOverflow(std::__1::pair<llvm::APInt, llvm::APInt> const&) (hits=120)
+0x02b811c0 # llvm::ObjectSizeOffsetVisitor::visitAllocaInst(llvm::AllocaInst&) (hits=120)
+0x02b83700 # GetLocation(llvm::Instruction const*, llvm::MemoryLocation&, llvm::TargetLibraryInfo const&) (hits=165)
+0x02b83900 # llvm::MemoryDependenceResults::getInvariantGroupPointerDependency(...) (hits=345)
+0x02b83de0 # llvm::MemoryDependenceResults::getSimplePointerDependencyFrom(...) (hits=345)
+0x02b84550 # llvm::MemoryDependenceResults::getDependency(llvm::Instruction*) (hits=485)
+0x02b84b60 # void RemoveFromReverseMap<llvm::Instruction*>(...) (hits=1)
+0x02b85450 # llvm::MemoryDependenceResults::getNonLocalPointerDependency(...) (hits=445)
+0x02b85a00 # llvm::MemoryDependenceResults::getNonLocalPointerDepFromBB(...) (hits=463)
+0x02b874b0 # void RemoveFromReverseMap<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > > >(...) (hits=9)
+0x02b876b0 # SortNonLocalDepInfoCache(...) (hits=463)
 0x02b877e0 # seed
 0x02b87de0 # seed
+0x02b87e40 # llvm::PredIteratorCache::clear() (hits=10)
 0x02b881d0 # seed
 0x02b89340 # seed
 0x02b89490 # seed
+0x02b89690 # std::__1::vector<llvm::NonLocalDepEntry, std::__1::allocator<llvm::NonLocalDepEntry> >::insert(...) (hits=11)
+0x02b89880 # void std::__1::__introsort<std::__1::_ClassicAlgPolicy, std::__1::__less<void, void>&, llvm::NonLocalDepEntry*, false>(...) (hits=13)
+0x02b8a5d0 # _ZNSt3__17__sort5B8nn220000INS_17_ClassicAlgPolicyERNS_6__lessIvvEEPN4llvm16NonLocalDepEntryETnNS_9enable_ifIXnt21__use_branchless_sortIT0_T1_EEiE4typeELi0EEEvSA_SA_SA_SA_SA_S9_ (hits=2)
+0x02b8aac0 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >, llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >::LookupBucketFor<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > > >(...) (hits=3)
+0x02b8ab60 # llvm::DenseMapBase<llvm::DenseMap<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >, llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >::grow(...) (hits=3)
+0x02b8ae30 # llvm::DenseMapBase<llvm::DenseMap<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >, llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo, llvm::DenseMapInfo<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, void>, llvm::detail::DenseMapPair<llvm::PointerIntPair<llvm::Value const*, 1u, bool, llvm::PointerLikeTypeTraits<llvm::Value const*>, llvm::PointerIntPairInfo<llvm::Value const*, 1u, llvm::PointerLikeTypeTraits<llvm::Value const*> > >, llvm::MemoryDependenceResults::NonLocalPointerInfo> >::FindAndConstruct(...) (hits=950)
+0x02b8b310 # llvm::MemoryLocation::get(llvm::LoadInst const*) (hits=431)
+0x02b8b380 # llvm::MemoryLocation::get(llvm::StoreInst const*) (hits=2)
 0x02b8b540 # seed
+0x02b8b700 # llvm::MemoryLocation::getForArgument(...) (hits=36)
 0x02b8bb90 # seed
 0x02b93e30 # seed
 0x02b94160 # seed
@@ -4858,6 +5608,19 @@
 0x02b999b0 # seed
 0x02b99a00 # seed
 0x02b99ab0 # seed
+0x02b9aac0 # llvm::detail::PtrUseVisitorBase::enqueueUsers(llvm::Instruction&) (hits=108)
+0x02b9ac90 # llvm::detail::PtrUseVisitorBase::adjustOffsetForGEP(llvm::GetElementPtrInst&) (hits=42)
+0x02b9ad70 # llvm::SmallVectorTemplateBase<llvm::detail::PtrUseVisitorBase::UseToVisit, false>::grow(...) (hits=10)
+0x02b9fad0 # llvm::ScalarEvolution::getAddExpr(...) (hits=4)
+0x02ba3860 # llvm::ScalarEvolution::GetMinTrailingZeros(llvm::SCEV const*) (hits=1)
+0x02baa9b0 # llvm::ScalarEvolution::getSCEV(llvm::Value*, unsigned int) (hits=2)
+0x02bac7d0 # GroupByComplexity(...) (hits=4)
+0x02bac9b0 # llvm::ScalarEvolution::getOrCreateAddExpr(...) (hits=4)
+0x02bae2f0 # StrengthenNoWrapFlags(...) (hits=4)
+0x02bb06f0 # llvm::ScalarEvolution::getUnknown(llvm::Value*) (hits=9)
+0x02bb1b10 # llvm::SetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, llvm::SmallVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::SmallDenseSet<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u, llvm::DenseMapInfo<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, void> > >::insert(...) (hits=2)
+0x02bb44f0 # MatchBinaryOp(llvm::Value*, llvm::DominatorTree&) (hits=2)
+0x02bb6940 # llvm::ScalarEvolution::GetMinTrailingZerosImpl(llvm::SCEV const*) (hits=1)
 0x02bb7f20 # seed
 0x02bbc780 # seed
 0x02bc0f70 # seed
@@ -4867,9 +5630,22 @@
 0x02bd4c90 # seed
 0x02bd7770 # seed
 0x02bd7960 # seed
+0x02bde030 # CompareSCEVComplexity(...) (hits=4)
+0x02bde410 # CompareValueComplexity(...) (hits=4)
+0x02bdfd30 # llvm::SCEVNAryExpr::SCEVNAryExpr(...) (hits=4)
+0x02be5b70 # llvm::FoldingSet<llvm::SCEV>::NodeEquals(...) (hits=7)
+0x02be5d20 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::LookupBucketFor<llvm::SCEV const*>(...) (hits=1)
+0x02be5dc0 # llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*>* llvm::DenseMapBase<llvm::DenseMap<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >, llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >::InsertIntoBucket<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*>(...) (hits=2)
+0x02be5f30 # llvm::DenseMap<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*, llvm::DenseMapInfo<llvm::Value*, void>, llvm::detail::DenseMapPair<llvm::ScalarEvolution::SCEVCallbackVH, llvm::SCEV const*> >::grow(...) (hits=1)
+0x02be62a0 # llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> >* llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::InsertIntoBucket<llvm::SCEV const* const&>(...) (hits=1)
+0x02be63a0 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >, llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallSetVector<std::__1::pair<llvm::Value*, llvm::ConstantInt*>, 4u> > >::grow(...) (hits=1)
 0x02be7890 # seed
+0x02be92c0 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::LookupBucketFor<llvm::SCEV const*>(...) (hits=1)
+0x02be9890 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::FindAndConstruct(...) (hits=8)
+0x02be99f0 # llvm::DenseMapBase<llvm::DenseMap<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >, llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u>, llvm::DenseMapInfo<llvm::SCEV const*, void>, llvm::detail::DenseMapPair<llvm::SCEV const*, llvm::SmallPtrSet<llvm::SCEV const*, 8u> > >::grow(...) (hits=1)
 0x02bec620 # seed
 0x02bec680 # seed
+0x02becde0 # llvm::ScopedNoAliasAAResult::getModRefInfo(...) (hits=13)
 0x02becfc0 # seed
 0x02bed0f0 # seed
 0x02bed140 # seed
@@ -4892,15 +5668,21 @@
 0x02bf4380 # seed
 0x02bf43a0 # seed
 0x02bf4460 # seed
+0x02bf4620 # llvm::TargetTransformInfo::isLegalAddressingMode(...) (hits=23)
+0x02bf4930 # llvm::TargetTransformInfo::isProfitableToHoist(llvm::Instruction*) const (hits=4)
 0x02bf4cd0 # seed
 0x02bf4cf0 # seed
 0x02bf4d10 # seed
 0x02bf4d40 # seed
 0x02bf4de0 # llvm::TargetTransformInfo::getMaximumVF(unsigned int, unsigned int) const (hits=6)
 0x02bf4e00 # seed
+0x02bf4ee0 # llvm::TargetTransformInfo::getOperandInfo(...) (hits=570)
 0x02bf50f0 # seed
 0x02bf5160 # seed
+0x02bf5340 # llvm::TargetTransformInfo::getCmpSelInstrCost(...) (hits=1)
+0x02bf55f0 # llvm::TargetTransformInfo::getTgtMemIntrinsic(...) (hits=8)
 0x02bf5850 # seed
+0x02bf58f0 # llvm::TargetTransformInfo::hasClampOutputModifier(llvm::Instruction const*) const (hits=4)
 0x02bf5930 # seed
 0x02bf5b10 # seed
 0x02bf5b60 # seed
@@ -4909,46 +5691,87 @@
 0x02bf7230 # seed
 0x02bf7270 # seed
 0x02bf7370 # seed
+0x02bf74a0 # llvm::TypeBasedAAResult::getModRefInfo(...) (hits=13)
 0x02bf7710 # seed
 0x02bf7cd0 # seed
 0x02bf9550 # seed
 0x02bf95c0 # seed
 0x02bf9700 # seed
 0x02bf9fa0 # seed
+0x02bfa0a0 # computeKnownBits(llvm::Value const*, unsigned int, (anonymous namespace)::Query const&) (hits=558)
+0x02bfa150 # computeKnownBits(...) (hits=168)
 0x02bfa210 # seed
+0x02bfa600 # llvm::isKnownToBeAPowerOfTwo(...) (hits=6)
+0x02bfa680 # isKnownToBeAPowerOfTwo(...) (hits=64)
+0x02bfb0e0 # llvm::isKnownNonZero(...) (hits=1)
+0x02bfb4f0 # llvm::isKnownNonEqual(...) (hits=307)
+0x02bfb580 # isKnownNonEqual(...) (hits=307)
 0x02bfbba0 # seed
 0x02bfbce0 # seed
 0x02bfbdf0 # seed
+0x02bfbec0 # llvm::ComputeMaxSignificantBits(...) (hits=2)
+0x02bfbf00 # llvm::computeKnownBitsFromRangeMetadata(llvm::MDNode const&, llvm::KnownBits&) (hits=6)
 0x02bfec10 # seed
+0x02bfeca0 # llvm::isIntrinsicReturningPointerAliasingArgumentWithoutCapturing(llvm::CallBase const*, bool) (hits=8)
 0x02bfed00 # seed
 0x02bfeee0 # seed
 0x02bff390 # seed
+0x02bffe00 # llvm::mustSuppressSpeculation(llvm::LoadInst const&) (hits=3)
 0x02bffe60 # seed
+0x02c001d0 # llvm::computeOverflowForUnsignedMul(...) (hits=15)
+0x02c00370 # llvm::computeOverflowForSignedMul(...) (hits=15)
 0x02c005c0 # seed
 0x02c006e0 # seed
+0x02c00840 # llvm::computeOverflowForUnsignedSub(...) (hits=31)
+0x02c00b40 # llvm::computeOverflowForSignedSub(...) (hits=27)
 0x02c00ec0 # seed
 0x02c012e0 # seed
 0x02c013d0 # seed
 0x02c01950 # seed
 0x02c01c70 # seed
 0x02c01f40 # seed
+0x02c02360 # llvm::getGuaranteedNonPoisonOps(...) (hits=2819)
+0x02c02540 # llvm::mustTriggerUB(...) (hits=2819)
 0x02c02920 # seed
 0x02c03020 # seed
 0x02c034a0 # seed
 0x02c03540 # seed
 0x02c039b0 # seed
+0x02c04e30 # llvm::getMinMaxPred(llvm::SelectPatternFlavor, bool) (hits=36)
+0x02c04eb0 # llvm::getInverseMinMaxFlavor(llvm::SelectPatternFlavor) (hits=36)
+0x02c04f40 # llvm::getMinMaxLimit(llvm::SelectPatternFlavor, unsigned int) (hits=36)
+0x02c052e0 # llvm::matchSimpleRecurrence(...) (hits=63)
 0x02c054c0 # seed
 0x02c05530 # seed
 0x02c059f0 # seed
 0x02c05a70 # seed
 0x02c05b90 # seed
 0x02c09970 # seed
+0x02c0a800 # isSignedMinMaxClamp(...) (hits=287)
 0x02c0ad40 # seed
 0x02c0e090 # seed
+0x02c10d20 # computeKnownBitsMul(...) (hits=2611)
 0x02c11070 # seed
+0x02c118d0 # computeKnownBitsAddSub(...) (hits=6)
+0x02c11ae0 # bool llvm::PatternMatch::AnyBinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::deferredval_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 13u, false>, true>::match<llvm::Operator const>(...) (hits=4)
+0x02c11c40 # isKnownNonZero(...) (hits=1)
+0x02c13660 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::is_right_shift_op> >(...) (hits=1)
+0x02c13760 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::Exact_match<llvm::PatternMatch::BinOpPred_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::is_idiv_op> > >(...) (hits=1)
+0x02c13880 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 17u, false> >(...) (hits=1)
+0x02c13c30 # cmpExcludesZero(llvm::CmpInst::Predicate, llvm::Value const*) (hits=2)
 0x02c13da0 # seed
+0x02c13eb0 # llvm::KnownBits llvm::function_ref<llvm::KnownBits (...) (hits=2541)
+0x02c13ec0 # llvm::KnownBits llvm::function_ref<llvm::KnownBits (...) (hits=348)
+0x02c14fc0 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::bind_ty<llvm::Value>, llvm::PatternMatch::bind_ty<llvm::Value>, 28u, false> >(...) (hits=6)
+0x02c150c0 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::Exact_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, 26u, false> > >(...) (hits=64)
+0x02c15160 # bool llvm::PatternMatch::match<llvm::Value const, llvm::PatternMatch::Exact_match<llvm::PatternMatch::BinaryOp_match<llvm::PatternMatch::class_match<llvm::Value>, llvm::PatternMatch::class_match<llvm::Value>, 19u, false> > >(...) (hits=64)
+0x02c15200 # getInvertibleOperands(llvm::Operator const*, llvm::Operator const*) (hits=132)
+0x02c15640 # isAddOfNonZero(...) (hits=614)
+0x02c15760 # isNonEqualMul(...) (hits=558)
+0x02c159d0 # isNonEqualShl(...) (hits=558)
 0x02c16000 # seed
 0x02c163b0 # seed
+0x02c16440 # programUndefinedIfUndefOrPoison(...) (hits=570)
 0x02c168c0 # seed
 0x02c17e00 # seed
 0x02c17f90 # seed
@@ -4988,6 +5811,7 @@
 0x02c4c4c0 # seed
 0x02c4cca4 # seed
 0x02c4cfb0 # seed
+0x02c4ece4 # llvm::isGuard(llvm::User const*) (hits=6)
 0x02c4ed38 # seed
 0x02c4ee60 # seed
 0x02c5f210 # seed
@@ -5011,6 +5835,8 @@
 0x02c645dc # seed
 0x02c647bc # seed
 0x02c65a4c # seed
+0x02c6d65c # llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::Result::invalidate(...) (hits=1)
+0x02c6db78 # llvm::InnerAnalysisManagerProxy<llvm::AnalysisManager<llvm::Loop, llvm::LoopStandardAnalysisResults&>, llvm::Function>::run(...) (hits=1)
 0x02c6f308 # seed
 0x02c6f448 # seed
 0x02c6f530 # seed
@@ -5021,9 +5847,19 @@
 0x02c6fbfc # seed
 0x02c6fcbc # seed
 0x02c6fddc # seed
+0x02c705b8 # llvm::MemorySSA::locallyDominates(llvm::MemoryAccess const*, llvm::MemoryAccess const*) const (hits=15)
+0x02c707ac # llvm::MemorySSA::dominates(llvm::MemoryAccess const*, llvm::MemoryAccess const*) const (hits=105)
 0x02c70cfc # seed
 0x02c72e40 # seed
 0x02c72e6c # seed
+0x02c72e98 # llvm::MemoryUse::deleteMe(llvm::DerivedUser*) (hits=123)
+0x02c72fd0 # (anonymous namespace)::MemoryLocOrCall::MemoryLocOrCall(llvm::Instruction*) (hits=105)
+0x02c73058 # llvm::MemoryUse::setOptimized(llvm::MemoryAccess*) (hits=123)
+0x02c730bc # bool isUseTriviallyOptimizableToLiveOnEntry<llvm::BatchAAResults>(...) (hits=123)
+0x02c73148 # bool llvm::DenseMapBase<llvm::DenseMap<(...) (hits=250)
+0x02c733c4 # llvm::DenseMapInfo<(...) (hits=1643)
+0x02c734e8 # llvm::hash_code llvm::hashing::detail::hash_combine_recursive_helper::combine<bool, unsigned int>(...) (hits=249)
+0x02c742a0 # (anonymous namespace)::ClobberAlias instructionClobbersQuery<llvm::BatchAAResults>(llvm::MemoryDef const*, llvm::MemoryLocation const&, llvm::Instruction const*, llvm::BatchAAResults&) (hits=105)
 0x02c74ff0 # seed
 0x02c753a0 # seed
 0x02c754ec # seed
@@ -5031,7 +5867,12 @@
 0x02c75574 # seed
 0x02c764b0 # seed
 0x02c76554 # seed
+0x02c7b160 # llvm::SmallVector<llvm::BasicBlock*, 8u> llvm::GraphDiff<llvm::BasicBlock*, false>::getChildren<true>(...) (hits=10)
 0x02c7e4b0 # seed
+0x02c80890 # llvm::PHITransAddr::IsPotentiallyPHITranslatable() const (hits=454)
+0x02c808b4 # CanPHITrans(llvm::Instruction*) (hits=1960)
+0x02c80944 # llvm::PHITransAddr::PHITranslateSubExpr(...) (hits=2044)
+0x02c810d0 # llvm::PHITransAddr::PHITranslateValue(...) (hits=514)
 0x02c8f328 # seed
 0x02c8f4ac # seed
 0x02c8f528 # seed
@@ -5061,12 +5902,16 @@
 0x02ceedd0 # seed
 0x02ceefa0 # seed
 0x02cef000 # seed
+0x02cef480 # llvm::AttrBuilder::addAttribute(llvm::Attribute) (hits=16)
+0x02cef5b0 # llvm::AttributeList::addParamAttribute(...) (hits=16)
+0x02cef800 # llvm::AttributeList::removeAttributeAtIndex(...) (hits=16)
 0x02cf0040 # seed
 0x02cf0070 # seed
 0x02cf00e0 # seed
 0x02cf0140 # seed
 0x02cf02a0 # seed
 0x02cf0320 # seed
+0x02cf03f0 # llvm::AttributeList::getParamAlignment(unsigned int) const (hits=2)
 0x02cf09b0 # seed
 0x02cf0a70 # seed
 0x02cf0bb0 # seed
@@ -5090,41 +5935,81 @@
 0x02cf51e0 # seed
 0x02cf5280 # seed
 0x02cf52c0 # seed
+0x02cf53c0 # llvm::BasicBlock::getFirstNonPHIOrDbgOrLifetime(bool) const (hits=11)
 0x02cf5520 # seed
 0x02cf5590 # seed
 0x02cf5600 # seed
+0x02cf56c0 # llvm::BasicBlock::hasNPredecessors(unsigned int) const (hits=1)
+0x02cf5740 # llvm::BasicBlock::hasNPredecessorsOrMore(unsigned int) const (hits=14)
 0x02cf57c0 # seed
 0x02cf5830 # seed
 0x02cf5870 # seed
+0x02cf5a50 # llvm::BasicBlock::canSplitPredecessors() const (hits=1)
+0x02cf5ae0 # llvm::BasicBlock::isEntryBlock() const (hits=122)
 0x02cf60f0 # seed
+0x02cf6670 # llvm::BasicBlock::isLandingPad() const (hits=1)
 0x02cf66e0 # seed
+0x02cf67e0 # llvm::skipDebugIntrinsics(...) (hits=4)
 0x02cf6840 # seed
 0x02cf68c0 # seed
 0x02cf68e0 # seed
 0x02cf6960 # seed
 0x02cf6c20 # seed
+0x02cf7b00 # FoldBitCast(llvm::Constant*, llvm::Type*) (hits=14)
 0x02cf8060 # seed
 0x02cf8420 # seed
 0x02cf8830 # seed
 0x02cf92c0 # seed
+0x02cfa560 # bool llvm::PatternMatch::match<llvm::Constant, llvm::PatternMatch::is_zero>(...) (hits=26)
 0x02cfa5b0 # seed
+0x02cfb530 # llvm::ConstantFoldGetElementPtr(...) (hits=14)
+0x02cfc710 # bool isInBoundsIndices<llvm::Value*>(llvm::ArrayRef<llvm::Value*>) (hits=6)
 0x02cfcb40 # seed
 0x02cfcbf0 # seed
+0x02cfcc70 # llvm::ConstantRange::ConstantRange(llvm::APInt, llvm::APInt) (hits=5)
 0x02cfcca0 # seed
+0x02cfd050 # llvm::ConstantRange::makeAllowedICmpRegion(llvm::CmpInst::Predicate, llvm::ConstantRange const&) (hits=50)
+0x02cfdbd0 # llvm::ConstantRange::isEmptySet() const (hits=14)
 0x02cfdc30 # seed
 0x02cfdd60 # seed
 0x02cfdee0 # seed
 0x02cfe010 # seed
+0x02cfe1b0 # llvm::ConstantRange::inverse() const (hits=40)
+0x02cfe350 # llvm::ConstantRange::makeExactICmpRegion(llvm::CmpInst::Predicate, llvm::APInt const&) (hits=50)
+0x02cfee20 # llvm::ConstantRange::isFullSet() const (hits=8)
+0x02cfefd0 # llvm::ConstantRange::contains(llvm::ConstantRange const&) const (hits=24)
 0x02d009d0 # seed
+0x02d01360 # llvm::ConstantRange::isSizeStrictlySmallerThan(llvm::ConstantRange const&) const (hits=306)
+0x02d01560 # llvm::ConstantRange::isSizeLargerThan(unsigned long) const (hits=35)
+0x02d01730 # llvm::ConstantRange::contains(llvm::APInt const&) const (hits=1)
+0x02d01aa0 # llvm::ConstantRange::subtract(llvm::APInt const&) const (hits=1)
+0x02d01c00 # llvm::ConstantRange::difference(llvm::ConstantRange const&) const (hits=5)
+0x02d01c80 # llvm::ConstantRange::getEmpty() const (hits=17)
+0x02d03c30 # llvm::ConstantRange::signExtend(unsigned int) const (hits=102)
+0x02d03f90 # llvm::ConstantRange::zeroExtend(unsigned int) const (hits=142)
+0x02d042c0 # llvm::ConstantRange::sextOrTrunc(unsigned int) const (hits=102)
+0x02d07be0 # llvm::ConstantRange::add(llvm::ConstantRange const&) const (hits=153)
+0x02d0d000 # llvm::ConstantRange::smul_fast(llvm::ConstantRange const&) const (hits=102)
+0x02d0d6b0 # llvm::ConstantRange::smul_sat(llvm::ConstantRange const&) const (hits=164)
 0x02d0db80 # seed
 0x02d0de50 # seed
+0x02d0e4a0 # llvm::ConstantRange::unsignedSubMayOverflow(llvm::ConstantRange const&) const (hits=31)
+0x02d0e630 # llvm::ConstantRange::signedSubMayOverflow(llvm::ConstantRange const&) const (hits=7)
+0x02d0ec80 # llvm::ConstantRange::unsignedMulMayOverflow(llvm::ConstantRange const&) const (hits=15)
+0x02d0f050 # llvm::getConstantRangeFromMetadata(llvm::MDNode const&) (hits=2)
 0x02d0f550 # seed
+0x02d0f5e0 # llvm::Constant::isZeroValue() const (hits=35)
 0x02d0f6f0 # seed
 0x02d0f810 # seed
 0x02d0fa30 # seed
+0x02d10220 # llvm::Constant::isElementWiseEqual(llvm::Value*) const (hits=6)
+0x02d10520 # llvm::ConstantExpr::getICmp(unsigned short, llvm::Constant*, llvm::Constant*, bool) (hits=36)
+0x02d10600 # llvm::Constant::containsUndefOrPoisonElement() const (hits=2)
+0x02d10760 # llvm::Constant::containsConstantExpression() const (hits=6)
 0x02d107e0 # seed
 0x02d10b20 # seed
 0x02d10c10 # seed
+0x02d10ff0 # llvm::Constant::getIntegerValue(llvm::Type*, llvm::APInt const&) (hits=8)
 0x02d110e0 # seed
 0x02d11860 # seed
 0x02d11b10 # llvm::ConstantDataSequential::getNumElements() const (hits=1)
@@ -5139,10 +6024,14 @@
 0x02d136d0 # seed
 0x02d13770 # seed
 0x02d13800 # seed
+0x02d13a70 # llvm::ConstantInt::getFalse(llvm::Type*) (hits=58)
 0x02d13be0 # seed
 0x02d13c40 # seed
 0x02d14110 # seed
 0x02d143a0 # seed
+0x02d14490 # llvm::PoisonValue::get(llvm::Type*) (hits=38)
+0x02d145d0 # llvm::ConstantArray::get(llvm::ArrayType*, llvm::ArrayRef<llvm::Constant*>) (hits=6)
+0x02d14a20 # llvm::ConstantArray::getImpl(llvm::ArrayType*, llvm::ArrayRef<llvm::Constant*>) (hits=6)
 0x02d15e50 # seed
 0x02d168b0 # seed
 0x02d17890 # seed
@@ -5150,7 +6039,19 @@
 0x02d18220 # seed
 0x02d18470 # seed
 0x02d18490 # seed
+0x02d189a0 # llvm::Constant::getUniqueInteger() const (hits=4)
+0x02d18df0 # llvm::ConstantExpr::getTrunc(llvm::Constant*, llvm::Type*, bool) (hits=3)
+0x02d18e70 # llvm::ConstantExpr::getZExt(llvm::Constant*, llvm::Type*, bool) (hits=3)
+0x02d19470 # llvm::ConstantExpr::getZExtOrBitCast(llvm::Constant*, llvm::Type*) (hits=8)
+0x02d19710 # llvm::ConstantExpr::getPointerCast(llvm::Constant*, llvm::Type*) (hits=14)
+0x02d19aa0 # llvm::ConstantUniqueMap<llvm::ConstantExpr>::getOrCreate(llvm::Type*, llvm::ConstantExprKeyType) (hits=14)
 0x02d1a930 # seed
+0x02d1aa10 # llvm::ConstantExpr::getGetElementPtr(...) (hits=14)
+0x02d1b020 # llvm::ConstantExpr::getSub(llvm::Constant*, llvm::Constant*, bool, bool) (hits=11)
+0x02d1b0d0 # llvm::ConstantExpr::getNot(llvm::Constant*) (hits=20)
+0x02d1b160 # llvm::ConstantExpr::getAdd(llvm::Constant*, llvm::Constant*, bool, bool) (hits=2)
+0x02d1b330 # llvm::ConstantExpr::getMul(llvm::Constant*, llvm::Constant*, bool, bool) (hits=9)
+0x02d1b640 # llvm::ConstantExpr::getURem(llvm::Constant*, llvm::Constant*) (hits=6)
 0x02d1bae0 # seed
 0x02d1bcd0 # seed
 0x02d1bfe0 # seed
@@ -5169,6 +6070,11 @@
 0x02d217c0 # seed
 0x02d21bf0 # seed
 0x02d21d30 # seed
+0x02d21f70 # llvm::ConstantExprKeyType::getHash() const (hits=14)
+0x02d220e0 # bool llvm::DenseMapBase<llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >, llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::LookupBucketFor<std::__1::pair<unsigned int, std::__1::pair<llvm::Type*, llvm::ConstantExprKeyType> > >(...) (hits=1)
+0x02d221c0 # llvm::ConstantExprKeyType::operator==(llvm::ConstantExpr const*) const (hits=12)
+0x02d22320 # std::__1::pair<llvm::DenseMapIterator<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*>, false>, bool> llvm::DenseMapBase<llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >, llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::insert_as<std::__1::pair<unsigned int, std::__1::pair<llvm::Type*, llvm::ConstantExprKeyType> > >(...) (hits=6)
+0x02d224d0 # llvm::DenseMap<llvm::ConstantExpr*, llvm::detail::DenseSetEmpty, llvm::ConstantUniqueMap<llvm::ConstantExpr>::MapInfo, llvm::detail::DenseSetPair<llvm::ConstantExpr*> >::grow(...) (hits=1)
 0x02d229d0 # seed
 0x02d27c80 # seed
 0x02d28940 # seed
@@ -5181,11 +6087,17 @@
 0x02d297e0 # seed
 0x02d29a90 # seed
 0x02d29b70 # seed
+0x02d29c10 # llvm::DataLayout::getIndexTypeSizeInBits(llvm::Type*) const (hits=3)
 0x02d29cb0 # seed
 0x02d2a180 # seed
 0x02d2a420 # seed
+0x02d2a510 # llvm::DataLayout::getIndexedOffsetInType(llvm::Type*, llvm::ArrayRef<llvm::Value*>) const (hits=6)
+0x02d2a960 # getElementIndex(llvm::TypeSize, llvm::APInt&) (hits=6)
+0x02d2ab00 # llvm::DataLayout::getGEPIndicesForOffset(llvm::Type*&, llvm::APInt&) const (hits=6)
+0x02d2ae60 # llvm::FindDbgAddrUses(llvm::Value*) (hits=1)
 0x02d2b470 # seed
 0x02d2c4d0 # seed
+0x02d2e210 # llvm::Instruction::applyMergedLocation(llvm::DILocation const*, llvm::DILocation const*) (hits=2)
 0x02d2f8d0 # seed
 0x02d33000 # seed
 0x02d33360 # seed
@@ -5204,13 +6116,22 @@
 0x02d4abe0 # seed
 0x02d4acd0 # seed
 0x02d4ada0 # seed
+0x02d4b4c0 # llvm::BasicBlockEdge::isSingleEdge() const (hits=10)
 0x02d4b550 # seed
+0x02d4b620 # llvm::DominatorTreeBase<llvm::BasicBlock, false>::operator[](llvm::BasicBlock const*) const (hits=33)
 0x02d4b850 # seed
 0x02d4c1d0 # seed
 0x02d4ca00 # seed
 0x02d4cae0 # seed
 0x02d4ce50 # seed
+0x02d4d1f0 # llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InsertEdge(...) (hits=20)
+0x02d4e690 # llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::DeleteEdge(...) (hits=10)
+0x02d50390 # llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::ApplyUpdates(...) (hits=10)
 0x02d50650 # seed
+0x02d50830 # llvm::DominatorTree::dominates(llvm::Value const*, llvm::Instruction const*) const (hits=36)
+0x02d509a0 # llvm::DominatorTree::dominates(llvm::Instruction const*, llvm::BasicBlock const*) const (hits=36)
+0x02d50b20 # llvm::DominatorTree::dominates(llvm::BasicBlockEdge const&, llvm::BasicBlock const*) const (hits=322)
+0x02d50bf0 # llvm::DominatorTree::dominates(llvm::BasicBlockEdge const&, llvm::Use const&) const (hits=312)
 0x02d50f80 # seed
 0x02d51160 # seed
 0x02d511d0 # seed
@@ -5226,12 +6147,18 @@
 0x02d56030 # seed
 0x02d57480 # seed
 0x02d57670 # seed
+0x02d57910 # llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::InsertReachable(...) (hits=10)
+0x02d5a9f0 # llvm::DomTreeBuilder::SemiNCAInfo<llvm::DominatorTreeBase<llvm::BasicBlock, false> >::reattachExistingSubtree(...) (hits=10)
+0x02d5ac70 # llvm::GraphDiff<llvm::BasicBlock*, false>::popUpdateForIncrementalUpdates() (hits=30)
+0x02d5b080 # llvm::SymbolTableListTraits<llvm::BasicBlock>::addNodeToList(llvm::BasicBlock*) (hits=10)
+0x02d5b190 # llvm::Argument::hasNonNullAttr(bool) const (hits=2)
 0x02d5b290 # seed
 0x02d5c070 # seed
 0x02d5c300 # seed
 0x02d5c390 # seed
 0x02d60120 # seed
 0x02d60290 # seed
+0x02d60490 # llvm::Function::BuildLazyArguments() const (hits=1)
 0x02d607c0 # seed
 0x02d60d30 # seed
 0x02d613d0 # seed
@@ -5247,37 +6174,52 @@
 0x02d65900 # seed
 0x02d65d80 # seed
 0x02d65eb0 # seed
+0x02d65f70 # llvm::GlobalObject::setAlignment(llvm::MaybeAlign) (hits=6)
 0x02d65fa0 # seed
+0x02d66a40 # llvm::GlobalVariable::GlobalVariable(...) (hits=6)
 0x02d67560 # seed
 0x02d675a0 # seed
 0x02d67620 # seed
 0x02d676a0 # seed
 0x02d67730 # seed
+0x02d67780 # llvm::Instruction::insertBefore(llvm::Instruction*) (hits=46)
 0x02d67810 # seed
 0x02d679b0 # seed
 0x02d67a60 # seed
+0x02d67a90 # llvm::Instruction::setHasNoSignedWrap(bool) (hits=2)
 0x02d67c20 # seed
 0x02d67dc0 # seed
 0x02d67de0 # seed
 0x02d67e00 # seed
 0x02d67e20 # seed
 0x02d680d0 # seed
+0x02d683f0 # llvm::Instruction::isIdenticalTo(llvm::Instruction const*) const (hits=22)
 0x02d68440 # seed
+0x02d68560 # haveSameSpecialState(llvm::Instruction const*, llvm::Instruction const*, bool) (hits=1596)
 0x02d68a40 # seed
 0x02d68b30 # seed
 0x02d68bd0 # seed
+0x02d68c50 # llvm::Instruction::isVolatile() const (hits=445)
 0x02d68db0 # seed
 0x02d68e50 # seed
 0x02d68f60 # seed
+0x02d69080 # llvm::Instruction::isLifetimeStartOrEnd() const (hits=8)
 0x02d69140 # seed
 0x02d692a0 # seed
 0x02d693b0 # seed
 0x02d69410 # seed
 0x02d69480 # seed
 0x02d69540 # seed
+0x02d69660 # llvm::Instruction::setSuccessor(unsigned int, llvm::BasicBlock*) (hits=10)
 0x02d69a30 # seed
 0x02d69b30 # seed
 0x02d69d80 # seed
+0x02d6a210 # llvm::AllocaInst::isArrayAllocation() const (hits=157)
+0x02d6a700 # llvm::PHINode::removeIncomingValue(unsigned int, bool) (hits=7)
+0x02d6a8a0 # llvm::PHINode::growOperands() (hits=80)
+0x02d6a8d0 # llvm::PHINode::hasConstantValue() const (hits=1)
+0x02d6a990 # llvm::PHINode::hasConstantOrUndefValue() const (hits=3)
+0x02d6be00 # llvm::CallBase::isIndirectCall() const (hits=4)
 0x02d6be20 # seed
 0x02d6be70 # seed
 0x02d6bf70 # seed
@@ -5290,6 +6232,10 @@
 0x02d6e540 # seed
 0x02d6f880 # seed
 0x02d6f910 # seed
+0x02d6fa30 # llvm::BranchInst::BranchInst(llvm::BasicBlock*, llvm::BasicBlock*) (hits=10)
+0x02d6fdc0 # llvm::AllocaInst::AllocaInst(...) (hits=9)
+0x02d6ffc0 # llvm::AllocaInst::isStaticAlloca() const (hits=13)
+0x02d70200 # llvm::LoadInst::LoadInst(...) (hits=165)
 0x02d70670 # seed
 0x02d70c10 # seed
 0x02d70fb0 # seed
@@ -5304,21 +6250,37 @@
 0x02d722c0 # seed
 0x02d73810 # seed
 0x02d73960 # seed
+0x02d73c20 # llvm::BinaryOperator::CreateNot(llvm::Value*, llvm::Twine const&, llvm::Instruction*) (hits=2)
+0x02d73e10 # llvm::CastInst::isNoopCast(...) (hits=3)
+0x02d73ea0 # llvm::CastInst::isNoopCast(llvm::DataLayout const&) const (hits=3)
 0x02d73ed0 # seed
 0x02d74210 # seed
+0x02d747b0 # llvm::CastInst::CreateTruncOrBitCast(...) (hits=1)
 0x02d749b0 # seed
 0x02d74aa0 # seed
 0x02d74ce0 # seed
+0x02d74de0 # llvm::CastInst::isBitCastable(llvm::Type*, llvm::Type*) (hits=1)
+0x02d74f30 # llvm::CastInst::isBitOrNoopPointerCastable(llvm::Type*, llvm::Type*, llvm::DataLayout const&) (hits=1)
+0x02d75000 # llvm::CastInst::getCastOpcode(llvm::Value const*, bool, llvm::Type*, bool) (hits=12)
+0x02d75780 # llvm::ZExtInst::ZExtInst(llvm::Value*, llvm::Type*, llvm::Twine const&, llvm::Instruction*) (hits=12)
+0x02d75b40 # llvm::BitCastInst::BitCastInst(...) (hits=1)
 0x02d75c80 # seed
 0x02d75dc0 # seed
 0x02d76400 # seed
 0x02d76450 # seed
+0x02d764d0 # llvm::ICmpInst::getUnsignedPredicate(llvm::CmpInst::Predicate) (hits=2)
 0x02d764f0 # seed
+0x02d76550 # llvm::CmpInst::getFlippedStrictnessPredicate(llvm::CmpInst::Predicate) (hits=2)
+0x02d765b0 # llvm::ICmpInst::compare(llvm::APInt const&, llvm::APInt const&, llvm::CmpInst::Predicate) (hits=36)
 0x02d766d0 # seed
+0x02d76c30 # llvm::SwitchInst::init(llvm::Value*, llvm::BasicBlock*, unsigned int) (hits=7)
+0x02d76d30 # llvm::SwitchInst::SwitchInst(llvm::Value*, llvm::BasicBlock*, unsigned int, llvm::Instruction*) (hits=7)
+0x02d770f0 # llvm::SwitchInst::addCase(llvm::ConstantInt*, llvm::BasicBlock*) (hits=35)
 0x02d78100 # seed
 0x02d78450 # seed
 0x02d785f0 # seed
 0x02d78830 # seed
+0x02d78bc0 # llvm::ZExtInst::cloneImpl() const (hits=23)
 0x02d78c70 # seed
 0x02d792a0 # seed
 0x02d79350 # seed
@@ -5410,9 +6372,11 @@
 0x02da1da0 # seed
 0x02da1eb0 # seed
 0x02da2010 # seed
+0x02da2b90 # llvm::SymbolTableListTraits<llvm::GlobalVariable>::addNodeToList(llvm::GlobalVariable*) (hits=6)
 0x02da2e20 # seed
 0x02da3010 # seed
 0x02da38f0 # seed
+0x02da39b0 # llvm::Module::getNamedValue(llvm::StringRef) const (hits=14)
 0x02da3a20 # seed
 0x02da3b80 # seed
 0x02da3e50 # seed
@@ -5427,6 +6391,10 @@
 0x02da5940 # seed
 0x02da5ac0 # seed
 0x02da5bf0 # seed
+0x02da5c10 # llvm::GEPOperator::getResultElementType() const (hits=12)
+0x02da5e40 # llvm::GEPOperator::accumulateConstantOffset(...) (hits=3)
+0x02da6020 # llvm::GEPOperator::accumulateConstantOffset(...) (hits=3)
+0x02da6440 # llvm::GEPOperator::accumulateConstantOffset(...) (hits=39)
 0x02da74d0 # seed
 0x02da7520 # seed
 0x02da75e0 # seed
@@ -5442,6 +6410,7 @@
 0x02da8770 # seed
 0x02da8830 # seed
 0x02da96b0 # seed
+0x02da96d0 # llvm::Type::isOpaquePointerTy() const (hits=8)
 0x02da9700 # seed
 0x02da9860 # seed
 0x02da9a80 # seed
@@ -5450,15 +6419,19 @@
 0x02da9ca0 # seed
 0x02da9f40 # seed
 0x02daa160 # seed
+0x02dab1e0 # llvm::ArrayType::get(llvm::Type*, unsigned long) (hits=21)
 0x02dab350 # seed
 0x02dab540 # seed
 0x02dab620 # seed
 0x02daba70 # seed
 0x02dabce0 # seed
+0x02dac5a0 # bool llvm::DenseMapBase<llvm::DenseMap<std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*, llvm::DenseMapInfo<std::__1::pair<llvm::Type*, unsigned long>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*> >, std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*, llvm::DenseMapInfo<std::__1::pair<llvm::Type*, unsigned long>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*> >::LookupBucketFor<std::__1::pair<llvm::Type*, unsigned long> >(...) (hits=22)
+0x02dac6a0 # llvm::DenseMap<std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*, llvm::DenseMapInfo<std::__1::pair<llvm::Type*, unsigned long>, void>, llvm::detail::DenseMapPair<std::__1::pair<llvm::Type*, unsigned long>, llvm::ArrayType*> >::grow(...) (hits=1)
 0x02dac8e0 # seed
 0x02daca10 # seed
 0x02dacae0 # seed
 0x02dacd40 # seed
+0x02dacdb0 # llvm::Use::getOperandNo() const (hits=48)
 0x02dacde0 # seed
 0x02dace30 # seed
 0x02dad4f0 # seed
@@ -5476,8 +6449,11 @@
 0x02dae350 # seed
 0x02dae4b0 # seed
 0x02dae550 # seed
+0x02dae630 # llvm::Value::hasNUses(unsigned int) const (hits=81)
 0x02dae670 # seed
+0x02dae6b0 # llvm::Value::hasOneUser() const (hits=48)
 0x02dae760 # seed
+0x02dae7c0 # llvm::Value::dropDroppableUses(llvm::function_ref<bool (llvm::Use const*)>) (hits=3)
 0x02daec00 # llvm::Value::getNumUses() const (hits=8)
 0x02daec30 # seed
 0x02daecd0 # seed
@@ -5488,6 +6464,7 @@
 0x02db0a50 # seed
 0x02db0f10 # seed
 0x02db11f0 # seed
+0x02db16c0 # llvm::Value::stripInBoundsOffsets(llvm::function_ref<void (llvm::Value const*)>) const (hits=8)
 0x02db1a70 # seed
 0x02db1e00 # seed
 0x02db2280 # seed
@@ -5499,15 +6476,21 @@
 0x02db3280 # seed
 0x02db3430 # seed
 0x02dd3bc8 # seed
+0x02de991c # llvm::IRBuilderBase::getCastedInt8PtrValue(llvm::Value*) (hits=16)
+0x02de9e6c # llvm::IRBuilderBase::CreateMemTransferInst(...) (hits=8)
 0x02deb44c # seed
 0x02deb784 # seed
 0x02dec6d0 # seed
 0x02dec76c # seed
 0x02dec7c4 # seed
 0x02dec808 # seed
+0x02dec84c # llvm::ConstantFolder::FoldAnd(llvm::Value*, llvm::Value*) const (hits=103)
+0x02dec884 # llvm::ConstantFolder::FoldOr(llvm::Value*, llvm::Value*) const (hits=76)
 0x02dec8bc # seed
 0x02dec920 # seed
 0x02deca38 # seed
+0x02deca88 # llvm::ConstantFolder::CreateBinOp(...) (hits=2)
+0x02decb00 # llvm::ConstantFolder::CreatePointerCast(llvm::Constant*, llvm::Type*) const (hits=14)
 0x02decbbc # seed
 0x02df1f58 # seed
 0x02df237c # seed
@@ -5528,6 +6511,7 @@
 0x02e24950 # seed
 0x02e24e60 # seed
 0x02e24f30 # seed
+0x02e24fc0 # llvm::ConstantFold_valhall_recip_fast_f32(unsigned int) (hits=4)
 0x02e25050 # seed
 0x02e250e0 # seed
 0x02e25120 # seed
@@ -5543,6 +6527,7 @@
 0x02e29270 # seed
 0x02e2a1c0 # seed
 0x02e2a250 # seed
+0x02e2ac10 # eval_rcp(unsigned int) (hits=4)
 0x02e2adb0 # seed
 0x02e2ae80 # seed
 0x02e2e400 # seed
@@ -5637,6 +6622,7 @@
 0x02e7c6f0 # seed
 0x02e7c780 # seed
 0x02e7c7e0 # seed
+0x02e7c8c0 # llvm::detail::IEEEFloat::IEEEFloat(llvm::detail::IEEEFloat&&) (hits=8)
 0x02e7c920 # seed
 0x02e7ccc0 # seed
 0x02e7db40 # seed
@@ -5651,27 +6637,53 @@
 0x02e81ec0 # seed
 0x02e82510 # seed
 0x02e82540 # seed
+0x02e83970 # llvm::detail::IEEEFloat::isPow2(int*) const (hits=8)
 0x02e87b20 # seed
 0x02e88b40 # seed
 0x02e88da0 # seed
 0x02e892f0 # seed
+0x02e8d820 # llvm::APInt::initSlowCase(unsigned long, bool) (hits=6)
+0x02e8d910 # llvm::APInt::initSlowCase(llvm::APInt const&) (hits=1)
 0x02e8d960 # seed
+0x02e8df30 # llvm::APInt::operator++() (hits=4)
+0x02e8dff0 # llvm::APInt::operator--() (hits=1)
 0x02e8e0b0 # seed
 0x02e8e4b0 # seed
 0x02e8e5e0 # seed
 0x02e8e9e0 # seed
+0x02e8eb10 # llvm::APInt::operator*(llvm::APInt const&) const (hits=1)
+0x02e8f010 # llvm::APInt::operator*=(llvm::APInt const&) (hits=18)
 0x02e8f120 # seed
 0x02e8fbf0 # seed
 0x02e8fc60 # llvm::APInt::tcCompare(unsigned long const*, unsigned long const*, unsigned int) (hits=1)
 0x02e8fca0 # seed
+0x02e90090 # llvm::APInt::insertBits(llvm::APInt const&, unsigned int) (hits=24)
 0x02e909e0 # seed
 0x02e90fa0 # seed
+0x02e91460 # llvm::APInt::countLeadingZerosSlowCase() const (hits=1)
+0x02e91710 # llvm::APInt::intersectsSlowCase(llvm::APInt const&) const (hits=3)
+0x02e91f30 # llvm::APIntOps::GreatestCommonDivisor(llvm::APInt, llvm::APInt) (hits=51)
+0x02e92710 # llvm::APInt::trunc(unsigned int) const (hits=6)
 0x02e928a0 # seed
 0x02e929e0 # seed
 0x02e92ab0 # seed
 0x02e92d30 # seed
+0x02e93100 # llvm::APInt::sextOrSelf(unsigned int) const (hits=204)
+0x02e93170 # llvm::APInt::ashrInPlace(llvm::APInt const&) (hits=146)
+0x02e934f0 # llvm::APInt::lshrInPlace(llvm::APInt const&) (hits=9)
 0x02e937a0 # seed
 0x02e939a0 # seed
+0x02e94530 # llvm::APInt::udiv(llvm::APInt const&) const (hits=408)
+0x02e969e0 # llvm::APInt::udiv(unsigned long) const (hits=6)
+0x02e96cf0 # llvm::APInt::sdiv(llvm::APInt const&) const (hits=408)
+0x02e97000 # llvm::APInt::sdiv(long) const (hits=6)
+0x02e971e0 # llvm::APInt::urem(llvm::APInt const&) const (hits=51)
+0x02e974d0 # llvm::APInt::urem(unsigned long) const (hits=6)
+0x02e97650 # llvm::APInt::srem(llvm::APInt const&) const (hits=51)
+0x02e98cd0 # llvm::APInt::smul_ov(llvm::APInt const&, bool&) const (hits=408)
+0x02e98f30 # llvm::APInt::umul_ov(llvm::APInt const&, bool&) const (hits=2611)
+0x02e99cd0 # llvm::APInt::uadd_sat(llvm::APInt const&) const (hits=8)
+0x02e9a2c0 # llvm::APInt::smul_sat(llvm::APInt const&) const (hits=656)
 0x02e9ae90 # seed
 0x02e9aec0 # seed
 0x02e9aff0 # seed
@@ -5702,7 +6714,16 @@
 0x02ea8b70 # seed
 0x02ea96d0 # seed
 0x02ea9770 # seed
+0x02ea9f60 # llvm::KnownBits::computeForAddSub(bool, bool, llvm::KnownBits const&, llvm::KnownBits) (hits=2)
+0x02eaa400 # llvm::KnownBits::makeGE(llvm::APInt const&) const (hits=1364)
+0x02eaa5e0 # llvm::KnownBits::umax(llvm::KnownBits const&, llvm::KnownBits const&) (hits=682)
+0x02eaaba0 # llvm::KnownBits::smax(llvm::KnownBits const&, llvm::KnownBits const&) (hits=682)
+0x02eaac90 # llvm::KnownBits::smax(...) (hits=2046)
 0x02eab220 # seed
+0x02eabb70 # llvm::KnownBits::lshr(llvm::KnownBits const&, llvm::KnownBits const&) (hits=2541)
+0x02eac430 # llvm::KnownBits::ashr(llvm::KnownBits const&, llvm::KnownBits const&) (hits=348)
+0x02ead260 # llvm::KnownBits::mul(llvm::KnownBits const&, llvm::KnownBits const&, bool) (hits=2611)
+0x02eae630 # llvm::KnownBits::operator&=(llvm::KnownBits const&) (hits=4)
 0x02eae6b0 # seed
 0x02eae730 # seed
 0x02eb0320 # seed
@@ -5723,12 +6744,15 @@
 0x02ebc2f0 # seed
 0x02ebc640 # seed
 0x02ebc7b0 # seed
+0x02ebf310 # llvm::Triple::getArchTypeName(llvm::Triple::ArchType) (hits=4)
 0x02ec0120 # seed
 0x02ec0620 # seed
 0x02ec1860 # seed
 0x02ec1aa0 # seed
 0x02ec21b0 # seed
 0x02ec2610 # seed
+0x02ec3950 # llvm::Triple::setArch(llvm::Triple::ArchType, llvm::Triple::SubArchType) (hits=4)
+0x02ec3a10 # llvm::Triple::setArchName(llvm::StringRef) (hits=4)
 0x02ec40a0 # seed
 0x02ec4510 # seed
 0x02ec4640 # seed
