@@ -163,6 +163,24 @@ static void __mali_plt_thunk_deflateInit_(AOTCPUState* cpu) {
     int a3 = static_cast<int>(cpu->x[3]);
     auto r = ::deflateInit_(a0, a1, a2, a3); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
+static void __mali_plt_thunk_dlclose(AOTCPUState* cpu) {
+    void * a0 = reinterpret_cast<void *>(static_cast<uintptr_t>(cpu->x[0]));
+    auto r = ::dlclose(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+static void __mali_plt_thunk_dlerror(AOTCPUState* cpu) {
+    auto r = ::dlerror();
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+static void __mali_plt_thunk_dlopen(AOTCPUState* cpu) {
+    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
+    int a1 = static_cast<int>(cpu->x[1]);
+    auto r = ::dlopen(a0, a1);
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+static void __mali_plt_thunk_dup(AOTCPUState* cpu) {
+    int a0 = static_cast<int>(cpu->x[0]);
+    auto r = ::dup(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
 static void __mali_plt_thunk_dup2(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
     int a1 = static_cast<int>(cpu->x[1]);
@@ -701,6 +719,12 @@ static void __mali_plt_thunk_sched_get_priority_min(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
     auto r = ::sched_get_priority_min(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
+static void __mali_plt_thunk_sched_setaffinity(AOTCPUState* cpu) {
+    __pid_t a0 = static_cast<__pid_t>(cpu->x[0]);
+    size_t a1 = static_cast<size_t>(cpu->x[1]);
+    const cpu_set_t * a2 = reinterpret_cast<const cpu_set_t *>(static_cast<uintptr_t>(cpu->x[2]));
+    auto r = ::sched_setaffinity(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
 static void __mali_plt_thunk_sched_yield(AOTCPUState* cpu) {
     auto r = ::sched_yield(); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
@@ -1230,6 +1254,10 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"deflateBound", &__mali_plt_thunk_deflateBound},
     {"deflateEnd", &__mali_plt_thunk_deflateEnd},
     {"deflateInit_", &__mali_plt_thunk_deflateInit_},
+    {"dlclose", &__mali_plt_thunk_dlclose},
+    {"dlerror", &__mali_plt_thunk_dlerror},
+    {"dlopen", &__mali_plt_thunk_dlopen},
+    {"dup", &__mali_plt_thunk_dup},
     {"dup2", &__mali_plt_thunk_dup2},
     {"eventfd", &__mali_plt_thunk_eventfd},
     {"exit", &__mali_plt_thunk_exit},
@@ -1337,6 +1365,7 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"sbrk", &__mali_plt_thunk_sbrk},
     {"sched_get_priority_max", &__mali_plt_thunk_sched_get_priority_max},
     {"sched_get_priority_min", &__mali_plt_thunk_sched_get_priority_min},
+    {"sched_setaffinity", &__mali_plt_thunk_sched_setaffinity},
     {"sched_yield", &__mali_plt_thunk_sched_yield},
     {"sendfile", &__mali_plt_thunk_sendfile},
     {"sendmsg", &__mali_plt_thunk_sendmsg},
