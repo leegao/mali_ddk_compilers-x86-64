@@ -73,3 +73,4 @@ mali_r55p0_pass_runner
 .mali_jit_cache/
 mkarchive.sh
 archive.zip
+corpus_logs/

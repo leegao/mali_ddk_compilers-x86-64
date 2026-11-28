@@ -23,15 +23,15 @@ cmake --build build -j "$(nproc)"
 
 ### 1.1 Targets / build rules
 
-| Target | Type | Produced artifact | Notes |
-|--------|------|-------------------|-------|
-| `valhall_disasm` | STATIC library | `libvalhall_disasm.a` | Common Valhall disassembler (`disassemble.c`). Built with `-Wall -O2 -fPIC`. |
-| `mali_r55p0_pass_runner` | executable | `mali_r55p0_pass_runner` | r55p0 x86-64 multi-layer pass oracle. Links `valhall_disasm`, `${CMAKE_DL_LIBS}`, `pthread`. **Always built.** |
-| `bionic2llvm` | executable | `bionic2llvm` | AArch64→LLVM-IR & native-object lifter. **Only built when LLVM 21 is found** (`LLVM21_LINK_LIBS`). C++20, `-O2 -fPIC`. |
-| `mali_jit` | SHARED library | `libmali_jit.so` | Runtime fallback JIT. Same sources as `bionic2llvm` minus `main.cpp`. **Only when LLVM 21 found.** Links `-Wl,-Bsymbolic -Wl,-Bsymbolic-functions`. |
-| `r54p3_lift_cmpbe` | custom target | `r54p3_lifted.o` + `.inc` files | Lifts r54p3 cmpbe closure from `libGLES_mali.so` via `bionic2llvm`. |
-| `r54p3_lift_libcpp` | custom target | `r54p3_libcpp_lifted.o` + `.inc` files | Lifts `libc++_shared.so` PLT/exports. Only when `libc++_shared.so` found. |
-| `panthor_r54p3_oracle` | executable | `panthor_r54p3_oracle` | Embedded AOT cmpbe + MBS2 oracle. **Only when LLVM 21 found.** Links `valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m`. `ENABLE_EXPORTS ON`. |
+| Target                   | Type           | Produced artifact                      | Notes                                                                                                                                               |
+| ------------------------ | -------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `valhall_disasm`         | STATIC library | `libvalhall_disasm.a`                  | Common Valhall disassembler (`disassemble.c`). Built with `-Wall -O2 -fPIC`.                                                                        |
+| `mali_r55p0_pass_runner` | executable     | `mali_r55p0_pass_runner`               | r55p0 x86-64 multi-layer pass oracle. Links `valhall_disasm`, `${CMAKE_DL_LIBS}`, `pthread`. **Always built.**                                      |
+| `bionic2llvm`            | executable     | `bionic2llvm`                          | AArch64→LLVM-IR & native-object lifter. **Only built when LLVM 21 is found** (`LLVM21_LINK_LIBS`). C++20, `-O2 -fPIC`.                              |
+| `mali_jit`               | SHARED library | `libmali_jit.so`                       | Runtime fallback JIT. Same sources as `bionic2llvm` minus `main.cpp`. **Only when LLVM 21 found.** Links `-Wl,-Bsymbolic -Wl,-Bsymbolic-functions`. |
+| `r54p3_lift_cmpbe`       | custom target  | `r54p3_lifted.o` + `.inc` files        | Lifts r54p3 cmpbe closure from `libGLES_mali.so` via `bionic2llvm`.                                                                                 |
+| `r54p3_lift_libcpp`      | custom target  | `r54p3_libcpp_lifted.o` + `.inc` files | Lifts `libc++_shared.so` PLT/exports. Only when `libc++_shared.so` found.                                                                           |
+| `panthor_r54p3_oracle`   | executable     | `panthor_r54p3_oracle`                 | Embedded AOT cmpbe + MBS2 oracle. **Only when LLVM 21 found.** Links `valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m`. `ENABLE_EXPORTS ON`.     |
 
 `install(TARGETS mali_r55p0_pass_runner DESTINATION bin)` is the only install rule.
 
@@ -330,18 +330,18 @@ value returned by the guest `system_property_get` for property `<NAME>`.
 
 **Profiler / tracer** (`aot_so_profiler.hpp`, read once at load)
 
-| Variable | Effect |
-|----------|--------|
-| `AOT_SO_DEBUG_FLAGS` / `MALI_SO_DEBUG_FLAGS` | Bitmask (`& 0x7`): bit0 record stackframes, bit1 trace calls, bit2 profile calls. |
-| `AOT_SO_STACK_TRACE`, `AOT_SO_RECORD_STACKFRAMES`, `MALI_SO_RECORD_STACKFRAMES`, `MALI_LIFTED_RECORD_STACKFRAMES` | Enable stackframe recording. |
-| `AOT_SO_TRACE_CALLS`, `MALI_SO_TRACE_CALLS`, `MALI_LIFTED_TRACE_CALLS` | Trace function calls (implies stackframes). |
-| `AOT_SO_PROFILE_CALLS`, `MALI_SO_PROFILE_CALLS`, `MALI_LIFTED_PROFILE_CALLS` | Profile calls (implies stackframes). |
-| `AOT_SO_PROFILE_TOP_N` / `MALI_SO_PROFILE_TOP_N` | Set profile top-N (implies record+profile). |
-| `MALI_SO_TRACE_STD` / `AOT_SO_TRACE_STD` | Do not suppress `std::__1` frames in traces. |
-| `AOT_SO_RING` / `MALI_SO_RING` | Enable the 8192-entry call ring buffer. |
-| `AOT_SO_NO_RING` / `MALI_SO_NO_RING` | Disable the ring buffer. |
-| `AOT_SO_TRACE_BB` / `MALI_SO_TRACE_BB` | Basic-block trace: `all`/`*` or comma/space-separated hex RVAs/VAs. |
-| `AOT_SO_TRACE_BB_DUMP_EXIT` | Dump the BB ring at exit. |
+| Variable                                                                                                          | Effect                                                                            |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `AOT_SO_DEBUG_FLAGS` / `MALI_SO_DEBUG_FLAGS`                                                                      | Bitmask (`& 0x7`): bit0 record stackframes, bit1 trace calls, bit2 profile calls. |
+| `AOT_SO_STACK_TRACE`, `AOT_SO_RECORD_STACKFRAMES`, `MALI_SO_RECORD_STACKFRAMES`, `MALI_LIFTED_RECORD_STACKFRAMES` | Enable stackframe recording.                                                      |
+| `AOT_SO_TRACE_CALLS`, `MALI_SO_TRACE_CALLS`, `MALI_LIFTED_TRACE_CALLS`                                            | Trace function calls (implies stackframes).                                       |
+| `AOT_SO_PROFILE_CALLS`, `MALI_SO_PROFILE_CALLS`, `MALI_LIFTED_PROFILE_CALLS`                                      | Profile calls (implies stackframes).                                              |
+| `AOT_SO_PROFILE_TOP_N` / `MALI_SO_PROFILE_TOP_N`                                                                  | Set profile top-N (implies record+profile).                                       |
+| `MALI_SO_TRACE_STD` / `AOT_SO_TRACE_STD`                                                                          | Do not suppress `std::__1` frames in traces.                                      |
+| `AOT_SO_RING` / `MALI_SO_RING`                                                                                    | Enable the 8192-entry call ring buffer.                                           |
+| `AOT_SO_NO_RING` / `MALI_SO_NO_RING`                                                                              | Disable the ring buffer.                                                          |
+| `AOT_SO_TRACE_BB` / `MALI_SO_TRACE_BB`                                                                            | Basic-block trace: `all`/`*` or comma/space-separated hex RVAs/VAs.               |
+| `AOT_SO_TRACE_BB_DUMP_EXIT`                                                                                       | Dump the BB ring at exit.                                                         |
 
 #### Worked examples
 
@@ -494,7 +494,145 @@ present) `r54p3_lift_libcpp`.
 
 ---
 
-## 5. CI build reference
+## 5. `diff_runner` — Single-Function Differential Runner
+
+**Directory:** `diff_runner/`
+**Purpose:** A standalone unit-function differential harness that compares
+**`bionic2llvm` AOT/JIT execution on x86-64** against **reference AArch64
+ execution under `qemu-aarch64-static`** for a single function inside an AArch64
+shared library (e.g. `ddk/libGLES_mali.so`).
+
+Both backends construct the identical guest address space:
+- `libGLES_mali.so` mapped via `PT_LOAD` at `0x400000000` with identical
+  `R_AARCH64_RELATIVE` relocations.
+- Guest stack at `0x700000000` (8 MiB, default `sp = 0x7007f0000`).
+- TLS at `0x701000000` (64 KiB, `tpidr_el0 = 0x701001000`).
+- Pre-populated / watched regions (`--mem`, `--watch`) at identical guest addresses.
+
+`aot_unit_runner` loads `libmali_jit.so` (`mali_jit_init_session` +
+`mali_jit_compile_subgraph`) to lift and run the target RVA on x86-64.
+`qemu_unit_harness` is a freestanding static AArch64 ELF (raw Linux syscalls, no
+libc/sysroot) that runs the original AArch64 code via an inline-assembly
+trampoline under `qemu-aarch64-static`. `diff_runner.py` compares AAPCS64 return
+registers (`x0`, `x1`, `v0..v7`), callee-saved GPRs (`x19..x28`), `sp`, and all
+watched memory regions, emitting JSON from each backend.
+
+### 5.1 Targets / build rules (`diff_runner/CMakeLists.txt`)
+
+| Target | Type | Produced artifact | Notes |
+|--------|------|-------------------|-------|
+| `aot_unit_runner` | executable | `aot_unit_runner` | Host x86-64 runner; links `dl`, `-Wl,--export-dynamic`. **Always built.** |
+| `qemu_unit_harness_bin` | custom target (ALL) | `qemu_unit_harness` | Freestanding AArch64 harness. Built with `clang + ld.lld` if both found, else `aarch64-linux-gnu-gcc`, else skipped with a status message. |
+
+`diff_runner` is a **separate CMake project** (`project(bionic2llvm_diff_runner
+C CXX)`); it is not part of the top-level `oracles/CMakeLists.txt` build.
+
+### 5.2 Building
+
+```bash
+# 1. Host aot_unit_runner (+ qemu_unit_harness if a cross toolchain is on PATH)
+cmake -S diff_runner -B diff_runner/build
+cmake --build diff_runner/build
+
+# 2. If using the clang+lld bundled inside llvm-mingw (or any clang with ld.lld):
+CLANG_AARCH64=/path/to/llvm-mingw/bin/clang \
+  bash diff_runner/build_qemu_harness.sh diff_runner/build/qemu_unit_harness
+```
+
+`build_qemu_harness.sh` tries, in order: `$CLANG_AARCH64` (must be executable),
+then `clang` + `ld.lld` on `PATH`, then `aarch64-linux-gnu-gcc`. Output path is
+`$1` or `build/qemu_unit_harness`.
+
+### 5.3 `diff_runner.py` — the orchestrator (all flags)
+
+| Flag | Argument | Default | Description |
+|------|----------|---------|-------------|
+| `--so` | `<path>` | *(required)* | AArch64 shared library (e.g. `ddk/libGLES_mali.so`). |
+| `--rva` | `<hex>` | *(required)* | Hex RVA of the target function. |
+| `--aot-runner` | `<path>` | `./build/aot_unit_runner` | Path to the host `aot_unit_runner`. |
+| `--jit-lib` | `<path>` | *(required)* | Path to `libmali_jit.so`. |
+| `--cache-dir` | `<dir>` | `.diff_jit_cache` | JIT cache dir (must be on an executable filesystem). |
+| `--max-funcs` | `<int>` | `16` | Max functions in the JIT subgraph. |
+| `--max-depth` | `<int>` | `2` | Max call depth in the JIT subgraph. |
+| `--qemu` | `<path>` | `qemu-aarch64-static` | Path to the qemu-aarch64 binary. |
+| `--qemu-sysroot` | `<dir>` | `""` | Optional `-L` sysroot for a dynamically linked harness. |
+| `--qemu-harness` | `<path>` | `./build/qemu_unit_harness` | Path to the AArch64 harness. |
+| `--sp` | `<hex>` | `""` | Initial guest SP (backend default `0x7007f0000`). |
+| `--reg` | `name=value` | `[]` (repeatable) | Register init, e.g. `x0=0x1234` or `v0=001122...`. |
+| `--mem` | `<hex_addr>:<hex_bytes>` | `[]` (repeatable) | Pre-populated memory region. |
+| `--watch` | `<hex_addr>:<dec_len>` | `[]` (repeatable) | Watch-only memory region. |
+| `--check-gprs` | `<csv>` | `0,1,19,20,21,22,23,24,25,26,27,28` | GPR indices to compare (AAPCS64 return + callee-saved). |
+| `--check-vecs` | `<csv>` | `0,1,2,3,4,5,6,7` | SIMD vector indices to compare (`v0..v7`). |
+| `--strict-scratch` | — | off | Also compare caller-saved scratch GPRs `x0..x28` and `v0..v31`. |
+| `--fuzz` | `<int>` | `0` | Run N randomized input trials on `--fuzz-regs`. |
+| `--fuzz-regs` | `<csv>` | `x0,x1` | GPRs to randomize in `--fuzz` mode. |
+| `--seed` | `<int>` | `42` | PRNG seed for `--fuzz` mode. |
+| `--timeout` | `<int>` | `30` | Per-run timeout in seconds. |
+
+`--fuzz` uses edge values `[0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF,
+0xFFFFFFFFFFFFFFFF]` for the first trials, then random 64-bit values. Each trial
+runs both backends and diffs the selected registers/memory; exit is non-zero if
+any trial fails or diverges.
+
+### 5.4 `aot_unit_runner` / `qemu_unit_harness` flags (shared `diff_case.h` parser)
+
+Both binaries accept the same core arguments (the harness additionally tolerates
+and ignores `--jit-lib` / `--cache-dir` / `--max-funcs` / `--max-depth`, which are
+AOT-only):
+
+| Flag | Argument | Description |
+|------|----------|-------------|
+| `--so` | `<path>` | AArch64 shared library (required). |
+| `--rva` | `<hex>` | Target function RVA (required, non-zero). |
+| `--jit-lib` | `<path>` | `libmali_jit.so` (required by `aot_unit_runner`). |
+| `--cache-dir` | `<dir>` | JIT cache dir. |
+| `--max-funcs` | `<int>` | Max JIT subgraph functions (default `16`). |
+| `--max-depth` | `<int>` | Max JIT call depth (default `2`). |
+| `--sp` | `<hex>` | Initial guest SP. |
+| `--x<N>` | `<hex>` | Set GPR `x<N>` (`N` in `0..30`). |
+| `--v<N>` | `<hex bytes>` | Set SIMD register `v<N>` (`N` in `0..31`, up to 16 bytes). |
+| `--mem` | `<hex_addr>:<hex_bytes>` | Pre-populated memory (max 32 regions). |
+| `--watch` | `<hex_addr>:<dec_len>` | Watch-only memory. |
+
+There are **no environment variables** read by `diff_runner` itself; the JIT
+cache and `libmali_jit.so` it loads honor the `MALI_AOT_*` variables documented
+in §2.2/§2.4 (e.g. `MALI_AOT_JIT_NO_CACHE`, `MALI_AOT_JIT_VERBOSE`).
+
+### 5.5 Worked examples
+
+```bash
+# Single test case with explicit registers and memory
+python3 diff_runner/diff_runner.py \
+  --so ddk/libGLES_mali.so \
+  --rva 0x2e99cd0 \
+  --aot-runner diff_runner/build/aot_unit_runner \
+  --jit-lib build/libmali_jit.so \
+  --cache-dir .diff_jit_cache \
+  --qemu /path/to/qemu-aarch64-static \
+  --qemu-harness diff_runner/build/qemu_unit_harness \
+  --reg x0=0x810001000 --reg x1=0x810001100 --reg x8=0x810001200 \
+  --mem 0x810001000:f0ff0000000000001000000000000000 \
+  --mem 0x810001100:50000000000000001000000000000000 \
+  --watch 0x810001200:16
+
+# Differential fuzzing: 20 randomized + edge-case inputs on x0, x1
+python3 diff_runner/diff_runner.py \
+  --so ddk/libGLES_mali.so \
+  --rva 0x2daec00 \
+  --aot-runner diff_runner/build/aot_unit_runner \
+  --jit-lib build/libmali_jit.so \
+  --qemu /path/to/qemu-aarch64-static \
+  --qemu-harness diff_runner/build/qemu_unit_harness \
+  --fuzz 20 --fuzz-regs x0,x1 --seed 7
+
+# Strict mode: compare all GPRs and vectors, longer timeout
+python3 diff_runner/diff_runner.py --so ddk/libGLES_mali.so --rva 0x2e99cd0 \
+  --jit-lib build/libmali_jit.so --strict-scratch --timeout 120
+```
+
+---
+
+## 6. CI build reference
 
 `.github/workflows/panthor-r54p3-oracle-{bookworm,trixie}.yml` build the
 `panthor_r54p3_oracle` target inside Debian containers with LLVM 21 from
