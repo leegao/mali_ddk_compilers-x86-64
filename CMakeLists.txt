@@ -269,7 +269,25 @@ if(LLVM21_LINK_LIBS)
         "${VULKAN_INCLUDE_DIR}"
     )
     set_target_properties(panthor_r54p3_oracle PROPERTIES ENABLE_EXPORTS ON)
-    target_link_libraries(panthor_r54p3_oracle PRIVATE valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
+    target_link_libraries(panthor_r54p3_oracle PRIVATE mali_trace valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
 endif()
+
+add_library(mali_trace STATIC
+    oracle_runtime/trace/trace_classifier.cpp
+    oracle_runtime/trace/trace_recorder.cpp
+    oracle_runtime/trace/trace_model.cpp
+    oracle_runtime/trace/trace_emitters.cpp
+)
+target_include_directories(mali_trace PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+)
+target_compile_options(mali_trace PRIVATE -O2 -Wall -fPIC)
+
+enable_testing()
+add_executable(test_mali_trace
+    tests/test_mali_trace.cpp
+)
+target_link_libraries(test_mali_trace PRIVATE mali_trace pthread)
+add_test(NAME test_mali_trace COMMAND test_mali_trace)
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)

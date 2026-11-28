@@ -18,6 +18,7 @@
 #define AOT_SO_DEBUG_RECORD_STACKFRAMES (1U << 0)
 #define AOT_SO_DEBUG_TRACE_CALLS        (1U << 1)
 #define AOT_SO_DEBUG_PROFILE_CALLS      (1U << 2)
+#define AOT_SO_DEBUG_COMPILER_TRACE     (1U << 3)
 #define AOT_SO_MAX_CALL_FRAMES          128U
 #define AOT_SO_MAX_PROFILE_FUNCS        16384U
 
@@ -63,6 +64,8 @@ void aot_so_dump_bb_ring(FILE* out);
 void aot_so_bb_ring_reset(void);
 void aot_so_warn_jt_miss(uint64_t fn_va, uint64_t br_va, uint64_t target_va);
 extern uint64_t g_aot_so_trace_bb_target;
+void mali_trace_on_fn_enter(uint64_t fn_va, uint64_t arg0, uint64_t arg1) __attribute__((weak));
+void mali_trace_on_fn_exit(uint64_t fn_va) __attribute__((weak));
 
 } // extern "C"
 
@@ -409,6 +412,13 @@ void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
         aot_so_prof_detail::g_so_call_depth, 0U);
     uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) return;
+    if (flags & AOT_SO_DEBUG_COMPILER_TRACE) {
+        if (mali_trace_on_fn_enter) {
+            auto* raw_cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+            mali_trace_on_fn_enter(fn_va, raw_cpu ? raw_cpu->x[0] : 0ULL, raw_cpu ? raw_cpu->x[1] : 0ULL);
+        }
+        if ((flags & ~AOT_SO_DEBUG_COMPILER_TRACE) == 0U) return;
+    }
 
     fn_name = aot_so_resolve_debug_name(fn_va, fn_name);
     auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
@@ -533,6 +543,13 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
     aot_so_prof_detail::ring_record(fn_va,
         static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
         aot_so_prof_detail::g_so_call_depth > 0U ? aot_so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
+
+    if (flags & AOT_SO_DEBUG_COMPILER_TRACE) {
+        if (mali_trace_on_fn_exit) {
+            mali_trace_on_fn_exit(fn_va);
+        }
+        if ((flags & ~AOT_SO_DEBUG_COMPILER_TRACE) == 0U) return;
+    }
 
     fn_name = aot_so_resolve_debug_name(fn_va, fn_name);
     auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);

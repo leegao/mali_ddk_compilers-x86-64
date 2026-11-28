@@ -1,0 +1,106 @@
+# mali-trace High-Level Pass Timeline | shader=etc2_astc_enc.spv | total=25066.60 ms | ISA=9808 insns
+# Seq  Layer        Pass Name                        Status     Time(us)  Share   IR Size (Before -> After)
+-----------------------------------------------------------------------------------------------------------
+#01    SPIR2LIR     SPIR2LIR::convert_module         RAN       7910914.1  31.6%   -
+#02    CMPBE-LIR    legalize_cfg                     RAN         92285.0   0.4%   53426 -> 53582 LIRNodes (3134 BB)
+#03    CMPBE-LIR    CompilerDriver                   RAN         43476.4   0.2%   -
+#04    CMPBE-LIR    split_blocks                     RAN         23179.2   0.1%   -
+#05    CMPBE-LIR    CompilerDriver                   RAN         36484.7   0.1%   -
+#06    CMPBE-LIR    optimize_memcpy                  RAN         17026.0   0.1%   -
+#07    CMPBE-LIR    CompilerDriver                   RAN          9592.5   0.0%   -
+#08    CMPBE-LIR    inline_functions                 RAN          9536.7   0.0%   -
+#09    CMPBE-LIR    CompilerDriver                   RAN          2955.6   0.0%   -
+#10    CMPBE-LIR    tls2alloca                       RAN          2946.7   0.0%   -
+#11    CMPBE-LIR    CompilerDriver                   RAN        268072.3   1.1%   -
+#12    CMPBE-LIR    mem2reg                          RAN        198965.1   0.8%   53209 -> 50765 LIRNodes (3196 BB)
+#13    CMPBE-LIR    CompilerDriver                   RAN        137964.1   0.6%   -
+#14    CMPBE-LIR    shrink_phis                      RAN         70032.7   0.3%   50765 -> 50767 LIRNodes (3196 BB)
+#15    CMPBE-LIR    CompilerDriver                   RAN          9595.5   0.0%   -
+#16    CMPBE-LIR    pre_expand_optimize              RAN          9560.2   0.0%   -
+#17    CMPBE-LIR    CompilerDriver                   RAN        305922.5   1.2%   -
+#18    CMPBE-LIR    simplify_nodes                   RAN        240062.3   1.0%   50767 -> 50714 LIRNodes (3196 BB)
+#19    CMPBE-LIR    CompilerDriver                   RAN        145833.6   0.6%   -
+#20    CMPBE-LIR    split_vector_combine             RAN         76918.3   0.3%   50714 -> 50714 LIRNodes (3196 BB)
+#21    CMPBE-LIR    CompilerDriver                   RAN        142753.8   0.6%   -
+#22    CMPBE-LIR    narrow_tl_wl                     RAN         75465.7   0.3%   50714 -> 50714 LIRNodes (3196 BB)
+#23    CMPBE-LIR    CompilerDriver                   RAN        922302.3   3.7%   -
+#24    CMPBE-LIR    alloca2const                     RAN        804217.1   3.2%   50714 -> 50829 LIRNodes (3196 BB)
+#25    CMPBE-LIR    CompilerDriver                   RAN        110579.2   0.4%   -
+#26    CMPBE-LIR    constant_fold_blocks             RAN         30716.3   0.1%   8757 -> 7156 LIRNodes (2387 BB)
+#27    CMPBE-LIR    CompilerDriver                   RAN         70373.6   0.3%   -
+#28    CMPBE-LIR    optimize_basic_block_sequences   RAN         44253.4   0.2%   6732 -> 6732 LIRNodes (1157 BB)
+#29    CMPBE-LIR    CompilerDriver                   RAN         10695.2   0.0%   -
+#30    CMPBE-LIR    optimize_basic_block_joins       RAN          9284.0   0.0%   -
+#31    CMPBE-LIR    CompilerDriver                   RAN          2204.4   0.0%   -
+#32    CMPBE-LIR    forward_tls_const                RAN          1938.5   0.0%   -
+#33    CMPBE-LIR    CompilerDriver                   RAN       4537754.0  18.1%   -
+#34    CMPBE-LIR    loop_unroll                      RAN       4518626.2  18.0%   6573 -> 21915 LIRNodes (4161 BB)
+#35    CMPBE-LIR    CompilerDriver                   RAN         71558.4   0.3%   -
+#36    CMPBE-LIR    constant_fold_blocks             RAN         41197.0   0.2%   21915 -> 21915 LIRNodes (4161 BB)
+#37    CMPBE-LIR    CompilerDriver                   RAN         84894.2   0.3%   -
+#38    CMPBE-LIR    optimize_basic_block_sequences   RAN         64084.1   0.3%   21915 -> 21915 LIRNodes (1742 BB)
+#39    CMPBE-LIR    CompilerDriver                   RAN          7786.1   0.0%   -
+#40    CMPBE-LIR    optimize_basic_block_joins       RAN          6828.9   0.0%   -
+#41    CMPBE-LIR    CompilerDriver                   RAN        106737.1   0.4%   -
+#42    CMPBE-LIR    cse_nodes                        RAN         86279.4   0.3%   21915 -> 21915 LIRNodes (1741 BB)
+#43    CMPBE-LIR    CompilerDriver                   RAN         96007.0   0.4%   -
+#44    CMPBE-LIR    simplify_nodes                   RAN         76380.0   0.3%   20248 -> 16805 LIRNodes (1741 BB)
+#45    CMPBE-LIR    CompilerDriver                   RAN         43390.9   0.2%   -
+#46    CMPBE-LIR    mem2reg                          RAN         28714.9   0.1%   16805 -> 15275 LIRNodes (1741 BB)
+#47    CMPBE-LIR    CompilerDriver                   RAN        216628.0   0.9%   -
+#48    CMPBE-LIR    remove_dead_code                 RAN        203980.8   0.8%   15275 -> 15293 LIRNodes (1741 BB)
+#49    CMPBE-LIR    CompilerDriver                   RAN         27177.4   0.1%   -
+#50    CMPBE-LIR    shrink_phis                      RAN         14380.3   0.1%   15278 -> 15278 LIRNodes (1741 BB)
+#51    CMPBE-LIR    CompilerDriver                   RAN         27253.9   0.1%   -
+#52    CMPBE-LIR    narrow_tl_wl                     RAN         13840.7   0.1%   15278 -> 15278 LIRNodes (1741 BB)
+#53    CMPBE-LIR    CompilerDriver                   RAN         67079.7   0.3%   -
+#54    CMPBE-LIR    simplify_nodes                   RAN         54482.6   0.2%   15278 -> 14721 LIRNodes (1741 BB)
+#55    CMPBE-LIR    CompilerDriver                   RAN         34934.0   0.1%   -
+#56    CMPBE-LIR    reassociate_nodes                RAN         22289.0   0.1%   14721 -> 14721 LIRNodes (1741 BB)
+#57    CMPBE-LIR    CompilerDriver                   RAN         27401.0   0.1%   -
+#58    CMPBE-LIR    remove_undefs                    RAN         13941.2   0.1%   14721 -> 14721 LIRNodes (1741 BB)
+#59    CMPBE-LIR    CompilerDriver                   RAN         24933.3   0.1%   -
+#60    CMPBE-LIR    coalesce_fifo_attributes         RAN         12627.0   0.1%   14721 -> 14721 LIRNodes (1741 BB)
+#61    CMPBE-LIR    CompilerDriver                   RAN        446238.8   1.8%   -
+#62    CMPBE-LIR    cmpbep_noperspective_interpolation RAN             2.6   0.0%   -
+#63    CMPBE-LIR    CompilerDriver                   RAN          3024.9   0.0%   -
+#64    CMPBE-LIR    program_metadata_pass            RAN          3017.5   0.0%   -
+#65    CMPBE-LIR    CompilerDriver                   RAN          1271.8   0.0%   -
+#66    CMPBE-LIR    inline_functions                 RAN          1264.1   0.0%   -
+#67    CMPBE-LIR    CompilerDriver                   RAN         39552.3   0.2%   -
+#68    CMPBE-LIR    conditional_select               RAN         27102.8   0.1%   14721 -> 14761 LIRNodes (1685 BB)
+#69    CMPBE-LIR    CompilerDriver                   RAN         42571.5   0.2%   -
+#70    CMPBE-LIR    constant_fold_blocks             RAN         26727.8   0.1%   14730 -> 13922 LIRNodes (1489 BB)
+#71    CMPBE-LIR    CompilerDriver                   RAN         28043.0   0.1%   -
+#72    CMPBE-LIR    range_analysis                   RAN         12812.0   0.1%   13478 -> 13478 LIRNodes (1489 BB)
+#73    CMPBE-LIR    CompilerDriver                   RAN         29046.6   0.1%   -
+#74    CMPBE-LIR    optimize_precision               RAN         17869.4   0.1%   13478 -> 13478 LIRNodes (1489 BB)
+#75    CMPBE-LIR    CompilerDriver                   RAN        154750.8   0.6%   -
+#76    CMPBE-LIR    remove_dead_code                 RAN        143503.1   0.6%   13478 -> 13478 LIRNodes (1489 BB)
+#77    CMPBE-LIR    CompilerDriver                   RAN         25153.4   0.1%   -
+#78    CMPBE-LIR    shrink_phis                      RAN         14000.6   0.1%   13478 -> 13480 LIRNodes (1489 BB)
+#79    CMPBE-LIR    CompilerDriver                   RAN         59766.8   0.2%   -
+#80    CMPBE-LIR    simplify_nodes                   RAN         47580.9   0.2%   13480 -> 13480 LIRNodes (1489 BB)
+#81    CMPBE-LIR    CompilerDriver                   RAN         29344.6   0.1%   -
+#82    CMPBE-LIR    reassociate_nodes                RAN         18512.7   0.1%   13480 -> 13480 LIRNodes (1489 BB)
+#83    CMPBE-LIR    CompilerDriver                   RAN          8526.7   0.0%   -
+#84    CMPBE-LIR    normalize_before_llvm            RAN          7922.7   0.0%   -
+#85    CMPBE-LIR    CompilerDriver                   RAN           717.3   0.0%   -
+#86    CMPBE-LIR    spirv_addr_alloc                 RAN           707.8   0.0%   -
+#87    CMPBE-LIR    CompilerDriver                   RAN         27550.7   0.1%   -
+#88    CMPBE-LIR    vectorizer                       RAN         15093.1   0.1%   14670 -> 14670 LIRNodes (1489 BB)
+#89    CMPBE-LIR    CompilerDriver                   RAN         73012.9   0.3%   -
+#90    LIR2LLVM     DummyModulePass                  RAN             0.0   0.0%   -
+#91    LLVM-NewPM   mali-simplifycfg                 RAN         46534.5   0.2%   -
+#92    LLVM-NewPM   MaliScalarizer                   RAN         64580.0   0.3%   -
+#93    LLVM-NewPM   DCEPass                          RAN          4408.4   0.0%   -
+#94    LLVM-NewPM   GVNPass                          RAN        552067.2   2.2%   -
+#95    LLVM-NewPM   MaliTexGatherOptimize            RAN            25.1   0.0%   -
+#96    LLVM-NewPM   MaliOptimizeNode                 RAN          4268.1   0.0%   -
+#97    LLVM-NewPM   MaliIC                           RAN        376958.4   1.5%   -
+#98    LLVM-NewPM   mali-simplifycfg                 RAN         39314.3   0.2%   -
+#99    LLVM-NewPM   GVNPass                          RAN        276331.0   1.1%   -
+#100    LLVM-NewPM   mali-loop-schedule               RAN          2996.9   0.0%   -
+#101    LLVM-NewPM   LoopUnrollPass                   RAN         27130.0   0.1%   -
+#102    LLVM-NewPM   MaliIC                           RAN             0.0   0.0%   -
+Layer Breakdown: SPIR2LIR 31.6% | CMPBE-LIR 62.9% | LIR2LLVM 0.0% | LLVM-NewPM 5.6% | Valhall-MIR 0.0% | MBS2-Emit 0.0%

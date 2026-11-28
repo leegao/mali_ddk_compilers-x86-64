@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+#include "trace/trace_types.h"
 
 struct AOTCPUState;
 struct cmpbe_chunk_MBS2;
@@ -45,6 +46,7 @@ struct PassHookConfig {
     std::unordered_set<std::string> enabled_passes;
     bool has_explicit_pass_list = false;
     std::unordered_set<std::string> explicit_passes;
+    bool enable_trace = false;
     FILE* out_stream = stdout;
 };
 
@@ -57,6 +59,9 @@ void uninstall_pass_hooks(uint8_t* guest_image_base);
 
 /// Print all hookable r54p3 LIR, NewPM, and Valhall MachineFunction passes.
 void list_hookable_passes(FILE* out);
+
+/// Return declarative metadata for all hookable pass slots (used by mali_trace).
+std::vector<mali_trace::PassSlotMeta> get_hooked_pass_catalog();
 
 /// Set the sigjmp_buf target used by --stop-at to unwind cleanly out of guest compilation.
 void set_stop_at_jmp_buf(sigjmp_buf* env);

@@ -11,6 +11,7 @@
 #include "mali_icd_internal.h"
 #include "cmpbe_chunks.h"
 #include "r54p3_pass_hooks.h"
+#include "trace/trace_recorder.h"
 #include "generated/mali_aot_forwarders_autogen.h"
 #include "generated/r54p3_debug_symbols.h"
 
@@ -135,6 +136,7 @@ int host_dispatch_compile_and_deserialize_ex(
     sigjmp_buf stop_env;
     if (sigsetjmp(stop_env, 1) != 0) {
         r54p3_oracle::set_stop_at_jmp_buf(nullptr);
+        mali_trace::TraceRecorder::instance().unwind_all();
         return 0;
     }
     r54p3_oracle::set_stop_at_jmp_buf(&stop_env);

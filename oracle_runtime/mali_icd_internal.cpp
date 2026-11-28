@@ -1076,7 +1076,12 @@ static inline MaliJitFn mali_jit_lookup_fast(uint64_t target_va) {
     return nullptr;
 }
 
+extern "C" void mali_trace_mark_jit_rva(uint32_t rva) __attribute__((weak));
+
 static inline void mali_jit_insert_fast(uint64_t target_va, MaliJitFn fn) {
+    if (mali_trace_mark_jit_rva && target_va >= IMAGE_BASE && target_va < IMAGE_BASE + 0x20000000ULL) {
+        mali_trace_mark_jit_rva(static_cast<uint32_t>(target_va - IMAGE_BASE));
+    }
     if (!fn || target_va == 0) return;
     uint32_t h = static_cast<uint32_t>(((target_va - IMAGE_BASE) >> 2) * 0x9E3779B1U) & (kMaliJitFastCacheSize - 1);
     for (size_t probe = 0; probe < kMaliJitFastCacheSize; ++probe) {

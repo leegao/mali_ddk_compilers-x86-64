@@ -1,5 +1,6 @@
 #define CMPBE_LAYOUT_R54P3 1
 #include "r54p3_pass_hooks.h"
+#include "trace/trace_recorder.h"
 #include "mali_icd_internal.h"
 #include "cmpbe_chunks.h"
 #include "generated/mali_aot_forwarders_autogen.h"
@@ -404,6 +405,40 @@ void inspect_lir_function(const void* lir_func, int& out_bbs, int& out_nodes, st
     }
 }
 
+static mali_trace::CompilerLayer hook_kind_to_layer(HookKind k) {
+    switch (k) {
+        case HookKind::LirPass:         return mali_trace::CompilerLayer::CmpbeLir;
+        case HookKind::DummyModulePass: return mali_trace::CompilerLayer::Lir2Llvm;
+        case HookKind::NewPmModulePass:
+        case HookKind::NewPmFuncPass:   return mali_trace::CompilerLayer::LlvmNewPm;
+        case HookKind::MachineFuncPass: return mali_trace::CompilerLayer::ValhallMir;
+    }
+    return mali_trace::CompilerLayer::Unknown;
+}
+
+static void sample_lir_counts_fast(const PassHookSlot& slot, const void* ctx,
+                                   uint32_t& out_bbs, uint32_t& out_nodes) {
+    out_bbs = 0;
+    out_nodes = 0;
+    if (!is_plausible_guest_ptr(ctx)) return;
+    int bbs = 0, nodes = 0;
+    std::map<uint32_t, int> ops;
+    if (slot.lir_kind == 1u) {
+        const void* p28 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x28);
+        if (is_plausible_guest_ptr(p28)) {
+            const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p28) + 0xc8);
+            if (is_plausible_guest_ptr(r12)) {
+                const void* lir_func = *reinterpret_cast<const void* const*>(r12);
+                inspect_lir_function(lir_func, bbs, nodes, ops);
+            }
+        }
+    } else if (slot.lir_kind == 2u) {
+        inspect_lir_function(ctx, bbs, nodes, ops);
+    }
+    out_bbs = static_cast<uint32_t>(bbs);
+    out_nodes = static_cast<uint32_t>(nodes);
+}
+
 void emit_lir_stats(const PassHookState& st, const PassHookSlot& slot, const void* ctx) {
     const std::string& mode = st.cfg.emit_mode;
     const bool force_stop = pass_matches_stop(st.cfg, slot.name);
@@ -623,6 +658,7 @@ bool install_pass_hooks(const PassHookConfig& cfg, uint8_t* guest_image_base) {
     st.mir_step = 0;
 
     const bool need_hooks =
+        cfg.enable_trace ||
         cfg.emit_mode == "lir" || cfg.emit_mode == "ll" || cfg.emit_mode == "llvm-ir" ||
         cfg.emit_mode == "isa-ir" || cfg.emit_mode == "bisect" || cfg.emit_mode == "all" ||
         !cfg.stop_at_pass.empty() || !cfg.disabled_passes.empty() || cfg.has_explicit_pass_list;
@@ -659,6 +695,22 @@ void uninstall_pass_hooks(uint8_t* guest_image_base) {
         }
     }
     st.active = false;
+}
+
+std::vector<mali_trace::PassSlotMeta> get_hooked_pass_catalog() {
+    std::vector<PassHookSlot> slots;
+    init_default_slots(slots);
+    std::vector<mali_trace::PassSlotMeta> out;
+    out.reserve(slots.size());
+    for (size_t i = 0; i < slots.size(); ++i) {
+        mali_trace::PassSlotMeta m{};
+        m.slot_id = static_cast<uint32_t>(i);
+        m.name = slots[i].name;
+        m.layer = hook_kind_to_layer(slots[i].kind);
+        m.entry_rva = static_cast<uint32_t>(slots[i].patch_rva);
+        out.push_back(m);
+    }
+    return out;
 }
 
 void list_hookable_passes(FILE* out) {
@@ -809,15 +861,37 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
     const bool want_ll = (mode == "all" || mode == "ll" || mode == "llvm-ir" || mode == "bisect");
     const bool want_mir = (mode == "all" || mode == "isa-ir" || mode == "bisect");
 
+    const bool tracing = mali_trace::TraceRecorder::instance().is_active();
+
     if (slot.kind == HookKind::LirPass) {
         const void* ctx = reinterpret_cast<const void*>(cpu->x[0]);
         if (pass_is_disabled(st.cfg, slot.name)) {
+            if (tracing) {
+                mali_trace::TraceRecorder::instance().on_pass_begin(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::CmpbeLir, 0, 0, true);
+                mali_trace::TraceRecorder::instance().on_pass_end(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::CmpbeLir, 0, 0, true, false);
+            }
             cpu->x[0] = 0;
             return true;
+        }
+        uint32_t bbs_before = 0, nodes_before = 0;
+        if (tracing) {
+            sample_lir_counts_fast(slot, ctx, bbs_before, nodes_before);
+            mali_trace::TraceRecorder::instance().on_pass_begin(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::CmpbeLir, bbs_before, nodes_before, false);
         }
         aot_indirect_dispatch(cpu, slot.orig_va);
         ++st.lir_step;
         emit_lir_stats(st, slot, ctx);
+        const bool will_stop = pass_matches_stop(st.cfg, slot.name);
+        if (tracing) {
+            uint32_t bbs_after = 0, nodes_after = 0;
+            sample_lir_counts_fast(slot, ctx, bbs_after, nodes_after);
+            mali_trace::TraceRecorder::instance().on_pass_end(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::CmpbeLir,
+                bbs_after, nodes_after, false, will_stop);
+        }
         trigger_stop_if_needed(st, slot.name);
         return true;
     }
@@ -825,6 +899,7 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
     if (slot.kind == HookKind::DummyModulePass) {
         const void* mod = reinterpret_cast<const void*>(cpu->x[1]);
         const bool stop_lir2llvm = pass_matches_stop(st.cfg, "lir2llvm");
+        uint32_t dummy_bbs_in = 0, dummy_insts_in = 0;
         if (want_ll || mode == "lir" || stop_lir2llvm) {
             std::string ir = dump_guest_module(cpu, mod);
             if (mode == "bisect") {
@@ -844,8 +919,18 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
                 trigger_stop_if_needed(st, "lir2llvm");
             }
         }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_begin(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::Lir2Llvm,
+                dummy_bbs_in, dummy_insts_in, false);
+        }
         aot_indirect_dispatch(cpu, slot.orig_va);
         const bool stop_dummy = pass_matches_stop(st.cfg, "DummyModulePass");
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_end(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::Lir2Llvm,
+                0, 0, false, stop_dummy);
+        }
         if (want_ll || stop_dummy) {
             std::string ir = dump_guest_module(cpu, mod);
             if (mode == "bisect") {
@@ -872,25 +957,36 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
         uint64_t sret_ptr = cpu->x[8];
         const void* ir_unit = reinterpret_cast<const void*>(cpu->x[1]);
         if (pass_is_disabled(st.cfg, slot.name)) {
-            // PreservedAnalyses::all() has SmallPtrSet with AllAnalysesKey sentinel.
-            // Safely clear sret struct to preserve-none if non-null (conservative, valid).
+            if (tracing) {
+                mali_trace::TraceRecorder::instance().on_pass_begin(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, true);
+                mali_trace::TraceRecorder::instance().on_pass_end(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, true, false);
+            }
             if (sret_ptr) {
                 std::memset(reinterpret_cast<void*>(sret_ptr), 0, 64);
             }
             cpu->x[0] = sret_ptr;
             return true;
         }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_begin(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, false);
+        }
         aot_indirect_dispatch(cpu, slot.orig_va);
         const bool force_stop = pass_matches_stop(st.cfg, slot.name);
+        uint32_t npm_bbs = 0, npm_insts = 0;
         if (want_ll || force_stop) {
             std::string ir = (slot.kind == HookKind::NewPmModulePass)
                 ? dump_guest_module(cpu, ir_unit)
                 : dump_guest_function(cpu, ir_unit);
             ++st.npm_step;
+            int bbs = 0, insts = 0;
+            std::string hist;
+            summarize_llvm_ir(ir, bbs, insts, hist);
+            npm_bbs = static_cast<uint32_t>(bbs);
+            npm_insts = static_cast<uint32_t>(insts);
             if (mode == "bisect") {
-                int bbs = 0, insts = 0;
-                std::string hist;
-                summarize_llvm_ir(ir, bbs, insts, hist);
                 std::fprintf(out, "[BISECT:NEWPM] step=%02d pass=%s bbs=%d insts=%d hist=%s\n",
                              st.npm_step, slot.name, bbs, insts, hist.c_str());
                 std::fflush(out);
@@ -899,9 +995,14 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
                              slot.name, ir.size(), ir.c_str());
                 std::fflush(out);
             }
-            if (force_stop) {
-                trigger_stop_if_needed(st, slot.name);
-            }
+        }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_end(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm,
+                npm_bbs, npm_insts, false, force_stop);
+        }
+        if (force_stop) {
+            trigger_stop_if_needed(st, slot.name);
         }
         return true;
     }
@@ -909,19 +1010,32 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
     if (slot.kind == HookKind::MachineFuncPass) {
         const void* mf = reinterpret_cast<const void*>(cpu->x[1]);
         if (pass_is_disabled(st.cfg, slot.name)) {
+            if (tracing) {
+                mali_trace::TraceRecorder::instance().on_pass_begin(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::ValhallMir, 0, 0, true);
+                mali_trace::TraceRecorder::instance().on_pass_end(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::ValhallMir, 0, 0, true, false);
+            }
             cpu->x[0] = 0;
             return true;
+        }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_begin(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::ValhallMir, 0, 0, false);
         }
         aot_indirect_dispatch(cpu, slot.orig_va);
         uint64_t changed = cpu->x[0] & 1ULL;
         const bool force_stop = pass_matches_stop(st.cfg, slot.name);
+        uint32_t mir_bbs = 0, mir_insts = 0;
         if (want_mir || force_stop) {
             std::string mir = dump_guest_machine_function(cpu, mf);
             ++st.mir_step;
+            int mbbs = 0, mis = 0;
+            std::string hist;
+            summarize_mir(mir, mbbs, mis, hist);
+            mir_bbs = static_cast<uint32_t>(mbbs);
+            mir_insts = static_cast<uint32_t>(mis);
             if (mode == "bisect") {
-                int mbbs = 0, mis = 0;
-                std::string hist;
-                summarize_mir(mir, mbbs, mis, hist);
                 std::fprintf(out, "[BISECT:MIR] step=%02d pass=%s bbs=%d insts=%d hist=%s\n",
                              st.mir_step, slot.name, mbbs, mis, hist.c_str());
                 std::fflush(out);
@@ -930,9 +1044,14 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
                              slot.name, mir.size(), static_cast<unsigned long long>(changed), mir.c_str());
                 std::fflush(out);
             }
-            if (force_stop) {
-                trigger_stop_if_needed(st, slot.name);
-            }
+        }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_end(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::ValhallMir,
+                mir_bbs, mir_insts, false, force_stop);
+        }
+        if (force_stop) {
+            trigger_stop_if_needed(st, slot.name);
         }
         return true;
     }

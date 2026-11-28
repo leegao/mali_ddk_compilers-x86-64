@@ -1,0 +1,1316 @@
+digraph mali_compiler_trace {
+  rankdir=LR;
+  node [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled"];
+  edge [fontname="DejaVu Sans", fontsize=9];
+  subgraph cluster_pass_1 {
+    label="#1 SPIR2LIR::convert_module (22136 us)";
+    style="rounded,filled"; fillcolor="#eff6ff"; color="#2563eb";
+    v0 [label="SPIR2LIR::convert_module\n22136 us", fillcolor="#dbeafe", color="#2563eb"];
+    p1_minor [label="+154 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v0 -> p1_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_2 {
+    label="#2 legalize_cfg (37 us | BB=3->3 N=8->8)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v155 [label="legalize_cfg\n37 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p2_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v155 -> p2_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_3 {
+    label="#3 CompilerDriver (24 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v162 [label="CompilerDriver\n24 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p3_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v162 -> p3_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_4 {
+    label="#4 split_blocks (13 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v166 [label="split_blocks\n13 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p4_minor [label="+8 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v166 -> p4_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_5 {
+    label="#5 CompilerDriver (30 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v175 [label="CompilerDriver\n30 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p5_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v175 -> p5_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_6 {
+    label="#6 optimize_memcpy (19 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v180 [label="optimize_memcpy\n19 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p6_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v180 -> p6_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_7 {
+    label="#7 CompilerDriver (26 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v187 [label="CompilerDriver\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p7_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v187 -> p7_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_8 {
+    label="#8 inline_functions (21 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v191 [label="inline_functions\n21 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p8_minor [label="+13 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v191 -> p8_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_9 {
+    label="#9 CompilerDriver (39 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v205 [label="CompilerDriver\n39 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p9_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v205 -> p9_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_10 {
+    label="#10 tls2alloca (32 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v209 [label="tls2alloca\n32 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p10_minor [label="+20 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v209 -> p10_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_11 {
+    label="#11 CompilerDriver (203 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v230 [label="CompilerDriver\n203 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p11_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v230 -> p11_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_12 {
+    label="#12 mem2reg (174 us | BB=3->3 N=8->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v240 [label="mem2reg\n174 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p12_minor [label="+39 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v240 -> p12_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_13 {
+    label="#13 CompilerDriver (62 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v280 [label="CompilerDriver\n62 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p13_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v280 -> p13_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_14 {
+    label="#14 shrink_phis (35 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v286 [label="shrink_phis\n35 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p14_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v286 -> p14_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_15 {
+    label="#15 CompilerDriver (22 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v294 [label="CompilerDriver\n22 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p15_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v294 -> p15_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_16 {
+    label="#16 pre_expand_optimize (18 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v298 [label="pre_expand_optimize\n18 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p16_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v298 -> p16_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_17 {
+    label="#17 CompilerDriver (103 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v306 [label="CompilerDriver\n103 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p17_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v306 -> p17_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_18 {
+    label="#18 simplify_nodes (87 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v310 [label="simplify_nodes\n87 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p18_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v310 -> p18_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_19 {
+    label="#19 CompilerDriver (77 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v326 [label="CompilerDriver\n77 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p19_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v326 -> p19_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_20 {
+    label="#20 split_vector_combine (31 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v334 [label="split_vector_combine\n31 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p20_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v334 -> p20_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_21 {
+    label="#21 CompilerDriver (53 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v341 [label="CompilerDriver\n53 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p21_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v341 -> p21_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_22 {
+    label="#22 narrow_tl_wl (26 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v345 [label="narrow_tl_wl\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p22_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v345 -> p22_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_23 {
+    label="#23 CompilerDriver (43 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v352 [label="CompilerDriver\n43 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p23_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v352 -> p23_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_24 {
+    label="#24 alloca2const (26 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v356 [label="alloca2const\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p24_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v356 -> p24_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_25 {
+    label="#25 CompilerDriver (64 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v362 [label="CompilerDriver\n64 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p25_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v362 -> p25_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_26 {
+    label="#26 constant_fold_blocks (47 us | BB=3->3 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v366 [label="constant_fold_blocks\n47 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p26_minor [label="+13 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v366 -> p26_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_27 {
+    label="#27 CompilerDriver (77 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v380 [label="CompilerDriver\n77 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p27_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v380 -> p27_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_28 {
+    label="#28 optimize_basic_block_sequences (60 us | BB=3->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v384 [label="optimize_basic_block_sequences\n60 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p28_minor [label="+32 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v384 -> p28_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_29 {
+    label="#29 CompilerDriver (17 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v417 [label="CompilerDriver\n17 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p29_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v417 -> p29_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_30 {
+    label="#30 optimize_basic_block_joins (13 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v421 [label="optimize_basic_block_joins\n13 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p30_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v421 -> p30_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_31 {
+    label="#31 CompilerDriver (15 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v424 [label="CompilerDriver\n15 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p31_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v424 -> p31_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_32 {
+    label="#32 forward_tls_const (11 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v428 [label="forward_tls_const\n11 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p32_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v428 -> p32_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_33 {
+    label="#33 CompilerDriver (37 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v435 [label="CompilerDriver\n37 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p33_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v435 -> p33_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_34 {
+    label="#34 loop_unroll (23 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v439 [label="loop_unroll\n23 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p34_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v439 -> p34_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_35 {
+    label="#35 CompilerDriver (26 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v442 [label="CompilerDriver\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p35_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v442 -> p35_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_36 {
+    label="#36 constant_fold_blocks (12 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v446 [label="constant_fold_blocks\n12 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p36_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v446 -> p36_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_37 {
+    label="#37 CompilerDriver (26 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v449 [label="CompilerDriver\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p37_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v449 -> p37_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_38 {
+    label="#38 optimize_basic_block_sequences (12 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v453 [label="optimize_basic_block_sequences\n12 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p38_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v453 -> p38_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_39 {
+    label="#39 CompilerDriver (6 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v456 [label="CompilerDriver\n6 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p39_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v456 -> p39_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_40 {
+    label="#40 optimize_basic_block_joins (2 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v460 [label="optimize_basic_block_joins\n2 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p40_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v460 -> p40_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_41 {
+    label="#41 CompilerDriver (59 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v463 [label="CompilerDriver\n59 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p41_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v463 -> p41_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_42 {
+    label="#42 cse_nodes (45 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v467 [label="cse_nodes\n45 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p42_minor [label="+10 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v467 -> p42_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_43 {
+    label="#43 CompilerDriver (38 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v478 [label="CompilerDriver\n38 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p43_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v478 -> p43_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_44 {
+    label="#44 simplify_nodes (24 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v482 [label="simplify_nodes\n24 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p44_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v482 -> p44_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_45 {
+    label="#45 CompilerDriver (41 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v498 [label="CompilerDriver\n41 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p45_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v498 -> p45_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_46 {
+    label="#46 mem2reg (26 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v502 [label="mem2reg\n26 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p46_minor [label="+14 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v502 -> p46_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_47 {
+    label="#47 CompilerDriver (80 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v515 [label="CompilerDriver\n80 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p47_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v515 -> p47_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_48 {
+    label="#48 remove_dead_code (66 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v519 [label="remove_dead_code\n66 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p48_minor [label="+20 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v519 -> p48_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_49 {
+    label="#49 CompilerDriver (30 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v540 [label="CompilerDriver\n30 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p49_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v540 -> p49_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_50 {
+    label="#50 shrink_phis (16 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v544 [label="shrink_phis\n16 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p50_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v544 -> p50_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_51 {
+    label="#51 CompilerDriver (28 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v552 [label="CompilerDriver\n28 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p51_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v552 -> p51_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_52 {
+    label="#52 narrow_tl_wl (14 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v556 [label="narrow_tl_wl\n14 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p52_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v556 -> p52_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_53 {
+    label="#53 CompilerDriver (42 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v563 [label="CompilerDriver\n42 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p53_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v563 -> p53_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_54 {
+    label="#54 simplify_nodes (28 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v567 [label="simplify_nodes\n28 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p54_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v567 -> p54_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_55 {
+    label="#55 CompilerDriver (42 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v583 [label="CompilerDriver\n42 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p55_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v583 -> p55_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_56 {
+    label="#56 reassociate_nodes (27 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v587 [label="reassociate_nodes\n27 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p56_minor [label="+17 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v587 -> p56_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_57 {
+    label="#57 CompilerDriver (37 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v605 [label="CompilerDriver\n37 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p57_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v605 -> p57_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_58 {
+    label="#58 varying_precision (21 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v610 [label="varying_precision\n21 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p58_minor [label="+8 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v610 -> p58_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_59 {
+    label="#59 CompilerDriver (35 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v619 [label="CompilerDriver\n35 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p59_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v619 -> p59_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_60 {
+    label="#60 remove_undefs (21 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v623 [label="remove_undefs\n21 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p60_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v623 -> p60_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_61 {
+    label="#61 CompilerDriver (40 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v631 [label="CompilerDriver\n40 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p61_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v631 -> p61_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_62 {
+    label="#62 coalesce_fifo_attributes (24 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v638 [label="coalesce_fifo_attributes\n24 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p62_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v638 -> p62_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_63 {
+    label="#63 CompilerDriver (19749 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v648 [label="CompilerDriver\n19749 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p63_minor [label="+34 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v648 -> p63_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_64 {
+    label="#64 cmpbep_noperspective_interpolation (4 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v683 [label="cmpbep_noperspective_interpolation\n4 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p64_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v683 -> p64_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_65 {
+    label="#65 CompilerDriver (15 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v687 [label="CompilerDriver\n15 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p65_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v687 -> p65_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_66 {
+    label="#66 program_metadata_pass (11 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v691 [label="program_metadata_pass\n11 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p66_minor [label="+11 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v691 -> p66_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_67 {
+    label="#67 CompilerDriver (18 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v703 [label="CompilerDriver\n18 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p67_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v703 -> p67_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_68 {
+    label="#68 inline_functions (13 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v708 [label="inline_functions\n13 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p68_minor [label="+13 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v708 -> p68_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_69 {
+    label="#69 CompilerDriver (46 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v722 [label="CompilerDriver\n46 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p69_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v722 -> p69_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_70 {
+    label="#70 conditional_select (31 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v726 [label="conditional_select\n31 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p70_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v726 -> p70_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_71 {
+    label="#71 CompilerDriver (27 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v729 [label="CompilerDriver\n27 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p71_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v729 -> p71_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_72 {
+    label="#72 constant_fold_blocks (12 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v733 [label="constant_fold_blocks\n12 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p72_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v733 -> p72_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_73 {
+    label="#73 CompilerDriver (30 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v736 [label="CompilerDriver\n30 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p73_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v736 -> p73_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_74 {
+    label="#74 range_analysis (16 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v740 [label="range_analysis\n16 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p74_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v740 -> p74_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_75 {
+    label="#75 CompilerDriver (38 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v747 [label="CompilerDriver\n38 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p75_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v747 -> p75_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_76 {
+    label="#76 optimize_precision (24 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v751 [label="optimize_precision\n24 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p76_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v751 -> p76_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_77 {
+    label="#77 CompilerDriver (74 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v759 [label="CompilerDriver\n74 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p77_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v759 -> p77_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_78 {
+    label="#78 remove_dead_code (60 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v763 [label="remove_dead_code\n60 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p78_minor [label="+20 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v763 -> p78_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_79 {
+    label="#79 CompilerDriver (34 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v784 [label="CompilerDriver\n34 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p79_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v784 -> p79_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_80 {
+    label="#80 shrink_phis (16 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v792 [label="shrink_phis\n16 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p80_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v792 -> p80_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_81 {
+    label="#81 CompilerDriver (43 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v800 [label="CompilerDriver\n43 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p81_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v800 -> p81_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_82 {
+    label="#82 simplify_nodes (29 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v804 [label="simplify_nodes\n29 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p82_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v804 -> p82_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_83 {
+    label="#83 CompilerDriver (37 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v820 [label="CompilerDriver\n37 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p83_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v820 -> p83_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_84 {
+    label="#84 reassociate_nodes (23 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v824 [label="reassociate_nodes\n23 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p84_minor [label="+17 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v824 -> p84_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_85 {
+    label="#85 CompilerDriver (48 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v842 [label="CompilerDriver\n48 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p85_minor [label="+12 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v842 -> p85_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_86 {
+    label="#86 normalize_before_llvm (19 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v855 [label="normalize_before_llvm\n19 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p86_minor [label="+10 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v855 -> p86_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_87 {
+    label="#87 CompilerDriver (27 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v866 [label="CompilerDriver\n27 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p87_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v866 -> p87_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_88 {
+    label="#88 spirv_addr_alloc (23 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v870 [label="spirv_addr_alloc\n23 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p88_minor [label="+16 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v870 -> p88_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_89 {
+    label="#89 CompilerDriver (32 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v887 [label="CompilerDriver\n32 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p89_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v887 -> p89_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_90 {
+    label="#90 vectorizer (16 us | BB=1->1 N=5->5)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v892 [label="vectorizer\n16 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p90_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v892 -> p90_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_91 {
+    label="#91 CompilerDriver (19227 us)";
+    style="rounded,filled"; fillcolor="#f0fdfa"; color="#0d9488";
+    v899 [label="CompilerDriver\n19227 us", fillcolor="#ccfbf1", color="#0d9488"];
+    p91_minor [label="+286 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v899 -> p91_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_92 {
+    label="#92 DummyModulePass (3880 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4f46e5";
+    v1186 [label="DummyModulePass\n3880 us", fillcolor="#e0e7ff", color="#4f46e5"];
+    p92_minor [label="+72 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1186 -> p92_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_93 {
+    label="#93 mali-simplifycfg (198 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1227 [label="mali-simplifycfg\n198 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p93_minor [label="+11 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1227 -> p93_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_94 {
+    label="#94 MaliScalarizer (74 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1240 [label="MaliScalarizer\n74 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p94_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1240 -> p94_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_95 {
+    label="#95 DCEPass (38 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1248 [label="DCEPass\n38 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p95_minor [label="+12 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1248 -> p95_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_96 {
+    label="#96 GVNPass (289 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1262 [label="GVNPass\n289 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p96_minor [label="+14 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1262 -> p96_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_97 {
+    label="#97 MaliTexGatherOptimize (14 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1276 [label="MaliTexGatherOptimize\n14 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p97_minor [label="+1 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1276 -> p97_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_98 {
+    label="#98 MaliOptimizeNode (35 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1278 [label="MaliOptimizeNode\n35 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p98_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1278 -> p98_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_99 {
+    label="#99 MaliIC (284 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1283 [label="MaliIC\n284 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p99_minor [label="+18 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1283 -> p99_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_100 {
+    label="#100 mali-simplifycfg (14 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1302 [label="mali-simplifycfg\n14 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p100_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1302 -> p100_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_101 {
+    label="#101 MaliOptimizeDiscard (2 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1312 [label="MaliOptimizeDiscard\n2 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p101_minor [label="+1 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1312 -> p101_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_102 {
+    label="#102 SLPVectorizerPass (110 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1314 [label="SLPVectorizerPass\n110 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p102_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1314 -> p102_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_103 {
+    label="#103 GVNPass (54 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1330 [label="GVNPass\n54 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p103_minor [label="+12 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1330 -> p103_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_104 {
+    label="#104 mali-loop-schedule (74 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1343 [label="mali-loop-schedule\n74 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p104_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1343 -> p104_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_105 {
+    label="#105 LoopUnrollPass (14 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1348 [label="LoopUnrollPass\n14 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p105_minor [label="+1 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1348 -> p105_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_106 {
+    label="#106 MaliOptimizeNode (12 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1356 [label="MaliOptimizeNode\n12 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p106_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1356 -> p106_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_107 {
+    label="#107 MaliIC (58 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1362 [label="MaliIC\n58 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p107_minor [label="+18 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1362 -> p107_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_108 {
+    label="#108 MaliPilotShader (130 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1382 [label="MaliPilotShader\n130 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p108_minor [label="+14 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1382 -> p108_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_109 {
+    label="#109 mali-simplifycfg (12 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1401 [label="mali-simplifycfg\n12 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p109_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1401 -> p109_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_110 {
+    label="#110 ADCEPass (57 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1406 [label="ADCEPass\n57 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p110_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1406 -> p110_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_111 {
+    label="#111 MaliIndexAllocation (215 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1412 [label="MaliIndexAllocation\n215 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p111_minor [label="+14 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1412 -> p111_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_112 {
+    label="#112 mali-sink-eos-intrinsics (16 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1428 [label="mali-sink-eos-intrinsics\n16 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p112_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1428 -> p112_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_113 {
+    label="#113 mali-expand-lib-calls (43 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1432 [label="mali-expand-lib-calls\n43 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p113_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1432 -> p113_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_114 {
+    label="#114 mali-simplifycfg (12 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1437 [label="mali-simplifycfg\n12 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p114_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1437 -> p114_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_115 {
+    label="#115 MaliUniformAllocation (46 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1444 [label="MaliUniformAllocation\n46 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p115_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1444 -> p115_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_116 {
+    label="#116 MaliLoadStoreVectorizer (188 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1455 [label="MaliLoadStoreVectorizer\n188 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p116_minor [label="+14 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1455 -> p116_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_117 {
+    label="#117 MaliIC (61 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1471 [label="MaliIC\n61 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p117_minor [label="+17 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1471 -> p117_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_118 {
+    label="#118 MaliOptimizeNode (6 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1492 [label="MaliOptimizeNode\n6 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p118_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1492 -> p118_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_119 {
+    label="#119 mali-latesimplifycfg (15 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1497 [label="mali-latesimplifycfg\n15 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p119_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1497 -> p119_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_120 {
+    label="#120 DCEPass (5 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1503 [label="DCEPass\n5 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p120_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1503 -> p120_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_121 {
+    label="#121 MaliSplitSelects (13 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1507 [label="MaliSplitSelects\n13 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p121_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1507 -> p121_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_122 {
+    label="#122 CompilerDriver (10232 us)";
+    style="rounded,filled"; fillcolor="#eef2ff"; color="#4338ca";
+    v1513 [label="CompilerDriver\n10232 us", fillcolor="#e0e7ff", color="#4338ca"];
+    p122_minor [label="+77 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1513 -> p122_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_123 {
+    label="#123 ValhallDAGToDAGISel (2066 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1591 [label="ValhallDAGToDAGISel\n2066 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p123_minor [label="+178 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1591 -> p123_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_124 {
+    label="#124 MBS2::serialize (838 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1770 [label="MBS2::serialize\n838 us", fillcolor="#fef3c7", color="#b45309"];
+    p124_minor [label="+64 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1770 -> p124_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_125 {
+    label="#125 ValhallTexCombine (53 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1835 [label="ValhallTexCombine\n53 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p125_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1835 -> p125_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_126 {
+    label="#126 MBS2::serialize (3 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1845 [label="MBS2::serialize\n3 us", fillcolor="#fef3c7", color="#b45309"];
+    p126_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1845 -> p126_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_127 {
+    label="#127 ValhallMachineOptimizeNode (101 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1852 [label="ValhallMachineOptimizeNode\n101 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p127_minor [label="+11 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1852 -> p127_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_128 {
+    label="#128 MBS2::serialize (112 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1864 [label="MBS2::serialize\n112 us", fillcolor="#fef3c7", color="#b45309"];
+    p128_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1864 -> p128_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_129 {
+    label="#129 ValhallAllocateFAU (62 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1880 [label="ValhallAllocateFAU\n62 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p129_minor [label="+15 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1880 -> p129_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_130 {
+    label="#130 MBS2::serialize (17 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1896 [label="MBS2::serialize\n17 us", fillcolor="#fef3c7", color="#b45309"];
+    p130_minor [label="+8 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1896 -> p130_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_131 {
+    label="#131 ValhallConstCSE (44 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1905 [label="ValhallConstCSE\n44 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p131_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1905 -> p131_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_132 {
+    label="#132 MBS2::serialize (7 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1911 [label="MBS2::serialize\n7 us", fillcolor="#fef3c7", color="#b45309"];
+    p132_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1911 -> p132_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_133 {
+    label="#133 ValhallOptimizeRegSequence (5 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1918 [label="ValhallOptimizeRegSequence\n5 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p133_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1918 -> p133_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_134 {
+    label="#134 MBS2::serialize (3 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1923 [label="MBS2::serialize\n3 us", fillcolor="#fef3c7", color="#b45309"];
+    p134_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1923 -> p134_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_135 {
+    label="#135 ValhallPropagateOutputModifiers (20 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1930 [label="ValhallPropagateOutputModifiers\n20 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p135_minor [label="+4 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1930 -> p135_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_136 {
+    label="#136 MBS2::serialize (3 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1935 [label="MBS2::serialize\n3 us", fillcolor="#fef3c7", color="#b45309"];
+    p136_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1935 -> p136_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_137 {
+    label="#137 ValhallPropagateInputModifiers (76 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1942 [label="ValhallPropagateInputModifiers\n76 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p137_minor [label="+9 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1942 -> p137_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_138 {
+    label="#138 MBS2::serialize (2 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1952 [label="MBS2::serialize\n2 us", fillcolor="#fef3c7", color="#b45309"];
+    p138_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1952 -> p138_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_139 {
+    label="#139 ValhallPeepholeOptimizer (42 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1959 [label="ValhallPeepholeOptimizer\n42 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p139_minor [label="+7 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1959 -> p139_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_140 {
+    label="#140 MBS2::serialize (122 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1967 [label="MBS2::serialize\n122 us", fillcolor="#fef3c7", color="#b45309"];
+    p140_minor [label="+21 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1967 -> p140_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_141 {
+    label="#141 ValhallSmallConstantPropagation (29 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v1989 [label="ValhallSmallConstantPropagation\n29 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p141_minor [label="+8 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1989 -> p141_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_142 {
+    label="#142 MBS2::serialize (3 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v1998 [label="MBS2::serialize\n3 us", fillcolor="#fef3c7", color="#b45309"];
+    p142_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v1998 -> p142_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_143 {
+    label="#143 ValhallGlobalConstProp (252 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2005 [label="ValhallGlobalConstProp\n252 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p143_minor [label="+47 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2005 -> p143_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_144 {
+    label="#144 MBS2::serialize (10 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2053 [label="MBS2::serialize\n10 us", fillcolor="#fef3c7", color="#b45309"];
+    p144_minor [label="+11 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2053 -> p144_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_145 {
+    label="#145 ValhallConstCSE (20 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2065 [label="ValhallConstCSE\n20 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p145_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2065 -> p145_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_146 {
+    label="#146 MBS2::serialize (24 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2071 [label="MBS2::serialize\n24 us", fillcolor="#fef3c7", color="#b45309"];
+    p146_minor [label="+10 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2071 -> p146_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_147 {
+    label="#147 ValhallExpandBlend (71 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2082 [label="ValhallExpandBlend\n71 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p147_minor [label="+27 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2082 -> p147_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_148 {
+    label="#148 MBS2::serialize (10 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2110 [label="MBS2::serialize\n10 us", fillcolor="#fef3c7", color="#b45309"];
+    p148_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2110 -> p148_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_149 {
+    label="#149 ValhallBreakLiveRange (4 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2117 [label="ValhallBreakLiveRange\n4 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p149_minor [label="+2 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2117 -> p149_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_150 {
+    label="#150 MBS2::serialize (2 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2120 [label="MBS2::serialize\n2 us", fillcolor="#fef3c7", color="#b45309"];
+    p150_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2120 -> p150_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_151 {
+    label="#151 ValhallCreateImmSequence (10 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2127 [label="ValhallCreateImmSequence\n10 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p151_minor [label="+5 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2127 -> p151_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_152 {
+    label="#152 MBS2::serialize (1702 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2133 [label="MBS2::serialize\n1702 us", fillcolor="#fef3c7", color="#b45309"];
+    p152_minor [label="+169 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2133 -> p152_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_153 {
+    label="#153 ValhallUnspiller (7 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2303 [label="ValhallUnspiller\n7 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p153_minor [label="+1 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2303 -> p153_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_154 {
+    label="#154 MBS2::serialize (28 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2305 [label="MBS2::serialize\n28 us", fillcolor="#fef3c7", color="#b45309"];
+    p154_minor [label="+10 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2305 -> p154_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_155 {
+    label="#155 ValhallPostRALICM (2 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2316 [label="ValhallPostRALICM\n2 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p155_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2316 -> p155_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_156 {
+    label="#156 MBS2::serialize (395 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2320 [label="MBS2::serialize\n395 us", fillcolor="#fef3c7", color="#b45309"];
+    p156_minor [label="+40 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2320 -> p156_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_157 {
+    label="#157 ValhallInstructionPatcher (102 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2361 [label="ValhallInstructionPatcher\n102 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p157_minor [label="+10 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2361 -> p157_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_158 {
+    label="#158 MBS2::serialize (3 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2372 [label="MBS2::serialize\n3 us", fillcolor="#fef3c7", color="#b45309"];
+    p158_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2372 -> p158_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_159 {
+    label="#159 ValhallPostRAOptimizeNode (7 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2379 [label="ValhallPostRAOptimizeNode\n7 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p159_minor [label="+3 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2379 -> p159_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_160 {
+    label="#160 MBS2::serialize (225 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2383 [label="MBS2::serialize\n225 us", fillcolor="#fef3c7", color="#b45309"];
+    p160_minor [label="+17 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2383 -> p160_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_161 {
+    label="#161 ValhallConvergence (27 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2401 [label="ValhallConvergence\n27 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p161_minor [label="+6 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2401 -> p161_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_162 {
+    label="#162 MBS2::serialize (1402 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2408 [label="MBS2::serialize\n1402 us", fillcolor="#fef3c7", color="#b45309"];
+    p162_minor [label="+115 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2408 -> p162_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_163 {
+    label="#163 ValhallFinalize (343 us)";
+    style="rounded,filled"; fillcolor="#f5f3ff"; color="#6d28d9";
+    v2524 [label="ValhallFinalize\n343 us", fillcolor="#ede9fe", color="#6d28d9"];
+    p163_minor [label="+54 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2524 -> p163_minor [style=dotted, color="#94a3b8"];
+  }
+  subgraph cluster_pass_164 {
+    label="#164 MBS2::serialize (2042 us)";
+    style="rounded,filled"; fillcolor="#fffbeb"; color="#b45309";
+    v2579 [label="MBS2::serialize\n2042 us", fillcolor="#fef3c7", color="#b45309"];
+    p164_minor [label="+174 minor funcs", style="dotted,filled", fillcolor="#f8fafc", color="#94a3b8"];
+    v2579 -> p164_minor [style=dotted, color="#94a3b8"];
+  }
+  v0 -> v155 [penwidth=2.5, color="#1b365d"];
+  v155 -> v162 [penwidth=2.5, color="#1b365d"];
+  v162 -> v166 [penwidth=2.5, color="#1b365d"];
+  v166 -> v175 [penwidth=2.5, color="#1b365d"];
+  v175 -> v180 [penwidth=2.5, color="#1b365d"];
+  v180 -> v187 [penwidth=2.5, color="#1b365d"];
+  v187 -> v191 [penwidth=2.5, color="#1b365d"];
+  v191 -> v205 [penwidth=2.5, color="#1b365d"];
+  v205 -> v209 [penwidth=2.5, color="#1b365d"];
+  v209 -> v230 [penwidth=2.5, color="#1b365d"];
+  v230 -> v240 [penwidth=2.5, color="#1b365d"];
+  v240 -> v280 [penwidth=2.5, color="#1b365d"];
+  v280 -> v286 [penwidth=2.5, color="#1b365d"];
+  v286 -> v294 [penwidth=2.5, color="#1b365d"];
+  v294 -> v298 [penwidth=2.5, color="#1b365d"];
+  v298 -> v306 [penwidth=2.5, color="#1b365d"];
+  v306 -> v310 [penwidth=2.5, color="#1b365d"];
+  v310 -> v326 [penwidth=2.5, color="#1b365d"];
+  v326 -> v334 [penwidth=2.5, color="#1b365d"];
+  v334 -> v341 [penwidth=2.5, color="#1b365d"];
+  v341 -> v345 [penwidth=2.5, color="#1b365d"];
+  v345 -> v352 [penwidth=2.5, color="#1b365d"];
+  v352 -> v356 [penwidth=2.5, color="#1b365d"];
+  v356 -> v362 [penwidth=2.5, color="#1b365d"];
+  v362 -> v366 [penwidth=2.5, color="#1b365d"];
+  v366 -> v380 [penwidth=2.5, color="#1b365d"];
+  v380 -> v384 [penwidth=2.5, color="#1b365d"];
+  v384 -> v417 [penwidth=2.5, color="#1b365d"];
+  v417 -> v421 [penwidth=2.5, color="#1b365d"];
+  v421 -> v424 [penwidth=2.5, color="#1b365d"];
+  v424 -> v428 [penwidth=2.5, color="#1b365d"];
+  v428 -> v435 [penwidth=2.5, color="#1b365d"];
+  v435 -> v439 [penwidth=2.5, color="#1b365d"];
+  v439 -> v442 [penwidth=2.5, color="#1b365d"];
+  v442 -> v446 [penwidth=2.5, color="#1b365d"];
+  v446 -> v449 [penwidth=2.5, color="#1b365d"];
+  v449 -> v453 [penwidth=2.5, color="#1b365d"];
+  v453 -> v456 [penwidth=2.5, color="#1b365d"];
+  v456 -> v460 [penwidth=2.5, color="#1b365d"];
+  v460 -> v463 [penwidth=2.5, color="#1b365d"];
+  v463 -> v467 [penwidth=2.5, color="#1b365d"];
+  v467 -> v478 [penwidth=2.5, color="#1b365d"];
+  v478 -> v482 [penwidth=2.5, color="#1b365d"];
+  v482 -> v498 [penwidth=2.5, color="#1b365d"];
+  v498 -> v502 [penwidth=2.5, color="#1b365d"];
+  v502 -> v515 [penwidth=2.5, color="#1b365d"];
+  v515 -> v519 [penwidth=2.5, color="#1b365d"];
+  v519 -> v540 [penwidth=2.5, color="#1b365d"];
+  v540 -> v544 [penwidth=2.5, color="#1b365d"];
+  v544 -> v552 [penwidth=2.5, color="#1b365d"];
+  v552 -> v556 [penwidth=2.5, color="#1b365d"];
+  v556 -> v563 [penwidth=2.5, color="#1b365d"];
+  v563 -> v567 [penwidth=2.5, color="#1b365d"];
+  v567 -> v583 [penwidth=2.5, color="#1b365d"];
+  v583 -> v587 [penwidth=2.5, color="#1b365d"];
+  v587 -> v605 [penwidth=2.5, color="#1b365d"];
+  v605 -> v610 [penwidth=2.5, color="#1b365d"];
+  v610 -> v619 [penwidth=2.5, color="#1b365d"];
+  v619 -> v623 [penwidth=2.5, color="#1b365d"];
+  v623 -> v631 [penwidth=2.5, color="#1b365d"];
+  v631 -> v638 [penwidth=2.5, color="#1b365d"];
+  v638 -> v648 [penwidth=2.5, color="#1b365d"];
+  v648 -> v683 [penwidth=2.5, color="#1b365d"];
+  v683 -> v687 [penwidth=2.5, color="#1b365d"];
+  v687 -> v691 [penwidth=2.5, color="#1b365d"];
+  v691 -> v703 [penwidth=2.5, color="#1b365d"];
+  v703 -> v708 [penwidth=2.5, color="#1b365d"];
+  v708 -> v722 [penwidth=2.5, color="#1b365d"];
+  v722 -> v726 [penwidth=2.5, color="#1b365d"];
+  v726 -> v729 [penwidth=2.5, color="#1b365d"];
+  v729 -> v733 [penwidth=2.5, color="#1b365d"];
+  v733 -> v736 [penwidth=2.5, color="#1b365d"];
+  v736 -> v740 [penwidth=2.5, color="#1b365d"];
+  v740 -> v747 [penwidth=2.5, color="#1b365d"];
+  v747 -> v751 [penwidth=2.5, color="#1b365d"];
+  v751 -> v759 [penwidth=2.5, color="#1b365d"];
+  v759 -> v763 [penwidth=2.5, color="#1b365d"];
+  v763 -> v784 [penwidth=2.5, color="#1b365d"];
+  v784 -> v792 [penwidth=2.5, color="#1b365d"];
+  v792 -> v800 [penwidth=2.5, color="#1b365d"];
+  v800 -> v804 [penwidth=2.5, color="#1b365d"];
+  v804 -> v820 [penwidth=2.5, color="#1b365d"];
+  v820 -> v824 [penwidth=2.5, color="#1b365d"];
+  v824 -> v842 [penwidth=2.5, color="#1b365d"];
+  v842 -> v855 [penwidth=2.5, color="#1b365d"];
+  v855 -> v866 [penwidth=2.5, color="#1b365d"];
+  v866 -> v870 [penwidth=2.5, color="#1b365d"];
+  v870 -> v887 [penwidth=2.5, color="#1b365d"];
+  v887 -> v892 [penwidth=2.5, color="#1b365d"];
+  v892 -> v899 [penwidth=2.5, color="#1b365d"];
+  v899 -> v1186 [penwidth=2.5, color="#1b365d"];
+  v1186 -> v1227 [penwidth=2.5, color="#1b365d"];
+  v1227 -> v1240 [penwidth=2.5, color="#1b365d"];
+  v1240 -> v1248 [penwidth=2.5, color="#1b365d"];
+  v1248 -> v1262 [penwidth=2.5, color="#1b365d"];
+  v1262 -> v1276 [penwidth=2.5, color="#1b365d"];
+  v1276 -> v1278 [penwidth=2.5, color="#1b365d"];
+  v1278 -> v1283 [penwidth=2.5, color="#1b365d"];
+  v1283 -> v1302 [penwidth=2.5, color="#1b365d"];
+  v1302 -> v1312 [penwidth=2.5, color="#1b365d"];
+  v1312 -> v1314 [penwidth=2.5, color="#1b365d"];
+  v1314 -> v1330 [penwidth=2.5, color="#1b365d"];
+  v1330 -> v1343 [penwidth=2.5, color="#1b365d"];
+  v1343 -> v1348 [penwidth=2.5, color="#1b365d"];
+  v1348 -> v1356 [penwidth=2.5, color="#1b365d"];
+  v1356 -> v1362 [penwidth=2.5, color="#1b365d"];
+  v1362 -> v1382 [penwidth=2.5, color="#1b365d"];
+  v1382 -> v1401 [penwidth=2.5, color="#1b365d"];
+  v1401 -> v1406 [penwidth=2.5, color="#1b365d"];
+  v1406 -> v1412 [penwidth=2.5, color="#1b365d"];
+  v1412 -> v1428 [penwidth=2.5, color="#1b365d"];
+  v1428 -> v1432 [penwidth=2.5, color="#1b365d"];
+  v1432 -> v1437 [penwidth=2.5, color="#1b365d"];
+  v1437 -> v1444 [penwidth=2.5, color="#1b365d"];
+  v1444 -> v1455 [penwidth=2.5, color="#1b365d"];
+  v1455 -> v1471 [penwidth=2.5, color="#1b365d"];
+  v1471 -> v1492 [penwidth=2.5, color="#1b365d"];
+  v1492 -> v1497 [penwidth=2.5, color="#1b365d"];
+  v1497 -> v1503 [penwidth=2.5, color="#1b365d"];
+  v1503 -> v1507 [penwidth=2.5, color="#1b365d"];
+  v1507 -> v1513 [penwidth=2.5, color="#1b365d"];
+  v1513 -> v1591 [penwidth=2.5, color="#1b365d"];
+  v1591 -> v1770 [penwidth=2.5, color="#1b365d"];
+  v1770 -> v1835 [penwidth=2.5, color="#1b365d"];
+  v1835 -> v1845 [penwidth=2.5, color="#1b365d"];
+  v1845 -> v1852 [penwidth=2.5, color="#1b365d"];
+  v1852 -> v1864 [penwidth=2.5, color="#1b365d"];
+  v1864 -> v1880 [penwidth=2.5, color="#1b365d"];
+  v1880 -> v1896 [penwidth=2.5, color="#1b365d"];
+  v1896 -> v1905 [penwidth=2.5, color="#1b365d"];
+  v1905 -> v1911 [penwidth=2.5, color="#1b365d"];
+  v1911 -> v1918 [penwidth=2.5, color="#1b365d"];
+  v1918 -> v1923 [penwidth=2.5, color="#1b365d"];
+  v1923 -> v1930 [penwidth=2.5, color="#1b365d"];
+  v1930 -> v1935 [penwidth=2.5, color="#1b365d"];
+  v1935 -> v1942 [penwidth=2.5, color="#1b365d"];
+  v1942 -> v1952 [penwidth=2.5, color="#1b365d"];
+  v1952 -> v1959 [penwidth=2.5, color="#1b365d"];
+  v1959 -> v1967 [penwidth=2.5, color="#1b365d"];
+  v1967 -> v1989 [penwidth=2.5, color="#1b365d"];
+  v1989 -> v1998 [penwidth=2.5, color="#1b365d"];
+  v1998 -> v2005 [penwidth=2.5, color="#1b365d"];
+  v2005 -> v2053 [penwidth=2.5, color="#1b365d"];
+  v2053 -> v2065 [penwidth=2.5, color="#1b365d"];
+  v2065 -> v2071 [penwidth=2.5, color="#1b365d"];
+  v2071 -> v2082 [penwidth=2.5, color="#1b365d"];
+  v2082 -> v2110 [penwidth=2.5, color="#1b365d"];
+  v2110 -> v2117 [penwidth=2.5, color="#1b365d"];
+  v2117 -> v2120 [penwidth=2.5, color="#1b365d"];
+  v2120 -> v2127 [penwidth=2.5, color="#1b365d"];
+  v2127 -> v2133 [penwidth=2.5, color="#1b365d"];
+  v2133 -> v2303 [penwidth=2.5, color="#1b365d"];
+  v2303 -> v2305 [penwidth=2.5, color="#1b365d"];
+  v2305 -> v2316 [penwidth=2.5, color="#1b365d"];
+  v2316 -> v2320 [penwidth=2.5, color="#1b365d"];
+  v2320 -> v2361 [penwidth=2.5, color="#1b365d"];
+  v2361 -> v2372 [penwidth=2.5, color="#1b365d"];
+  v2372 -> v2379 [penwidth=2.5, color="#1b365d"];
+  v2379 -> v2383 [penwidth=2.5, color="#1b365d"];
+  v2383 -> v2401 [penwidth=2.5, color="#1b365d"];
+  v2401 -> v2408 [penwidth=2.5, color="#1b365d"];
+  v2408 -> v2524 [penwidth=2.5, color="#1b365d"];
+  v2524 -> v2579 [penwidth=2.5, color="#1b365d"];
+}

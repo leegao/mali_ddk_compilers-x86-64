@@ -20,6 +20,10 @@
 #include "aot_debug_line.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
 #include "r54p3_pass_hooks.h"
+#include "trace/trace_classifier.h"
+#include "trace/trace_emitters.h"
+#include "trace/trace_model.h"
+#include "trace/trace_recorder.h"
 #include "cmpbe_chunks.h"
 
 extern "C" {
@@ -289,7 +293,16 @@ static void print_usage(const char* argv0) {
         << "  --mbs2                    Print deserialized MBS2 C struct text\n"
         << "  --dump-mbs2 <path>        Write deserialized MBS2 C struct text to file\n"
         << "  --no-normalize-spv        Disable SPIR-V capability normalization\n"
-        << "  --timeout <sec>           Internal SIGALRM watchdog timeout in seconds\n";
+        << "  --timeout <sec>           Internal SIGALRM watchdog timeout in seconds\n"
+        << "  --trace-out <dir>         Enable mali-trace and write views into <dir>/\n"
+        << "  --trace-views <csv>       perfetto,perfetto-json,flat,summary,dot,all (default: perfetto,flat,summary,dot)\n"
+        << "  --trace-filter <preset>   minimal | standard (default) | verbose\n"
+        << "  --trace-perfetto-json     Also emit Chrome Trace Event JSON (trace.trace.json)\n"
+        << "  --trace-flat-format <fmt> text (default) | json (NDJSON)\n"
+        << "  --trace-max-events <N>    Max recorded events cap (default: 2000000)\n"
+        << "  --trace-include-regex <r> Promote matching Tier-3 symbols to Tier 1\n"
+        << "  --dot-max-nodes <N>       Max vertices in View 4 DOT graph (default: 150)\n"
+        << "  --dot-merge-passes        Merge vertices by fn RVA across passes in View 4\n";
 }
 
 int main(int argc, char** argv) {
@@ -327,6 +340,8 @@ int main(int argc, char** argv) {
     bool normalize_spv = true;
     uint32_t gpu_id = 0x1c0000;
     r54p3_oracle::PassHookConfig hook_cfg;
+    mali_trace::TraceConfig trace_cfg;
+    std::string trace_views_csv = "perfetto,flat,summary,dot";
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -361,6 +376,29 @@ int main(int argc, char** argv) {
                 g_watchdog_seconds = static_cast<unsigned>(sec);
                 alarm(g_watchdog_seconds);
             }
+        } else if (a == "--trace-out" && i + 1 < argc) {
+            trace_cfg.out_dir = argv[++i];
+            trace_cfg.enabled = true;
+        } else if (a == "--trace-views" && i + 1 < argc) {
+            trace_views_csv = argv[++i];
+        } else if (a == "--trace-filter" && i + 1 < argc) {
+            std::string fp = argv[++i];
+            if (fp == "minimal") trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Minimal;
+            else if (fp == "verbose") trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Verbose;
+            else trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Standard;
+        } else if (a == "--trace-perfetto-json") {
+            trace_cfg.view_perfetto_json = true;
+        } else if (a == "--trace-flat-format" && i + 1 < argc) {
+            std::string ff = argv[++i];
+            trace_cfg.flat_json_format = (ff == "json" || ff == "ndjson");
+        } else if (a == "--trace-max-events" && i + 1 < argc) {
+            trace_cfg.max_events = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
+        } else if (a == "--trace-include-regex" && i + 1 < argc) {
+            trace_cfg.include_regex = argv[++i];
+        } else if (a == "--dot-max-nodes" && i + 1 < argc) {
+            trace_cfg.dot_max_nodes = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
+        } else if (a == "--dot-merge-passes") {
+            trace_cfg.dot_merge_passes = true;
         } else if (spirv_path.empty() && !a.empty() && a[0] != '-') {
             spirv_path = a;
         }
@@ -398,6 +436,24 @@ int main(int argc, char** argv) {
     g_aot_plt_table[63]  = shim_str_assign_str;
     g_aot_plt_table[159] = shim_new_aligned;
 
+    mali_trace::TraceClassifier trace_classifier;
+    if (trace_cfg.enabled) {
+        std::unordered_set<std::string> views;
+        add_csv_tokens(trace_views_csv, views);
+        const bool all_views = views.count("all") > 0;
+        if (all_views || views.count("perfetto")) trace_cfg.view_perfetto = true;
+        if (all_views || views.count("perfetto-json")) trace_cfg.view_perfetto_json = true;
+        if (all_views || views.count("flat")) trace_cfg.view_flat = true;
+        if (all_views || views.count("summary")) trace_cfg.view_summary = true;
+        if (all_views || views.count("dot")) trace_cfg.view_dot = true;
+
+        auto catalog = r54p3_oracle::get_hooked_pass_catalog();
+        trace_classifier.initialize(catalog, trace_cfg.include_regex);
+        mali_trace::TraceRecorder::instance().start(trace_cfg, &trace_classifier, catalog);
+        aot_so_set_debug_flags(aot_so_get_debug_flags() | AOT_SO_DEBUG_COMPILER_TRACE);
+        hook_cfg.enable_trace = true;
+    }
+
     r54p3_oracle::install_pass_hooks(hook_cfg, rt.mapper.base);
 
     alignas(16) uint8_t opts[256]{};
@@ -424,7 +480,33 @@ int main(int argc, char** argv) {
 
     r54p3_oracle::uninstall_pass_hooks(rt.mapper.base);
 
+    auto finalize_and_emit_trace = [&](uint32_t isa_insns) {
+        if (!trace_cfg.enabled) return;
+        aot_so_set_debug_flags(aot_so_get_debug_flags() & ~AOT_SO_DEBUG_COMPILER_TRACE);
+        auto& rec = mali_trace::TraceRecorder::instance();
+        rec.stop();
+        mali_trace::TraceRunMeta meta{};
+        meta.shader_path = spirv_path;
+        meta.stage = stage_str;
+        meta.gpu_id = gpu_id;
+        meta.isa_insns = isa_insns;
+        meta.stopped_early = r54p3_oracle::was_stopped_early();
+        auto model = mali_trace::TraceModelBuilder::build(rec, meta);
+        std::string err;
+        if (!mali_trace::emit_configured_views(model, trace_cfg, &err)) {
+            std::cerr << "[mali-trace] ERROR: " << err << "\n";
+        } else {
+            std::cerr << "[mali-trace] Wrote views to " << trace_cfg.out_dir
+                      << " (passes=" << model.passes.size()
+                      << ", slices=" << model.slices.size()
+                      << ", records=" << model.total_records
+                      << ", noise_suppressed=" << model.suppressed_noise_calls
+                      << ", dropped=" << model.dropped_records << ")\n";
+        }
+    };
+
     if (r54p3_oracle::was_stopped_early()) {
+        finalize_and_emit_trace(0);
         return 0;
     }
 
@@ -501,7 +583,13 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        uint32_t isa_insns = 0;
+        if (cmmn && cmmn->ebin && cmmn->nof_ebin > 0 && cmmn->ebin[0].bytecode.size >= 8) {
+            isa_insns = static_cast<uint32_t>(cmmn->ebin[0].bytecode.size / 8);
+        }
+        finalize_and_emit_trace(isa_insns);
         return 0;
     }
+    finalize_and_emit_trace(0);
     return (rc == 0) ? 0 : 1;
 }

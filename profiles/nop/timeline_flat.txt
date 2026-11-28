@@ -1,0 +1,1512 @@
+# mali-trace Flat Timeline | shader=nop.spv | stage=fragment | gpu=0x1c0000
+# Seq  Layer        Pass / Subpass / Major Function                Calls   Incl(us)  Excl(us)  IR Delta
+----------------------------------------------------------------------------------------------------------
+#01    SPIR2LIR     SPIR2LIR::convert_module                         1    22136.1      16.3  
+  ├─   [subpass]      sub_01ca15a0                               1       17.1      14.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      sub_01ca18f0                               2        9.4       8.2
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      sub_01c9ecb0                               1    22093.3   19827.6
+       ├─                  spirv_compile_shader                  1      667.6      18.9
+       │    ├─                  SPIR_Parser::parse             1      647.8      53.5
+       │    └─   (+3 minor helpers)
+       ├─                  cmpbe_compile_gles_shader             1     1501.3      23.1
+       │    ├─                  cmpbep_run_pass_sequence       1     1469.8    1386.1
+       │    └─   (+1 minor helpers)
+       └─   (+6 minor helpers)
+#02    CMPBE-LIR    legalize_cfg                                     1       37.0      24.5  BB=3->3 N=8->8
+  └─   [subpass]      legalize_cfg_1.llvm.1919435929929143010       1       12.5       1.9
+       ├─                  _essl_graph_get_in_post_order         1        2.1       2.1
+       ├─                  cmpbep_compute_dominance_information       1        7.9       7.6
+       │    └─   (+1 minor helpers)
+       └─   (+2 minor helpers)
+#03    CMPBE-LIR    CompilerDriver                                   1       24.0       6.9  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.4       0.4
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.2       0.2
+  └─   [subpass]      cmpbep_run_pass                            1       16.4      16.4
+#04    CMPBE-LIR    split_blocks                                     1       12.6       7.7  
+  └─   [subpass]      split_blocks.llvm.17176452226131330772       1        5.0       1.6
+       ├─                  cmpbep_attr_get_uint64                1        1.0       0.5
+       │    ├─                  cmpbep_attr_get_default_value_uint64       1        0.4       0.4
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_bb_iter_rpo_init               1        2.0       0.6
+       │    ├─                  _essl_graph_get_in_post_order       1        1.3       1.3
+       │    └─   (+1 minor helpers)
+       └─                  cmpbep_bb_iter_next                   4        0.4       0.4
+#05    CMPBE-LIR    CompilerDriver                                   1       30.2       6.3  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_builtin_gen.llvm.6413668957663826393       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       23.7      23.7
+#06    CMPBE-LIR    optimize_memcpy                                  1       18.9       2.5  
+  └─   [subpass]      optimize_memcpy.llvm.17831310337623841884       1       16.3      14.0
+       ├─                  cmpbep_bb_iter_next                   8        0.7       0.7
+       ├─                  cmpbep_node_iter_init                 3        1.1       1.1
+       └─   (+3 minor helpers)
+#07    CMPBE-LIR    CompilerDriver                                   1       25.5       0.9  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       24.5      24.5
+#08    CMPBE-LIR    inline_functions                                 1       20.6      12.5  
+  └─   [subpass]      cmpbep_do_inline_functions.llvm.3069493268108108671       1        8.1       4.0
+       ├─                  cmpbep_bb_iter_next                   4        0.3       0.3
+       ├─                  _essl_ptrset_next                     1        0.4       0.1
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_make_callgraph_lir             1        3.0       1.8
+       │    ├─                  cmpbep_bb_iter_next            4        0.3       0.3
+       │    └─   (+4 minor helpers)
+       └─   (+5 minor helpers)
+#09    CMPBE-LIR    CompilerDriver                                   1       39.5       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       38.5      38.5
+#10    CMPBE-LIR    tls2alloca                                       1       31.5       8.6  
+  └─   [subpass]      tls2alloca.llvm.3719640115369980029        1       23.0      16.0
+       ├─                  cmpbep_attr_get_str                   1        0.9       0.7
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.3       0.3
+       ├─                  cmpbe_build_alloca                    1        1.8       0.2
+       │    └─                  cmpbep_build_node              1        1.6       0.9
+       ├─                  cmpbep_node_replace                   1        1.8       1.3
+       │    └─   (+2 minor helpers)
+       └─   (+10 minor helpers)
+#11    CMPBE-LIR    CompilerDriver                                   1      203.4       1.4  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        3.8       1.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      cmpbep_run_if_large_shader                 1        1.6       1.2
+  │    ├─                  cmpbep_bb_iter_next                 4        0.3       0.3
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      cmpbep_run_pass                            1      196.4     196.4
+#12    CMPBE-LIR    mem2reg                                          1      173.7      26.8  BB=3->3 N=8->5
+  └─   [subpass]      mem2reg.llvm.8017625339375853227           1      146.9      79.2
+       ├─                  cutils_uintdict_init                  8        0.7       0.7
+       ├─                  cmpbep_dominfo_compute                1        6.6       1.3
+       │    └─                  dominfo_compute                1        5.3       2.9
+       ├─                  _essl_graph_new_marker                5        0.5       0.5
+       ├─                  cmpbep_node_free_unused               2        5.2       0.8
+       │    └─                  cmpbep_node_unsafe_delete       4        4.4       2.7
+       ├─                  cutils_uintdict_iter_init            19        1.5       1.5
+       ├─                  _essl_ptrset_next                    23       15.1       3.9
+       │    └─                  cutils_uintdict_iter_next      23       11.2      11.2
+       ├─                  create_access_intervals_recurse       2       19.0      16.7
+       │    └─   (+2 minor helpers)
+       ├─                  fill_m2r_info_recurse                 2        5.2       2.7
+       │    └─   (+4 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.4       0.4
+       ├─                  cmpbep_node_remove                    3        5.1       3.2
+       │    ├─                  _essl_graph_delete_edges_in_space       4        0.5       0.5
+       │    └─   (+4 minor helpers)
+       └─   (+11 minor helpers)
+#13    CMPBE-LIR    CompilerDriver                                   1       61.7       6.0  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_shading_multiple_views_at_once.llvm.6413668957...       1        1.8       1.8
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      cmpbep_run_pass                            1       53.7      53.7
+#14    CMPBE-LIR    shrink_phis                                      1       34.8      28.8  BB=3->3 N=5->5
+  └─   [subpass]      shrink_phis.llvm.15206595862535308657       1        6.0       2.9
+       ├─                  cmpbe_worklist_init                   4        0.8       0.8
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.6       0.5
+       │    ├─                  _essl_graph_get_in_post_order       1        1.1       1.1
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.4       0.4
+       └─   (+1 minor helpers)
+#15    CMPBE-LIR    CompilerDriver                                   1       22.2       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       21.3      21.3
+#16    CMPBE-LIR    pre_expand_optimize                              1       18.0       7.3  
+  └─   [subpass]      pre_expand_optimize.llvm.17933874822442320003       1       10.7       7.3
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.8       0.6
+       │    ├─                  _essl_graph_get_in_post_order       1        1.1       1.1
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.4       0.4
+       ├─                  cmpbep_node_iter_init                 3        0.9       0.9
+       └─                  cmpbep_node_free_unused               3        0.4       0.4
+#17    CMPBE-LIR    CompilerDriver                                   1      103.3       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1      102.4     102.4
+#18    CMPBE-LIR    simplify_nodes                                   1       86.7      15.5  BB=3->3 N=5->5
+  └─   [subpass]      simplify_nodes.llvm.2798827519919533783       1       71.2      32.6
+       ├─                  cmpbep_bb_iter_next                   4        0.3       0.3
+       ├─                  cmpbep_expand_node                    5       10.2      10.2
+       ├─                  cmpbep_constant_fold_node             5        3.3       2.3
+       │    ├─                  cmpbep_node_get_n_children       5        0.7       0.7
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbe_optimize_node                   5       21.7      21.2
+       │    └─                  cmpbep_is_associative_op       5        0.5       0.5
+       ├─                  cmpbep_node_free_unused               5        0.3       0.3
+       └─   (+4 minor helpers)
+#19    CMPBE-LIR    CompilerDriver                                   1       77.2       1.6  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_yuv_samplers.llvm.6413668957663826393       1        0.6       0.5
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      run_if_subsampled_images.llvm.6413668957663826393       1        0.6       0.4
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      cmpbep_run_pass                            1       74.3      74.3
+#20    CMPBE-LIR    split_vector_combine                             1       31.4      15.7  BB=3->3 N=5->5
+  └─   [subpass]      split_vector_combines.llvm.15179364112255585961       1       15.7      13.1
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.6       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        1.1       1.1
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.4       0.4
+       └─                  cmpbep_node_iter_init                 3        0.6       0.6
+#21    CMPBE-LIR    CompilerDriver                                   1       53.0       8.3  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       44.6      44.6
+#22    CMPBE-LIR    narrow_tl_wl                                     1       25.6      16.3  BB=3->3 N=5->5
+  └─   [subpass]      narrow_tl_wl.llvm.9220270565177657445       1        9.4       6.4
+       ├─                  cutils_uintdict_init                  1        1.1       1.1
+       ├─                  cmpbep_bb_iter_next                   4        0.4       0.4
+       ├─                  cutils_uintdict_iter_init             1        0.7       0.7
+       ├─                  cutils_uintdict_iter_next             1        0.6       0.6
+       └─   (+1 minor helpers)
+#23    CMPBE-LIR    CompilerDriver                                   1       43.2       1.6  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       41.5      41.5
+#24    CMPBE-LIR    alloca2const                                     1       25.6      24.2  BB=3->3 N=5->5
+  └─   [subpass]      alloca2const.llvm.16238285001015763866       1        1.4       1.0
+       └─   (+3 minor helpers)
+#25    CMPBE-LIR    CompilerDriver                                   1       63.5       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       62.7      62.7
+#26    CMPBE-LIR    constant_fold_blocks                             1       47.2      19.7  BB=3->3 N=5->5
+  └─   [subpass]      constant_fold_nodes_and_blocks.llvm.697678172846670853       1       27.4      13.2
+       ├─                  constant_fold_function                1       14.0       8.8
+       │    ├─                  _essl_ptrset_insert            3        2.7       0.7
+       │    ├─                  cmpbep_bb_iter_rpo_init        1        1.5       0.4
+       │    ├─                  cmpbep_bb_iter_next            4        0.3       0.3
+       │    └─   (+4 minor helpers)
+       └─   (+1 minor helpers)
+#27    CMPBE-LIR    CompilerDriver                                   1       76.9       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       76.0      76.0
+#28    CMPBE-LIR    optimize_basic_block_sequences                   1       59.8      15.1  BB=3->1 N=5->5
+  └─   [subpass]      optimize_basic_block_sequences.llvm.17510039634232587974       1       44.7      24.1
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.5       0.3
+       │    └─   (+2 minor helpers)
+       ├─                  cmpbep_bb_iter_next                   4        0.3       0.3
+       ├─                  cmpbep_attr_get_uint64                1        5.8       0.5
+       │    ├─                  cmpbep_attr_get_default_value_uint64       1        5.1       5.1
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_move_node_to_bb                4        0.7       0.7
+       ├─                  cmpbep_cdep_tracker_add               1        3.7       2.0
+       │    └─   (+4 minor helpers)
+       ├─                  _essl_ptrset_insert                   3        1.8       0.6
+       │    └─                  cutils_uintdict_insert         3        1.2       0.9
+       ├─                  cmpbep_bb_delete                      3        2.2       1.3
+       │    └─   (+2 minor helpers)
+       ├─                  cmpbep_compute_dominance_information       1        1.6       1.5
+       │    └─   (+1 minor helpers)
+       └─   (+10 minor helpers)
+#29    CMPBE-LIR    CompilerDriver                                   1       17.0       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       16.1      16.1
+#30    CMPBE-LIR    optimize_basic_block_joins                       1       12.8       2.2  
+  └─   [subpass]      optimize_basic_block_joins.llvm.17510039634232587974       1       10.6      10.6
+       └─   (+1 minor helpers)
+#31    CMPBE-LIR    CompilerDriver                                   1       14.6       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       13.6      13.6
+#32    CMPBE-LIR    forward_tls_const                                1       10.5       2.9  
+  └─   [subpass]      forward_tls_const.llvm.5223977966227358533       1        7.6       6.5
+       ├─                  cmpbe_worklist_init                   1        0.3       0.3
+       ├─                  cutils_uintdict_init                  4        0.4       0.4
+       ├─                  _essl_ptrset_next                     1        0.3       0.2
+       │    └─   (+1 minor helpers)
+       └─   (+1 minor helpers)
+#33    CMPBE-LIR    CompilerDriver                                   1       37.5       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       36.5      36.5
+#34    CMPBE-LIR    loop_unroll                                      1       23.1      22.2  BB=1->1 N=5->5
+  └─   [subpass]      loop_unroll.llvm.6937545039575388136       1        0.9       0.8
+       └─   (+1 minor helpers)
+#35    CMPBE-LIR    CompilerDriver                                   1       26.3       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       25.4      25.4
+#36    CMPBE-LIR    constant_fold_blocks                             1       12.2      11.9  BB=1->1 N=5->5
+  └─   [subpass]      constant_fold_nodes_and_blocks.llvm.697678172846670853       1        0.3       0.2
+       └─   (+1 minor helpers)
+#37    CMPBE-LIR    CompilerDriver                                   1       26.4       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       25.5      25.5
+#38    CMPBE-LIR    optimize_basic_block_sequences                   1       12.3      11.9  BB=1->1 N=5->5
+  └─   [subpass]      optimize_basic_block_sequences.llvm.17510039634232587974       1        0.4       0.3
+       └─   (+1 minor helpers)
+#39    CMPBE-LIR    CompilerDriver                                   1        5.8       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1        4.9       4.9
+#40    CMPBE-LIR    optimize_basic_block_joins                       1        2.0       1.7  
+  └─   [subpass]      optimize_basic_block_joins.llvm.17510039634232587974       1        0.3       0.3
+       └─                  cmpbep_is_single_basic_block          1        0.1       0.1
+#41    CMPBE-LIR    CompilerDriver                                   1       58.7       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       57.9      57.9
+#42    CMPBE-LIR    cse_nodes                                        1       44.7      12.9  BB=1->1 N=5->5
+  └─   [subpass]      cse_nodes.llvm.17857683460233301778        1       31.8      22.4
+       ├─                  cutils_uintdict_init                  6        0.5       0.5
+       ├─                  cmpbep_bb_iter_next                   6        0.6       0.6
+       ├─                  cutils_uintdict_iter_init             4        0.4       0.4
+       ├─                  _essl_ptrset_next                     3        5.4       0.5
+       │    └─                  cutils_uintdict_iter_next       3        4.9       4.9
+       ├─                  cmpbep_node_get_n_children            4        0.3       0.3
+       ├─                  node_hash.llvm.4852959837790189244       1        1.7       0.7
+       │    └─                  node_hash.llvm.4852959837790189244       1        1.0       1.0
+       └─   (+3 minor helpers)
+#43    CMPBE-LIR    CompilerDriver                                   1       38.4       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       37.4      37.4
+#44    CMPBE-LIR    simplify_nodes                                   1       24.1      12.6  BB=1->1 N=5->5
+  └─   [subpass]      simplify_nodes.llvm.2798827519919533783       1       11.4       4.4
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.5       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        1.0       1.0
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_expand_node                    5        0.7       0.7
+       ├─                  cmpbep_constant_fold_node             5        2.1       1.4
+       │    ├─                  cmpbep_node_get_n_children       5        0.5       0.5
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbe_optimize_node                   5        1.7       1.3
+       │    └─                  cmpbep_is_associative_op       5        0.4       0.4
+       ├─                  cmpbep_node_free_unused               5        0.4       0.4
+       └─   (+4 minor helpers)
+#45    CMPBE-LIR    CompilerDriver                                   1       40.6       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       39.6      39.6
+#46    CMPBE-LIR    mem2reg                                          1       26.5      12.0  BB=1->1 N=5->5
+  ├─   [subpass]      mem2reg.llvm.8017625339375853227           1       13.7       8.6
+  │    ├─                  cutils_uintdict_init                4        0.3       0.3
+  │    ├─                  cmpbep_dominfo_compute              1        2.4       0.5
+  │    │    └─                  dominfo_compute              1        1.9       0.9
+  │    ├─                  cutils_uintdict_iter_init           7        0.5       0.5
+  │    ├─                  _essl_ptrset_next                   6        1.3       0.9
+  │    │    └─                  cutils_uintdict_iter_next       6        0.4       0.4
+  │    └─   (+5 minor helpers)
+  ├─   [subpass]      sub_000ba900 [folded +1]                   1        0.5       0.5
+  └─   [subpass]      sub_000ba8f0 [folded +1]                   1        0.2       0.2
+#47    CMPBE-LIR    CompilerDriver                                   1       80.4       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       79.5      79.5
+#48    CMPBE-LIR    remove_dead_code                                 1       66.1      13.8  BB=1->1 N=5->5
+  └─   [subpass]      remove_dead_code.llvm.8717123341269933419       1       52.3      11.4
+       ├─                  clear_all_liveness                    1       14.2       5.5
+       │    ├─                  cmpbep_bb_iter_next            2        5.0       5.0
+       │    ├─                  cmpbep_node_get_n_children       5        0.5       0.5
+       │    ├─                  cmpbep_node_get_child          4        0.3       0.3
+       │    ├─                  cmpbe_worklist_push            4        1.2       0.8
+       │    ├─                  cmpbe_worklist_pop_from        5        0.4       0.4
+       │    └─   (+3 minor helpers)
+       ├─                  mark_all_liveness                     1       17.7       3.6
+       │    ├─                  cmpbep_bb_iter_rpo_init        1        1.4       0.4
+       │    ├─                  transfer_liveness              1       12.5      10.2
+       │    └─   (+3 minor helpers)
+       ├─                  process_node                          1        6.7       4.6
+       │    ├─                  cmpbe_worklist_push            4        1.0       0.7
+       │    ├─                  cmpbe_worklist_insert_at       4        0.5       0.5
+       │    └─                  cmpbe_worklist_pop_from        9        0.6       0.6
+       └─   (+7 minor helpers)
+#49    CMPBE-LIR    CompilerDriver                                   1       30.2       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       29.3      29.3
+#50    CMPBE-LIR    shrink_phis                                      1       16.0      12.2  BB=1->1 N=5->5
+  └─   [subpass]      shrink_phis.llvm.15206595862535308657       1        3.7       1.5
+       ├─                  cmpbe_worklist_init                   4        0.8       0.8
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       └─   (+2 minor helpers)
+#51    CMPBE-LIR    CompilerDriver                                   1       28.0       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       27.1      27.1
+#52    CMPBE-LIR    narrow_tl_wl                                     1       14.0      12.2  BB=1->1 N=5->5
+  └─   [subpass]      narrow_tl_wl.llvm.9220270565177657445       1        1.8       1.3
+       └─   (+5 minor helpers)
+#53    CMPBE-LIR    CompilerDriver                                   1       42.0       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       41.1      41.1
+#54    CMPBE-LIR    simplify_nodes                                   1       27.9      12.6  BB=1->1 N=5->5
+  └─   [subpass]      simplify_nodes.llvm.2798827519919533783       1       15.3       3.9
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_expand_node                    5        0.5       0.5
+       ├─                  cmpbep_constant_fold_node             5        7.1       1.4
+       │    ├─                  cmpbep_node_get_n_children       5        5.4       5.4
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbe_optimize_node                   5        1.6       1.3
+       │    └─                  cmpbep_is_associative_op       5        0.3       0.3
+       ├─                  cmpbep_node_free_unused               5        0.5       0.5
+       └─   (+4 minor helpers)
+#55    CMPBE-LIR    CompilerDriver                                   1       41.6       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       40.6      40.6
+#56    CMPBE-LIR    reassociate_nodes                                1       27.3      14.1  BB=1->1 N=5->5
+  └─   [subpass]      reassociate_nodes.llvm.9795549191369405379       1       13.1       3.1
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.3
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_loop_build_tree                1        7.9       5.8
+       │    ├─                  set_depth_and_loop_rec         1        1.4       0.8
+       │    └─   (+5 minor helpers)
+       ├─                  cmpbep_is_associative_op              5        0.3       0.3
+       └─   (+3 minor helpers)
+#57    CMPBE-LIR    CompilerDriver                                   1       36.7       1.2  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_fragment_shader.llvm.6413668957663826393       1        0.6       0.6
+  └─   [subpass]      cmpbep_run_pass                            1       34.9      34.9
+#58    CMPBE-LIR    varying_precision                                1       21.4      18.5  BB=1->1 N=5->5
+  └─   [subpass]      varying_precision.llvm.6544452212458070888       1        3.0       2.0
+       └─   (+7 minor helpers)
+#59    CMPBE-LIR    CompilerDriver                                   1       35.2       0.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       34.3      34.3
+#60    CMPBE-LIR    remove_undefs                                    1       21.0      12.4  BB=1->1 N=5->5
+  └─   [subpass]      remove_undefined_stores.llvm.17854455185192534391       1        8.6       6.8
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.3       0.3
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       └─   (+3 minor helpers)
+#61    CMPBE-LIR    CompilerDriver                                   1       39.8       1.5  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_geometry_shader.llvm.6413668957663826393       1        0.6       0.6
+  ├─   [subpass]      run_if_valhall.llvm.6413668957663826393       1        0.4       0.3
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      cmpbep_run_pass                            1       37.1      37.1
+#62    CMPBE-LIR    coalesce_fifo_attributes                         1       23.6      12.7  BB=1->1 N=5->5
+  └─   [subpass]      rewrite_fifo_attributes.llvm.1781123130200163943       1       10.9       8.5
+       ├─                  cmpbep_attr_get_uint64                1        1.1       0.4
+       │    ├─                  cmpbep_attr_get_default_value_uint64       1        0.6       0.6
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_attr_set_uint64                1        1.0       0.5
+       │    └─   (+2 minor helpers)
+       └─   (+4 minor helpers)
+#63    CMPBE-LIR    CompilerDriver                                   1    19748.5      16.2  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      cmpbe_destroy_gles_shader                  1        0.6       0.6
+  ├─   [subpass]      cmpbep_attr_get_bool                       6        2.9       1.8
+  │    └─                  _essl_dict_lookup                   6        1.1       1.1
+  ├─   [subpass]      cmpbep_attr_set_bool                       1        0.5       0.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      cmpbep_attr_set_uint64                     1        0.7       0.4
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      cmpbep_variant_targets_set                 1        5.6       1.3
+  │    └─   (+2 minor helpers)
+  └─   [subpass]      do_single_part2_compilation                1    19721.9       5.7
+       ├─                  cmpbe_compile_gles_shader             1    19715.9   19227.9
+       │    ├─                  cmpbep_run_pass_sequence       1      484.3     466.1
+       │    └─   (+2 minor helpers)
+       └─   (+2 minor helpers)
+#64    CMPBE-LIR    cmpbep_noperspective_interpolation               1        3.9       2.4  
+  └─   [subpass]      cmpbep_apply_noperspective_interpolation.llvm.1369363...       1        1.4       0.5
+       └─                  cmpbep_attr_get_bool                  1        0.9       0.7
+            └─                  _essl_dict_lookup                1        0.2       0.2
+#65    CMPBE-LIR    CompilerDriver                                   1       15.1       0.9  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       14.0      14.0
+#66    CMPBE-LIR    program_metadata_pass                            1       10.5       2.7  
+  └─   [subpass]      program_metadata_pass.llvm.15323607288710086363       1        7.8       4.0
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.3       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        0.9       0.9
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_node_is_any_store              5        0.6       0.6
+       ├─                  cmpbep_node_is_attribute_store        5        0.6       0.6
+       ├─                  cmpbep_attr_set_bool                  1        1.0       0.8
+       │    └─   (+1 minor helpers)
+       └─   (+3 minor helpers)
+#67    CMPBE-LIR    CompilerDriver                                   1       17.6       1.2  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_inlining_blend_shaders.llvm.6413668957663826393       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       16.2      16.2
+#68    CMPBE-LIR    inline_functions                                 1       12.8       2.5  
+  └─   [subpass]      cmpbep_do_inline_functions.llvm.3069493268108108671       1       10.3       1.9
+       ├─                  _essl_ptrset_next                     1        5.4       5.3
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_make_callgraph_lir             1        2.4       1.4
+       │    ├─                  postorder_callgraph_worker       1        0.3       0.3
+       │    └─   (+4 minor helpers)
+       └─   (+6 minor helpers)
+#69    CMPBE-LIR    CompilerDriver                                   1       46.0       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       44.9      44.9
+#70    CMPBE-LIR    conditional_select                               1       31.3      30.5  BB=1->1 N=5->5
+  └─   [subpass]      cmpbep_do_optimize_conditional_selects.llvm.108591961...       1        0.8       0.7
+       └─   (+1 minor helpers)
+#71    CMPBE-LIR    CompilerDriver                                   1       26.8       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       25.8      25.8
+#72    CMPBE-LIR    constant_fold_blocks                             1       12.3      12.0  BB=1->1 N=5->5
+  └─   [subpass]      constant_fold_nodes_and_blocks.llvm.697678172846670853       1        0.3       0.2
+       └─   (+1 minor helpers)
+#73    CMPBE-LIR    CompilerDriver                                   1       30.0       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       29.1      29.1
+#74    CMPBE-LIR    range_analysis                                   1       15.5      12.5  BB=1->1 N=5->5
+  └─   [subpass]      range_analysis.llvm.6553015766751588387       1        3.1       1.5
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.3
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       └─   (+2 minor helpers)
+#75    CMPBE-LIR    CompilerDriver                                   1       38.2       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       37.4      37.4
+#76    CMPBE-LIR    optimize_precision                               1       24.1       0.0  BB=1->1 N=5->5
+  ├─   [subpass]      optimize_precision.llvm.2779143023505728596       1        9.6       7.9
+  │    ├─                  cmpbep_bb_iter_rpo_init             1        1.2       0.3
+  │    │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+  │    │    └─   (+1 minor helpers)
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      gles_dispatch_init [folded +293]         293       13.1      13.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo [folded +20]      20        1.7       1.7
+#77    CMPBE-LIR    CompilerDriver                                   1       73.8       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       72.9      72.9
+#78    CMPBE-LIR    remove_dead_code                                 1       59.6      16.2  BB=1->1 N=5->5
+  └─   [subpass]      remove_dead_code.llvm.8717123341269933419       1       43.5       5.8
+       ├─                  clear_all_liveness                    1       17.4      13.3
+       │    ├─                  cmpbep_bb_iter_rpo_init        1        1.2       0.3
+       │    ├─                  cmpbep_node_get_n_children       5        0.5       0.5
+       │    ├─                  cmpbep_node_get_child          4        0.3       0.3
+       │    ├─                  cmpbe_worklist_push            4        1.0       0.7
+       │    ├─                  cmpbe_worklist_pop_from        5        0.4       0.4
+       │    └─   (+3 minor helpers)
+       ├─                  mark_all_liveness                     1        8.4       1.8
+       │    ├─                  cmpbep_bb_iter_rpo_init        1        1.4       0.4
+       │    ├─                  transfer_liveness              1        5.0       2.8
+       │    └─   (+3 minor helpers)
+       ├─                  process_node                          1        9.5       7.5
+       │    ├─                  cmpbe_worklist_push            4        1.0       0.7
+       │    ├─                  cmpbe_worklist_insert_at       4        0.4       0.4
+       │    └─                  cmpbe_worklist_pop_from        9        0.6       0.6
+       └─   (+7 minor helpers)
+#79    CMPBE-LIR    CompilerDriver                                   1       33.9       1.3  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_srt_and_vulkan.llvm.6413668957663826393       1        0.9       0.6
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      cmpbep_run_pass                            2       31.5      30.9
+       └─   (+3 minor helpers)
+#80    CMPBE-LIR    shrink_phis                                      1       15.8      12.3  BB=1->1 N=5->5
+  └─   [subpass]      shrink_phis.llvm.15206595862535308657       1        3.5       1.4
+       ├─                  cmpbe_worklist_init                   4        0.7       0.7
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       └─   (+2 minor helpers)
+#81    CMPBE-LIR    CompilerDriver                                   1       42.7       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       41.8      41.8
+#82    CMPBE-LIR    simplify_nodes                                   1       28.5      12.7  BB=1->1 N=5->5
+  └─   [subpass]      simplify_nodes.llvm.2798827519919533783       1       15.8       4.5
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.4
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_expand_node                    5        0.6       0.6
+       ├─                  cmpbep_constant_fold_node             5        7.0       6.5
+       │    ├─                  cmpbep_node_get_n_children       5        0.3       0.3
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbe_optimize_node                   5        1.6       1.3
+       │    └─                  cmpbep_is_associative_op       5        0.4       0.4
+       ├─                  cmpbep_node_free_unused               5        0.3       0.3
+       └─   (+4 minor helpers)
+#83    CMPBE-LIR    CompilerDriver                                   1       37.0       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       36.1      36.1
+#84    CMPBE-LIR    reassociate_nodes                                1       22.8      13.6  BB=1->1 N=5->5
+  └─   [subpass]      reassociate_nodes.llvm.9795549191369405379       1        9.2       2.1
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.2       0.3
+       │    ├─                  _essl_graph_get_in_post_order       1        0.8       0.8
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_loop_build_tree                1        5.1       3.2
+       │    ├─                  set_depth_and_loop_rec         1        1.2       0.6
+       │    └─   (+5 minor helpers)
+       ├─                  cmpbep_is_associative_op              5        0.4       0.4
+       └─   (+3 minor helpers)
+#85    CMPBE-LIR    CompilerDriver                                   1       47.6       2.7  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      run_if_sample_mask_written.llvm.6413668957663826393       1        5.8       0.2
+  │    └─                  cmpbep_attr_get_bool                1        5.6       5.3
+  │         └─   (+1 minor helpers)
+  ├─   [subpass]      cmpbep_should_run_coalesce_ray_tracing_builtin       1        0.2       0.2
+  ├─   [subpass]      cmpbep_run_pass                            2       36.9      24.1
+  │    ├─                  specialize_ray_tracing.llvm.10926388935770510965       1       12.6      11.8
+  │    │    └─   (+3 minor helpers)
+  │    └─   (+2 minor helpers)
+  └─   [subpass]      run_if_ray_query.llvm.6413668957663826393       3        1.8       0.7
+       └─                  cmpbep_attr_get_bool                  3        1.1       0.7
+            └─   (+1 minor helpers)
+#86    CMPBE-LIR    normalize_before_llvm                            1       19.3      12.7  
+  └─   [subpass]      normalize_before_llvm.llvm.10001145016272208772       1        6.6       2.7
+       ├─                  cmpbep_bb_iter_rpo_init               1        1.5       0.5
+       │    ├─                  _essl_graph_get_in_post_order       1        1.0       1.0
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_constant_fold_node             5        1.9       1.3
+       │    ├─                  cmpbep_node_get_n_children       5        0.4       0.4
+       │    └─   (+1 minor helpers)
+       └─   (+3 minor helpers)
+#87    CMPBE-LIR    CompilerDriver                                   1       27.4       0.8  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  └─   [subpass]      cmpbep_run_pass                            1       26.5      26.5
+#88    CMPBE-LIR    spirv_addr_alloc                                 1       23.1       2.8  
+  └─   [subpass]      spirv_addr_alloc.llvm.2066838116037328960       1       20.3       4.6
+       ├─                  cmpbep_init_addr_alloc_context        1        2.6       1.6
+       │    └─                  cutils_uintdict_init          13        1.0       1.0
+       ├─                  cmpbep_find_symbols_for_address_allocation       1        6.9       6.7
+       │    └─   (+2 minor helpers)
+       ├─                  cmpbep_hw_uses_srt                    2        0.6       0.5
+       │    └─   (+1 minor helpers)
+       ├─                  cmpbep_allocate_and_reuse_addresses_for_set       2        2.4       1.8
+       │    └─   (+2 minor helpers)
+       ├─                  cutils_uintdict_iter_init             4        0.2       0.2
+       ├─                  _essl_ptrset_next                     4        0.9       0.6
+       │    └─                  cutils_uintdict_iter_next       4        0.3       0.3
+       ├─                  cmpbep_allocate_addresses_for_fixed_uniforms       1        0.9       0.6
+       │    └─   (+2 minor helpers)
+       └─                  cmpbep_attr_set_uint64                1        1.2       0.4
+            ├─                  cmpbep_attr_get_default_value_uint64       1        0.6       0.6
+            └─   (+1 minor helpers)
+#89    CMPBE-LIR    CompilerDriver                                   1       31.5       1.0  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      cmpbep_should_run_texture_index_masking       1        0.4       0.4
+  └─   [subpass]      cmpbep_run_pass                            1       30.0      30.0
+#90    CMPBE-LIR    vectorizer                                       1       16.4      12.5  BB=1->1 N=5->5
+  └─   [subpass]      vectorizer.llvm.6929695137167949210        1        3.9       3.1
+       └─   (+5 minor helpers)
+#91    CMPBE-LIR    CompilerDriver                                   1    19226.5      13.4  
+  ├─   [subpass]      cmpbep_node_free_unused                    1        0.1       0.1
+  ├─   [subpass]      cmpbep_compute_dominance_information       1        0.1       0.1
+  ├─   [subpass]      cmpbep_should_run_per_stage_caching        1        0.2       0.2
+  ├─   [subpass]      cmpbep_run_pass                            1      927.8      13.5
+  │    ├─                  lir2llvm                            1      913.9     270.5
+  │    │    ├─                  cmpbep_attr_get_bool        18       12.9      10.1
+  │    │    └─   (+23 minor helpers)
+  │    └─   (+2 minor helpers)
+  └─   [subpass]      cmpbep_bfr_run_llvm_backend                1    18285.0     398.0
+       ├─                  RegisterTargetMachine<...>::Allocator       1     1944.8      84.3
+       │    ├─                  split                         56       19.9      19.9
+       │    ├─                  getInt<...>                   22        6.1       6.1
+       │    ├─                  getIntInBytes<...>            12        5.3       2.4
+       │    ├─                  ValhallSubtarget::ValhallSubtarget       1     1815.6      48.1
+       │    └─   (+9 minor helpers)
+       ├─                  Valhall::buildStaticPassManager       1      887.9      11.7
+       │    ├─                  gen1                           1      875.2     584.8
+       │    └─   (+1 minor helpers)
+       ├─                  Mali::StaticPassManager::TLPassManagerImpl::run       1    15010.0     531.4
+       │    ├─                  MaliModulePassManager::runOnModule       1    14154.3   14149.1
+       │    └─   (+1 minor helpers)
+       └─   (+15 minor helpers)
+#92    LIR2LLVM     DummyModulePass                                  1     3880.3       1.7  
+  └─   [subpass]      DummyModulePass::runOnModule               1     3878.7     312.3
+       ├─                  sub_000e0610                          4        0.9       0.9
+       ├─                  sub_000e063c                          4        0.6       0.6
+       ├─                  ProcessInfo::~ProcessInfo             5        0.4       0.4
+       ├─                  gles_dispatch_init                    6        0.6       0.6
+       ├─                  SimplifyCFGPass::SimplifyCFGPass       5        0.6       0.6
+       ├─                  ValhallGFXPassConfig::isFragConfig       6        0.5       0.5
+       ├─                  GVNPass::GVNPass                      4       19.3       5.0
+       │    └─                  GVNPass::ValueTable::ValueTable       4       14.4      14.4
+       ├─                  GVNPass::~GVNPass                     6       31.6       6.8
+       │    ├─                  sub_000ba900                  17        9.1       7.8
+       │    └─                  GVNPass::ValueTable::~ValueTable       6       15.7       9.7
+       ├─                  sub_000ba900                         51       23.9       8.6
+       │    └─                  sub_000ba8f0                  51       15.3      15.3
+       ├─                  SROAPass::SROAPass                    4        1.0       1.0
+       ├─                  SROAPass::~SROAPass                   6       14.2       3.6
+       │    └─                  sub_000ba900                  24       10.6       9.0
+       ├─                  PassManager<...>::run                 1     3463.9     706.6
+       │    ├─                  gles_dispatch_init            13        1.1       1.1
+       │    ├─                  gfx::heap_handle::set_size       6        6.0       6.0
+       │    ├─                  ModuleToFunctionPassAdaptor::run       6     2621.3      74.6
+       │    ├─                  sub_000ba900                  48       17.5      13.7
+       │    └─   (+6 minor helpers)
+       └─   (+17 minor helpers)
+#93    LLVM-NewPM   mali-simplifycfg                                 1      198.2       1.8  
+  └─   [subpass]      SimplifyCFGPass::run                       1      196.4      33.6
+       ├─                  simplifyFunctionCFG                   1      161.7      78.2
+       │    └─                  iterativelySimplifyCFG         1       83.5       7.3
+       └─   (+4 minor helpers)
+#94    LLVM-NewPM   MaliScalarizer                                   1       73.7       9.8  
+  └─   [subpass]      Mali::MaliScalarizer::run                  1       63.9      43.0
+       ├─                  MaliScalarizerImpl::scalarize         4       19.6      18.5
+       │    ├─                  MaliScalarizerImpl::updateOperands       4        0.9       0.9
+       │    └─   (+1 minor helpers)
+       └─   (+2 minor helpers)
+#95    LLVM-NewPM   DCEPass                                          1       38.5       1.6  
+  └─   [subpass]      DCEPass::run                               1       36.9      16.6
+       ├─                  parseArch                             1        1.1       1.1
+       ├─                  initialize                            1        6.8       6.7
+       │    └─   (+1 minor helpers)
+       ├─                  eliminateDeadCode                     1       11.7       2.1
+       │    └─                  DCEInstruction                 4        9.7       9.7
+       └─   (+5 minor helpers)
+#96    LLVM-NewPM   GVNPass                                          1      288.8       0.0  
+  ├─   [subpass]      GVNPass::run                               1      286.6      74.9
+  │    ├─                  sub_000ba900                       30       15.8      13.8
+  │    │    └─                  sub_000ba8f0                30        2.0       2.0
+  │    └─                  GVNPass::runImpl                    1      195.9      66.4
+  │         ├─                  GVNPass::cleanupGlobalSets       2       16.8       2.4
+  │         ├─                  simplifyInstructionWithOperands       4       56.8      55.4
+  │         ├─                  GVNPass::ValueTable::lookupOrAdd       2       55.3       2.1
+  │         └─   (+1 minor helpers)
+  ├─   [subpass]      Valhall::XMLInstrInfo::get [folded +5]       5        0.4       0.4
+  └─   [subpass]      Valhall::InstructionDB::getTargetOpcodeIndex [folded +38]      38        2.2       2.2
+#97    LLVM-NewPM   MaliTexGatherOptimize                            1       14.3       1.4  
+  └─   [subpass]      Mali::MaliTexGatherOptimize::run           1       12.8      12.8
+#98    LLVM-NewPM   MaliOptimizeNode                                 1       34.8      11.5  
+  └─   [subpass]      Mali::MaliOptimizeNode::run                1       23.3       6.9
+       ├─                  MaliOptimizeNodeImpl::runOnBasicBlock       1       16.3      15.2
+       │    └─                  Mali::MaliModuleMD::MaliModuleMD       1        1.1       1.1
+       └─   (+1 minor helpers)
+#99    LLVM-NewPM   MaliIC                                           1      283.6       3.0  
+  └─   [subpass]      Mali::MaliIC::run                          1      280.6     136.6
+       ├─                  sub_000ba900                          5        1.4       1.0
+       │    └─                  sub_000ba8f0                   5        0.5       0.5
+       ├─                  Mali::canPilotFromFunction            1        7.4       7.4
+       ├─                  Mali::MaliModuleMD::MaliModuleMD       1        6.4       6.4
+       ├─                  InstCombinerImpl::run                 1      126.5      68.4
+       │    ├─                  Mali::MaliInstCombiner::IPABeforeVisit       4        0.3       0.3
+       │    ├─                  Mali::MaliInstCombiner::visitCallInst       3       54.8      22.9
+       │    └─   (+2 minor helpers)
+       └─   (+3 minor helpers)
+#100    LLVM-NewPM   mali-simplifycfg                                 1       13.9       1.1  
+  └─   [subpass]      SimplifyCFGPass::run                       1       12.9       1.6
+       └─                  simplifyFunctionCFG                   1       11.3       6.3
+            └─                  iterativelySimplifyCFG           1        5.0       2.3
+#101    LLVM-NewPM   MaliOptimizeDiscard                              1        2.0       1.2  
+  └─   [subpass]      Mali::MaliOptimizeDiscard::run             1        0.8       0.8
+#102    LLVM-NewPM   SLPVectorizerPass                                1      109.8       7.3  
+  └─   [subpass]      SLPVectorizerPass::run                     1      102.5      62.4
+       ├─                  sub_000ba900                          9        2.4       1.8
+       │    └─                  sub_000ba8f0                   9        0.6       0.6
+       ├─                  SLPVectorizerPass::vectorizeRootInstruction       4       32.8      32.3
+       │    └─   (+1 minor helpers)
+       └─   (+10 minor helpers)
+#103    LLVM-NewPM   GVNPass                                          1       54.0       1.1  
+  └─   [subpass]      GVNPass::run                               1       52.9       3.0
+       └─                  GVNPass::runImpl                      1       49.9      21.7
+            ├─                  GVNPass::cleanupGlobalSets       2        2.6       1.3
+            ├─                  simplifyInstructionWithOperands       4        5.5       5.1
+            ├─                  GVNPass::ValueTable::lookupOrAdd       2       19.6       0.8
+            └─   (+1 minor helpers)
+#104    LLVM-NewPM   mali-loop-schedule                               1       73.8       5.9  
+  └─   [subpass]      Mali::MaliLoopSchedule::run                1       67.9      66.3
+       └─                  sub_000ba900                          4        1.6       1.1
+            └─                  sub_000ba8f0                     4        0.5       0.5
+#105    LLVM-NewPM   LoopUnrollPass                                   1       13.7       1.5  
+  └─   [subpass]      LoopUnrollPass::run                        1       12.2      12.2
+#106    LLVM-NewPM   MaliOptimizeNode                                 1       11.9       0.8  
+  └─   [subpass]      Mali::MaliOptimizeNode::run                1       11.1       1.6
+       ├─                  MaliOptimizeNodeImpl::runOnBasicBlock       1        9.3       8.4
+       │    └─                  Mali::MaliModuleMD::MaliModuleMD       1        0.9       0.9
+       └─   (+1 minor helpers)
+#107    LLVM-NewPM   MaliIC                                           1       58.1       1.7  
+  └─   [subpass]      Mali::MaliIC::run                          1       56.3      27.9
+       ├─                  sub_000ba900                          5        1.3       1.0
+       │    └─                  sub_000ba8f0                   5        0.3       0.3
+       ├─                  Mali::canPilotFromFunction            1        1.2       1.2
+       ├─                  ConstantFoldInstOperandsImpl          2        1.4       1.4
+       ├─                  InstCombinerImpl::run                 1       22.9       9.7
+       │    ├─                  Mali::MaliInstCombiner::IPABeforeVisit       4        0.3       0.3
+       │    ├─                  Mali::MaliInstCombiner::visitCallInst       3       11.6       2.9
+       │    └─   (+2 minor helpers)
+       └─   (+3 minor helpers)
+#108    LLVM-NewPM   MaliPilotShader                                  1      130.4      12.9  
+  └─   [subpass]      Mali::MaliPilotShader::run                 1      117.5       7.3
+       ├─                  MaliPilotShaderImpl::run              1      110.1      94.8
+       │    ├─                  Mali::MaliModuleMD::MaliModuleMD       3        3.2       3.2
+       │    ├─                  MaliPilotShaderImpl::createMPVarCandidates       1        6.3       5.4
+       │    ├─                  MaliPilotShaderImpl::trimInstruction       4        3.0       1.7
+       │    └─   (+5 minor helpers)
+       └─   (+1 minor helpers)
+#109    LLVM-NewPM   mali-simplifycfg                                 1       12.3       0.9  
+  └─   [subpass]      SimplifyCFGPass::run                       1       11.4       1.1
+       └─                  simplifyFunctionCFG                   1       10.3       6.1
+            └─                  iterativelySimplifyCFG           1        4.2       1.5
+#110    LLVM-NewPM   ADCEPass                                         1       57.0       1.3  
+  └─   [subpass]      ADCEPass::run                              1       55.7      16.3
+       ├─                  sub_000ba900                          6        2.0       1.2
+       │    └─                  sub_000ba8f0                   6        0.8       0.8
+       └─                  AggressiveDeadCodeElimination::performDeadCodeElimina...       1       37.4      34.8
+            ├─                  AggressiveDeadCodeElimination::markLive       4        2.3       2.3
+            └─   (+1 minor helpers)
+#111    LLVM-NewPM   MaliIndexAllocation                              1      215.1      11.6  
+  └─   [subpass]      Mali::MaliIndexAllocation::run             1      203.5      46.3
+       ├─                  Mali::MaliTexCombineAnalysis::run       1       14.4      13.0
+       │    ├─                  ValhallTargetMachine::getMaliSubtargetImpl       4        0.4       0.4
+       │    └─   (+3 minor helpers)
+       ├─                  MaliIndexAllocationImpl::run          1      141.6     127.2
+       │    ├─                  DecodeIITType                 44        4.7       4.7
+       │    ├─                  DecodeFixedType               44        7.8       7.8
+       │    ├─                  new                            4        0.6       0.6
+       │    └─   (+2 minor helpers)
+       └─   (+3 minor helpers)
+#112    LLVM-NewPM   mali-sink-eos-intrinsics                         1       16.1       1.1  
+  └─   [subpass]      Mali::MaliSinkEOSIntrinsics::run           1       15.0       5.6
+       └─                  MaliSinkEOSIntrinsicsImpl::run        1        9.4       8.4
+            └─                  Mali::MaliModuleMD::MaliModuleMD       1        0.9       0.9
+#113    LLVM-NewPM   mali-expand-lib-calls                            1       42.8       1.2  
+  └─   [subpass]      Mali::MaliExpandLibCalls::run              1       41.7      40.8
+       ├─                  ValhallTargetMachine::getMaliSubtargetImpl       5        0.3       0.3
+       ├─                  ValhallTargetMachine::getSubtargetImpl       4        0.3       0.3
+       └─                  ValhallSubtarget::getTargetLowering       4        0.3       0.3
+#114    LLVM-NewPM   mali-simplifycfg                                 1       11.7       0.6  
+  └─   [subpass]      SimplifyCFGPass::run                       1       11.1       1.2
+       └─                  simplifyFunctionCFG                   1        9.9       6.3
+            └─                  iterativelySimplifyCFG           1        3.7       1.4
+#115    LLVM-NewPM   MaliUniformAllocation                            1       45.6       1.3  
+  └─   [subpass]      Mali::MaliUniformAllocation::run           1       44.3      31.4
+       ├─                  Mali::MaliModuleMD::MaliModuleMD       1        1.1       1.1
+       ├─                  MaliUniformAllocationImpl::doFauramAllocation       1       10.0      10.0
+       └─   (+5 minor helpers)
+#116    LLVM-NewPM   MaliLoadStoreVectorizer                          1      188.1       1.9  
+  └─   [subpass]      Mali::MaliLoadStoreVectorizer::run         1      186.2     135.1
+       ├─                  sub_000ba900                         13       10.3       9.0
+       │    └─                  sub_000ba8f0                  13        1.3       1.3
+       ├─                  computeStackPO                        1        5.1       5.1
+       ├─                  TargetTransformInfo::Model<...>::isSourceOfDivergence       4       12.6      11.6
+       │    └─                  Mali::MaliTTIImpl::isSourceOfDivergence       4        1.0       1.0
+       ├─                  TargetTransformInfo::Model<...>::isAlwaysUniform       3        6.4       6.1
+       │    └─   (+1 minor helpers)
+       ├─                  Mali::MaliModuleMD::MaliModuleMD       1        5.1       5.1
+       ├─                  MaliVectorizer::run                   1       11.0      10.2
+       │    └─   (+1 minor helpers)
+       └─   (+4 minor helpers)
+#117    LLVM-NewPM   MaliIC                                           1       61.3       3.0  
+  └─   [subpass]      Mali::MaliIC::run                          1       58.3      25.2
+       ├─                  sub_000ba900                          5        6.2       5.8
+       │    └─                  sub_000ba8f0                   5        0.4       0.4
+       ├─                  ConstantFoldInstOperandsImpl          2        1.9       1.9
+       ├─                  InstCombinerImpl::run                 1       23.4       9.1
+       │    ├─                  Mali::MaliInstCombiner::IPABeforeVisit       4        0.3       0.3
+       │    ├─                  Mali::MaliInstCombiner::visitCallInst       3       12.7       2.9
+       │    └─   (+2 minor helpers)
+       └─   (+3 minor helpers)
+#118    LLVM-NewPM   MaliOptimizeNode                                 1        6.2       0.8  
+  └─   [subpass]      Mali::MaliOptimizeNode::run                1        5.4       1.3
+       ├─                  MaliOptimizeNodeImpl::runOnBasicBlock       1        4.0       2.9
+       │    └─                  Mali::MaliModuleMD::MaliModuleMD       1        1.1       1.1
+       └─   (+1 minor helpers)
+#119    LLVM-NewPM   mali-latesimplifycfg                             1       14.5       2.3  
+  └─   [subpass]      SimplifyCFGPass::run                       1       12.2       1.2
+       └─                  simplifyFunctionCFG                   1       11.1       6.7
+            └─                  iterativelySimplifyCFG           1        4.4       1.6
+#120    LLVM-NewPM   DCEPass                                          1        5.4       0.9  
+  └─   [subpass]      DCEPass::run                               1        4.5       0.8
+       └─                  eliminateDeadCode                     1        3.7       1.4
+            └─                  DCEInstruction                   4        2.3       2.3
+#121    LLVM-NewPM   MaliSplitSelects                                 1       13.1       0.9  
+  └─   [subpass]      Mali::MaliSplitSelects::run                1       12.2      11.8
+       └─                  sub_000ba900                          1        0.4       0.3
+            └─   (+1 minor helpers)
+#122    LLVM-NewPM   CompilerDriver                                   1    10232.3      52.1  
+  ├─   [subpass]      MaliTimeRegion::~MaliTimeRegion            8        0.6       0.6
+  ├─   [subpass]      PassManagerImpl<...>::invalidateAnalyses       8        8.4       3.6
+  │    ├─                  releaseMemory                       6        4.2       2.8
+  │    │    ├─                  TimingInfo::getPassTimer       6        0.6       0.6
+  │    │    ├─                  ProcessInfo::~ProcessInfo       6        0.4       0.4
+  │    │    └─                  MaliTimeRegion::~MaliTimeRegion       6        0.4       0.4
+  │    └─                  CallAnalyzer::onAnalysisStart       8        0.6       0.6
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             15        1.0       1.0
+  ├─   [subpass]      TimingInfo::getPassTimer                   8        0.6       0.6
+  ├─   [subpass]      MaliFunctionPassManager::runOnModule       3    10018.4       1.5
+  │    └─                  MaliFunctionPassManager::runOnModule       3    10016.9    9547.4
+  │         ├─                  CallAnalyzer::onAnalysisStart      35        2.4       2.4
+  │         ├─                  TimingInfo::getPassTimer      25        2.1       2.1
+  │         ├─                  sub_000ba900                  18        9.8       3.4
+  │         ├─                  MaliAnalysisResolver::findImplPass      29        2.4       2.4
+  │         ├─                  ProcessInfo::~ProcessInfo      20        1.3       1.3
+  │         ├─                  MaliAnalysisResolver::getAnalysisIfAvailable      22        2.9       2.9
+  │         ├─                  ValhallTargetMachine::getSubtargetImpl       4        0.5       0.5
+  │         ├─                  ValhallSubtarget::getTargetLowering       5        0.4       0.4
+  │         ├─                  releaseMemory                 22       35.0      16.4
+  │         ├─                  CodeGenPrepare::runOnFunction       1      254.5     180.9
+  │         ├─                  gles_dispatch_init             7        0.5       0.5
+  │         ├─                  TargetTransformInfo::Model<...>::isSourceOfDivergence       8        8.3       1.9
+  │         └─   (+16 minor helpers)
+  ├─   [subpass]      MaliSinkEOSIntrinsicsLegacy::runOnModule       1        4.0       0.2
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      MaliFunctionOrderLegacy::runOnModule       1        3.3       0.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      MaliCodeGenPrepareLegacy::runOnModule       1       59.3      19.7
+  │    ├─                  MaliAnalysisResolver::findImplPass       9        5.6       5.6
+  │    ├─                  ProcessInfo::~ProcessInfo           9        0.6       0.6
+  │    ├─                  sub_000ba900                       24        5.7       4.1
+  │    │    └─                  sub_000ba8f0                24        1.6       1.6
+  │    ├─                  MaliCodeGenPrepareImpl::prepareFunction       8       25.8      25.8
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      MaliFeaturePresenceLegacy::runOnModule       1       77.8       1.4
+  │    └─   (+4 minor helpers)
+  └─   [subpass]      MaliGlobalVarAllocLegacy::runOnModule       1        6.8       5.2
+       └─   (+1 minor helpers)
+#123    Valhall-MIR  ValhallDAGToDAGISel                              1     2065.6      19.4  
+  └─   [subpass]      SelectionDAGISel::runOnMachineFunction       1     2046.2     115.5
+       ├─                  MaliAnalysisResolver::findImplPass       4        0.3       0.3
+       ├─                  ProcessInfo::~ProcessInfo             6        0.5       0.5
+       ├─                  sub_000ba900                          5        1.5       1.1
+       │    └─                  sub_000ba8f0                   5        0.4       0.4
+       ├─                  SelectionDAGISel::SelectAllBasicBlocks       1     1908.6      80.9
+       │    ├─                  SelectionDAGISel::LowerArguments       1       41.9      21.6
+       │    ├─                  SelectionDAGISel::SelectBasicBlock       1     1785.6      23.7
+       │    └─   (+2 minor helpers)
+       └─   (+9 minor helpers)
+#124    MBS2-Emit    MBS2::serialize                                  1      838.4     366.4  
+  ├─   [subpass]      releaseMemory                             29       40.0      30.8
+  │    ├─                  TimingInfo::getPassTimer           29        2.6       2.6
+  │    ├─                  ProcessInfo::~ProcessInfo          15        1.1       1.1
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion      29        2.1       2.1
+  │    ├─                  sub_000ba900                        7        2.0       1.2
+  │    │    └─                  sub_000ba8f0                 7        0.8       0.8
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             64        7.6       7.6
+  ├─   [subpass]      TimingInfo::getPassTimer                  27        2.4       2.4
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass        33        2.7       2.7
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                 33        2.8       2.8
+  ├─   [subpass]      FinalizeISel::runOnMachineFunction         1      141.5       3.6
+  │    ├─                  ValhallTargetLowering::EmitInstrWithCustomInserter       2      116.9      74.7
+  │    │    ├─                  selectMove64                 1       29.5       2.7
+  │    │    ├─                  sub_000ba900                 4        1.3       1.0
+  │    │    ├─                  Valhall::OperandMapping::iterator::advance       5        0.6       0.5
+  │    │    └─   (+8 minor helpers)
+  │    ├─                  TargetLoweringBase::finalizeLowering       1       20.9       2.2
+  │    │    ├─                  Valhall::ValhallRegisterInfo::getReservedRegs       1       18.6      14.7
+  │    │    └─   (+1 minor helpers)
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ValhallPilotOffset::runOnMachineFunction       1        0.4       0.4
+  ├─   [subpass]      ValhallQuadDivergentTex::runOnMachineFunction       1       12.0       8.6
+  │    └─                  Valhall::getBaseOpcode             10        3.4       2.7
+  │         └─                  Valhall::InstructionDB::getTargetOpcodeIndex      10        0.7       0.7
+  ├─   [subpass]      sub_000ba900                               5        4.1       2.5
+  │    └─                  sub_000ba8f0                        5        1.6       1.6
+  ├─   [subpass]      MachineBlockPlacement::runOnMachineFunction       1        7.0       7.0
+  ├─   [subpass]      TailDuplicateBase::runOnMachineFunction       1       10.7       5.2
+  │    └─   (+4 minor helpers)
+  ├─   [subpass]      OptimizePHIs::runOnMachineFunction         1        1.5       1.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      StackColoring::runOnMachineFunction        1        6.5       6.3
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      LocalStackSlotPass::runOnMachineFunction       1        0.8       0.7
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      DeadMachineInstructionElim::runOnMachineFunction       2       52.9      11.6
+  │    └─                  DeadMachineInstructionElim::eliminateDeadMI       2       41.3      40.9
+  │         └─   (+2 minor helpers)
+  ├─   [subpass]      MaliVRegLiveOverLoops::runOnMachineFunction       1        1.6       1.4
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      MachineLICMBase::runOnMachineFunction       1       20.4      18.9
+  │    ├─                  MaliAnalysisResolver::findImplPass       5        0.6       0.6
+  │    ├─                  ProcessInfo::~ProcessInfo           5        0.4       0.4
+  │    └─   (+5 minor helpers)
+  ├─   [subpass]      ValhallTruncateImmediates::runOnMachineFunction       1       27.1      12.0
+  │    ├─                  Valhall::OperandMapping::getSrcOpdInfo       8       14.4      14.4
+  │    └─                  Valhall::OperandMapping::iterator::seek       5        0.6       0.6
+  ├─   [subpass]      PeepholeOptimizer::runOnMachineFunction       1       62.3      28.8
+  │    ├─                  CopyRewriter::getNextRewritableSource       4        0.4       0.4
+  │    ├─                  PeepholeOptimizer::findNextSource       8       21.4      21.4
+  │    ├─                  VEABIInfo::~VEABIInfo               4        0.6       0.6
+  │    ├─                  gles_dispatch_init                  9        5.6       5.6
+  │    ├─                  RegSequenceRewriter::getNextRewritableSource       8        0.9       0.9
+  │    ├─                  getNewSource                        6        3.2       3.2
+  │    └─   (+5 minor helpers)
+  ├─   [subpass]      MaliRemoveKillFlag::runOnMachineFunction       1       48.9      48.8
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      ValhallShrinkSamplePos::runOnMachineFunction       1       19.0      17.7
+       ├─                  Valhall::InstructionDB::getMsgPassInstrInfo       5        1.2       1.2
+       └─   (+1 minor helpers)
+#125    Valhall-MIR  ValhallTexCombine                                1       53.2      17.6  
+  └─   [subpass]      ValhallTexCombine::runOnMachineFunction       1       35.7      29.8
+       ├─                  Valhall::InstructionDB::getMsgPassInstrInfo      10        1.4       1.4
+       ├─                  Valhall::getBaseOpcode               10        3.5       2.7
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      10        0.7       0.7
+       └─   (+4 minor helpers)
+#126    MBS2-Emit    MBS2::serialize                                  1        3.1       1.4  
+  ├─   [subpass]      releaseMemory                              1        1.0       0.7
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.5       0.5
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#127    Valhall-MIR  ValhallMachineOptimizeNode                       1      101.5      11.9  
+  └─   [subpass]      ValhallMachineOptimizeNode::runOnMachineFunction       1       89.6       3.3
+       ├─                  ValhallMachineOptimizeNode::optimizeInstruction      10       86.1      69.1
+       │    ├─                  Valhall::getBaseOpcode        10        7.1       6.3
+       │    ├─                  Valhall::lookupOpcode         10        2.4       1.7
+       │    ├─                  Valhall::optimize_node::optimizeSimpleRegSeq       2        6.2       4.5
+       │    └─   (+2 minor helpers)
+       └─   (+2 minor helpers)
+#128    MBS2-Emit    MBS2::serialize                                  1      111.6      43.4  
+  ├─   [subpass]      releaseMemory                              5       18.2      15.8
+  │    ├─                  TimingInfo::getPassTimer            5        0.4       0.4
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion       5        0.4       0.4
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             23        2.3       2.3
+  ├─   [subpass]      TimingInfo::getPassTimer                   4        0.3       0.3
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         6        0.6       0.6
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  6        0.5       0.5
+  ├─   [subpass]      sub_000ba900                               2        0.8       0.4
+  │    └─   (+1 minor helpers)
+  └─   [subpass]      MachineSinking::runOnMachineFunction       1       45.6      44.0
+       ├─                  ValhallSubtarget::getRegisterInfo       4        0.3       0.3
+       ├─                  MaliAnalysisResolver::findImplPass       6        0.5       0.5
+       ├─                  ProcessInfo::~ProcessInfo             6        0.4       0.4
+       └─   (+4 minor helpers)
+#129    Valhall-MIR  ValhallAllocateFAU                               1       62.0       2.0  
+  └─   [subpass]      ValhallAllocateFAU::runOnMachineFunction       1       59.9      30.5
+       ├─                  Valhall::FAUAllocation::init          1       15.5      13.7
+       │    └─                  Mali::MaliModuleMD::MaliModuleMD       2        1.8       1.8
+       ├─                  Valhall::InstructionDB::getFAURAMAndSmallConstantLimits       8        5.5       2.2
+       │    ├─                  Valhall::lookupOpcode          8        1.8       1.2
+       │    └─                  Valhall::makeOpcode            1        1.4       1.4
+       ├─                  Valhall::OperandMapping::iterator::seek      13        1.8       1.6
+       │    └─   (+1 minor helpers)
+       ├─                  Valhall::OperandMapping::iterator::advanceSlow       2        1.7       1.2
+       │    └─   (+2 minor helpers)
+       ├─                  Valhall::FAUAllocation::~FAUAllocation       1        4.9       4.5
+       │    └─   (+1 minor helpers)
+       └─   (+1 minor helpers)
+#130    MBS2-Emit    MBS2::serialize                                  1       17.5      15.1  
+  ├─   [subpass]      releaseMemory                              1        0.7       0.5
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             10        0.8       0.8
+  ├─   [subpass]      TimingInfo::getPassTimer                   2        0.2       0.2
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         2        0.2       0.2
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  2        0.1       0.1
+  └─   [subpass]      sub_000ba900                               1        0.4       0.3
+       └─   (+1 minor helpers)
+#131    Valhall-MIR  ValhallConstCSE                                  1       44.5       8.5  
+  └─   [subpass]      Mali::MaliConstCSE<...>::runOnMachineFunction       1       36.0      31.7
+       ├─                  Valhall::getBaseOpcode               18        4.1       2.8
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      18        1.3       1.3
+       └─   (+2 minor helpers)
+#132    MBS2-Emit    MBS2::serialize                                  1        7.3       6.1  
+  ├─   [subpass]      releaseMemory                              1        0.7       0.5
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.3       0.3
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#133    Valhall-MIR  ValhallOptimizeRegSequence                       1        5.2       1.0  
+  └─   [subpass]      ValhallOptimizeRegSequence::runOnMachineFunction       1        4.2       3.5
+       ├─                  Mali::detail::MatchOperand<...>::match       1        0.5       0.5
+       └─   (+2 minor helpers)
+#134    MBS2-Emit    MBS2::serialize                                  1        2.6       1.4  
+  ├─   [subpass]      releaseMemory                              1        0.7       0.5
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.3       0.3
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#135    Valhall-MIR  ValhallPropagateOutputModifiers                  1       20.1       6.4  
+  └─   [subpass]      ValhallGlobalOutputModifiers::runOnMachineFunction       1       13.7      11.3
+       ├─                  Valhall::getBaseOpcode               10        2.3       1.6
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      10        0.7       0.7
+       └─   (+1 minor helpers)
+#136    MBS2-Emit    MBS2::serialize                                  1        2.5       1.3  
+  ├─   [subpass]      releaseMemory                              1        0.6       0.4
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.4       0.4
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#137    Valhall-MIR  ValhallPropagateInputModifiers                   1       75.7       8.9  
+  └─   [subpass]      ValhallGlobalInputModifiers::runOnMachineFunction       1       66.8      10.3
+       └─                  ValhallGlobalInputModifiers::analyzeInputMod      10       56.5      11.8
+            └─                  buildFromInstruction            10       44.7      38.5
+#138    MBS2-Emit    MBS2::serialize                                  1        2.4       1.3  
+  ├─   [subpass]      releaseMemory                              1        0.7       0.5
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.3       0.3
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#139    Valhall-MIR  ValhallPeepholeOptimizer                         1       42.1       1.2  
+  └─   [subpass]      ValhallPeepholeOptimizer::runOnMachineFunction       1       40.9      33.7
+       ├─                  Valhall::getBaseOpcode               20        4.6       3.2
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      20        1.4       1.4
+       ├─                  Valhall::lookupOpcode                10        2.3       1.5
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      10        0.7       0.7
+       └─   (+3 minor helpers)
+#140    MBS2-Emit    MBS2::serialize                                  1      122.0       9.5  
+  ├─   [subpass]      releaseMemory                              4        3.9       2.1
+  │    ├─                  TimingInfo::getPassTimer            4        0.3       0.3
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion       4        0.3       0.3
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             20        1.9       1.9
+  ├─   [subpass]      TimingInfo::getPassTimer                   4        0.3       0.3
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         4        0.3       0.3
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  4        0.2       0.2
+  ├─   [subpass]      MaliPreRegAlloc::runOnMachineFunction       1        2.8       1.6
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      ValhallUpdateMode::runOnMachineFunction       1       91.7      74.1
+  │    ├─                  MaliAnalysisResolver::findImplPass       1        4.8       4.8
+  │    ├─                  Valhall::getBaseOpcode             30       11.3       9.3
+  │    │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      30        2.1       2.1
+  │    ├─                  Valhall::InstructionDB::getMsgPassInstrInfo      10        0.9       0.9
+  │    └─   (+5 minor helpers)
+  └─   [subpass]      DeadMachineInstructionElim::runOnMachineFunction       1       11.3       1.3
+       └─                  DeadMachineInstructionElim::eliminateDeadMI       1       10.1       9.9
+            └─   (+2 minor helpers)
+#141    Valhall-MIR  ValhallSmallConstantPropagation                  1       29.0      11.2  
+  └─   [subpass]      ValhallSmallConstantPropagation::runOnMachineFunction       1       17.8       4.4
+       ├─                  Valhall::getBaseOpcode               10        7.3       1.7
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      10        5.5       5.5
+       ├─                  processConstInst                      2        5.9       3.8
+       │    ├─                  ValhallSubtarget::getRegisterInfo       4        0.3       0.3
+       │    ├─                  Valhall::isConstRegSequence       2        1.7       1.6
+       │    └─   (+1 minor helpers)
+       └─   (+1 minor helpers)
+#142    MBS2-Emit    MBS2::serialize                                  1        2.6       1.2  
+  ├─   [subpass]      releaseMemory                              1        0.6       0.5
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.5       0.5
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#143    Valhall-MIR  ValhallGlobalConstProp                           1      252.3      10.5  
+  └─   [subpass]      ValhallGlobalConstProp::runOnMachineFunction       1      241.7      37.2
+       ├─                  Valhall::NewFAUAllocation::init       1       12.9       6.0
+       │    └─                  Mali::MaliModuleMD::MaliModuleMD       1        6.9       6.9
+       ├─                  Valhall::getConstantFromMI           19       59.9      16.1
+       │    ├─                  Valhall::getBaseOpcode        17        9.7       8.4
+       │    ├─                  Valhall::isConstRegSequence       9       33.8      17.5
+       │    └─                  Valhall::OperandMapping::OperandMapping       4        0.3       0.3
+       ├─                  Valhall::InstructionDB::getMsgPassInstrInfo       5        0.5       0.5
+       ├─                  ValhallGlobalConstProp::propagateConstant       9      123.8       7.5
+       │    └─                  ValhallGlobalConstProp::propagateConstantToUse       5      116.3      66.6
+       └─   (+9 minor helpers)
+#144    MBS2-Emit    MBS2::serialize                                  1       10.3       4.8  
+  ├─   [subpass]      releaseMemory                              2        2.5       1.7
+  │    ├─                  ValhallGlobalConstProp::releaseMemory       1        0.5       0.2
+  │    │    └─                  Valhall::NewFAUAllocation::clear       1        0.2       0.2
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             10        0.8       0.8
+  ├─   [subpass]      TimingInfo::getPassTimer                   2        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         2        0.2       0.2
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  2        0.2       0.2
+  └─   [subpass]      ValhallProcessImplicitDefs::runOnMachineFunction       1        1.7       1.6
+       └─   (+2 minor helpers)
+#145    Valhall-MIR  ValhallConstCSE                                  1       19.7       0.8  
+  └─   [subpass]      Mali::MaliConstCSE<...>::runOnMachineFunction       1       18.9      15.1
+       ├─                  Valhall::getBaseOpcode               16        3.6       2.5
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      16        1.2       1.2
+       └─   (+2 minor helpers)
+#146    MBS2-Emit    MBS2::serialize                                  1       23.9       3.4  
+  ├─   [subpass]      releaseMemory                              2        1.3       0.9
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             10        1.4       1.4
+  ├─   [subpass]      TimingInfo::getPassTimer                   2        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         2        0.2       0.2
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  2        0.1       0.1
+  └─   [subpass]      DeadMachineInstructionElim::runOnMachineFunction       1       17.2       1.3
+       └─                  DeadMachineInstructionElim::eliminateDeadMI       2       16.0      15.7
+            └─   (+2 minor helpers)
+#147    Valhall-MIR  ValhallExpandBlend                               1       70.7       2.4  
+  └─   [subpass]      ValhallExpandBlend::runOnMachineFunction       1       68.3      10.4
+       ├─                  Valhall::InstructionDB::getMsgPassInstrInfo       7        0.7       0.7
+       ├─                  ValhallExpandBlend::splitBasicBlock       1       11.6       9.6
+       │    └─                  Valhall::ModWrapper::update       1        2.0       1.0
+       ├─                  createBlendShaderCall                 1       44.5      14.1
+       │    ├─                  ValhallSubtarget::getRegisterInfo       4        0.3       0.3
+       │    ├─                  ValhallCC                      1        8.6       8.6
+       │    ├─                  Valhall::ValhallMIBuilder::operator       1        4.8       2.2
+       │    ├─                  Valhall::OperandMapping::iterator::advance       6        3.4       1.2
+       │    ├─                  Valhall::ValhallMIBuilder::build       3        3.5       2.9
+       │    ├─                  Valhall::ValhallMIBuilder::operator       2        2.6       1.0
+       │    ├─                  Valhall::ValhallRegisterInfo::addBlendCallerSavedDefs       1        6.9       6.9
+       │    └─   (+2 minor helpers)
+       └─   (+5 minor helpers)
+#148    MBS2-Emit    MBS2::serialize                                  1        9.8       7.1  
+  ├─   [subpass]      releaseMemory                              2        2.0       1.6
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              6        0.5       0.5
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#149    Valhall-MIR  ValhallBreakLiveRange                            1        4.5       1.8  
+  └─   [subpass]      ValhallBreakLiveRange::runOnMachineFunction       1        2.7       2.4
+       └─                  Valhall::InstructionDB::getMsgPassInstrInfo       1        0.3       0.3
+#150    MBS2-Emit    MBS2::serialize                                  1        2.4       1.2  
+  ├─   [subpass]      releaseMemory                              1        0.6       0.4
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.4       0.4
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#151    Valhall-MIR  ValhallCreateImmSequence                         1       10.2       1.4  
+  └─   [subpass]      ValhallCreateImmSequence::runOnMachineFunction       1        8.8       7.6
+       ├─                  Valhall::getBaseOpcode                4        1.0       0.8
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex       4        0.3       0.3
+       └─   (+2 minor helpers)
+#152    MBS2-Emit    MBS2::serialize                                  1     1702.3     395.4  
+  ├─   [subpass]      releaseMemory                             18       22.2      15.1
+  │    ├─                  TimingInfo::getPassTimer           18        1.8       1.8
+  │    ├─                  ProcessInfo::~ProcessInfo           8        0.8       0.8
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion      18        1.4       1.4
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             64        5.8       5.8
+  ├─   [subpass]      TimingInfo::getPassTimer                  25        2.1       2.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass        29        2.4       2.4
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                 20        1.3       1.3
+  ├─   [subpass]      DetectDeadLanes::runOnMachineFunction       1       10.0       9.8
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ProcessImplicitDefs::runOnMachineFunction       1        1.2       1.0
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      UnreachableMachineBlockElim::runOnMachineFunction       1        8.2       7.8
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      PHIElimination::runOnMachineFunction       1       22.1      21.7
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      TwoAddressInstructionPass::runOnMachineFunction       1       70.7      47.8
+  │    ├─                  Valhall::ValhallInstrInfo::handleCustomOperandConstra...       8       16.5       6.8
+  │    │    └─                  Valhall::ValhallInstrInfo::hasCustomOperandConstraints       8        9.7       1.6
+  │    ├─                  removeMapRegEntry                  21        2.0       2.0
+  │    └─   (+6 minor helpers)
+  ├─   [subpass]      LiveIntervals::runOnMachineFunction        1      124.6      64.7
+  │    ├─                  ValhallSubtarget::getRegisterInfo       7        0.5       0.5
+  │    ├─                  LiveRangeCalc::extend               6       16.3       6.1
+  │    │    ├─                  LiveRange::extendInBlock       9        8.4       2.9
+  │    │    └─   (+2 minor helpers)
+  │    └─   (+9 minor helpers)
+  ├─   [subpass]      RegisterCoalescer::runOnMachineFunction       1      131.3      28.6
+  │    ├─                  ValhallSubtarget::getRegisterInfo       4        0.3       0.3
+  │    ├─                  RegisterCoalescer::buildVRegToDbgValueMap      10        6.7       6.7
+  │    ├─                  RegisterCoalescer::copyCoalesceWorkList       5       93.2       3.4
+  │    │    └─                  RegisterCoalescer::joinCopy       7       89.8       8.6
+  │    ├─                  RegisterCoalescer::applyTerminalRule       5        0.7       0.7
+  │    └─   (+8 minor helpers)
+  ├─   [subpass]      RenameIndependentSubregs::runOnMachineFunction       1        1.6       1.3
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      non-virtual thunk to                       1      440.4       0.5
+  │    └─                  MachineScheduler::runOnMachineFunction       1      440.0      43.5
+  │         ├─                  MaliAnalysisResolver::findImplPass       5        0.5       0.5
+  │         ├─                  ProcessInfo::~ProcessInfo       5        0.9       0.9
+  │         ├─                  MachineSchedulerBase::scheduleRegions       1      348.5      12.1
+  │         └─   (+6 minor helpers)
+  ├─   [subpass]      ValhallSubtarget::getRegisterInfo          3        0.2       0.2
+  ├─   [subpass]      ValhallSubtarget::getInstrInfo             1        0.1       0.1
+  ├─   [subpass]      RAGreedy::runOnMachineFunction             1      410.4      99.0
+  │    ├─                  ValhallSubtarget::getRegisterInfo      14        0.9       0.9
+  │    ├─                  ValhallSubtarget::getInstrInfo      10        2.1       2.1
+  │    ├─                  gles_dispatch_init                  7        0.5       0.5
+  │    ├─                  gfx::heap_handle::set_size          4        0.3       0.3
+  │    ├─                  MaliAnalysisResolver::findImplPass      23       10.2      10.2
+  │    ├─                  LiveIntervals::getSpillWeight       8        3.0       3.0
+  │    ├─                  RegAllocBase::allocatePhysRegs       1      222.8      57.8
+  │    │    ├─                  RAGreedy::enqueueImpl        3       34.4       0.7
+  │    │    ├─                  RAGreedy::dequeue            4        2.4       1.3
+  │    │    └─                  RAGreedy::selectOrSplit       3      128.1       1.3
+  │    └─   (+11 minor helpers)
+  ├─   [subpass]      VirtRegRewriter::runOnMachineFunction       1       41.3      28.0
+  │    └─   (+4 minor helpers)
+  ├─   [subpass]      gles_dispatch_init                         1        0.1       0.1
+  └─   [subpass]      StackSlotColoring::runOnMachineFunction       1       11.0      11.0
+       └─   (+1 minor helpers)
+#153    Valhall-MIR  ValhallUnspiller                                 1        7.3       6.8  
+  └─   [subpass]      ValhallUnspiller::runOnMachineFunction       1        0.5       0.5
+#154    MBS2-Emit    MBS2::serialize                                  1       28.0       4.7  
+  ├─   [subpass]      releaseMemory                              3        2.9       2.3
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             11        1.3       1.3
+  ├─   [subpass]      TimingInfo::getPassTimer                   2        0.2       0.2
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         2        0.2       0.2
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  2        0.2       0.2
+  └─   [subpass]      PostRAMachineSinking::runOnMachineFunction       1       18.5      13.0
+       ├─                  Valhall::ValhallRegisterInfo::isConstantPhysReg       1        5.4       5.4
+       └─   (+2 minor helpers)
+#155    Valhall-MIR  ValhallPostRALICM                                1        1.9       0.8  
+  └─   [subpass]      ValhallPostRALICM::runOnMachineFunction       1        1.1       0.9
+       ├─                  MaliAnalysisResolver::findImplPass       1        0.2       0.2
+       └─                  ProcessInfo::~ProcessInfo             1        0.1       0.1
+#156    MBS2-Emit    MBS2::serialize                                  1      395.4      95.6  
+  ├─   [subpass]      releaseMemory                             16       24.9      13.4
+  │    ├─                  TimingInfo::getPassTimer           16        1.3       1.3
+  │    ├─                  ProcessInfo::~ProcessInfo           9        0.7       0.7
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion      16        8.5       8.5
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             53        7.7       7.7
+  ├─   [subpass]      TimingInfo::getPassTimer                   9        0.7       0.7
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         9        0.7       0.7
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  9        0.6       0.6
+  ├─   [subpass]      sub_000ba900                               2        2.0       0.4
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ShrinkWrap::runOnMachineFunction           1        2.0       1.8
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      PEI::runOnMachineFunction                  1       93.1      44.2
+  │    ├─                  ValhallSubtarget::getRegisterInfo       4        0.3       0.3
+  │    ├─                  ValhallSubtarget::getFrameLowering       6        5.2       5.2
+  │    ├─                  gles_dispatch_init                  6        0.4       0.4
+  │    ├─                  ValhallFrameLowering::determineCalleeSaves       1       17.7      16.4
+  │    │    └─   (+4 minor helpers)
+  │    ├─                  ValhallFrameLowering::emitPrologue       1       21.6       1.8
+  │    │    ├─                  Valhall::ValhallRegisterInfo::needsStackPointer       1       19.6      19.4
+  │    │    └─   (+2 minor helpers)
+  │    └─   (+9 minor helpers)
+  ├─   [subpass]      ValhallSpillVectorizer::runOnMachineFunction       1        6.4       3.7
+  │    ├─                  sub_000ba900                        4        1.0       0.7
+  │    │    └─                  sub_000ba8f0                 4        0.3       0.3
+  │    └─   (+4 minor helpers)
+  ├─   [subpass]      TailDuplicateBase::runOnMachineFunction       1       66.0      61.6
+  │    └─   (+6 minor helpers)
+  ├─   [subpass]      MachineCopyPropagation::runOnMachineFunction       1       68.6      39.8
+  │    ├─                  CopyTracker::invalidateRegister      28       16.9      16.9
+  │    ├─                  CopyTracker::clear                  4        0.4       0.4
+  │    ├─                  MachineCopyPropagation::forwardUses       4        0.3       0.3
+  │    ├─                  CopyTracker::clobberRegister       20        7.8       7.8
+  │    ├─                  MachineCopyPropagation::ReadRegister       8        1.5       1.5
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      ExpandPostRA::runOnMachineFunction         1       27.1      16.8
+  │    ├─                  Valhall::ValhallRegisterInfo::isConstantPhysReg      56        9.5       9.5
+  │    └─   (+4 minor helpers)
+  └─   [subpass]      ValhallLateUpdateMode::runOnMachineFunction       1        0.2       0.2
+#157    Valhall-MIR  ValhallInstructionPatcher                        1      102.4       1.2  
+  └─   [subpass]      ValhallInstructionPatcher::runOnMachineFunction       1      101.2      74.5
+       ├─                  ValhallSubtarget::getInstrInfo        4        0.3       0.3
+       ├─                  ValhallSubtarget::getRegisterInfo       5        0.3       0.3
+       ├─                  Valhall::getBaseOpcode                8        2.3       1.7
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex       8        0.6       0.6
+       ├─                  Valhall::ValhallRegisterInfo::needsStackPointer       1       16.4      16.3
+       │    └─   (+1 minor helpers)
+       ├─                  ValhallFrameLowering::emitStackInit       1        5.5       5.4
+       │    └─   (+2 minor helpers)
+       └─   (+2 minor helpers)
+#158    MBS2-Emit    MBS2::serialize                                  1        2.6       1.4  
+  ├─   [subpass]      releaseMemory                              1        0.6       0.4
+  │    ├─                  TimingInfo::getPassTimer            1        0.1       0.1
+  │    ├─                  ProcessInfo::~ProcessInfo           1        0.1       0.1
+  │    └─                  MaliTimeRegion::~MaliTimeRegion       1        0.1       0.1
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart              5        0.4       0.4
+  ├─   [subpass]      TimingInfo::getPassTimer                   1        0.1       0.1
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass         1        0.1       0.1
+  └─   [subpass]      ProcessInfo::~ProcessInfo                  1        0.1       0.1
+#159    Valhall-MIR  ValhallPostRAOptimizeNode                        1        6.7       1.0  
+  └─   [subpass]      ValhallPostRAOptimizeNode::runOnMachineFunction       1        5.8       5.6
+       └─   (+2 minor helpers)
+#160    MBS2-Emit    MBS2::serialize                                  1      224.8     139.3  
+  ├─   [subpass]      releaseMemory                              8       14.5       6.6
+  │    ├─                  TimingInfo::getPassTimer            8        0.7       0.7
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion       8        6.2       6.2
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             55        5.8       5.8
+  ├─   [subpass]      TimingInfo::getPassTimer                  10        0.8       0.8
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass        15        1.2       1.2
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                 15        1.0       1.0
+  ├─   [subpass]      sub_000ba900                               3        1.1       0.7
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      BranchFolderPass::runOnMachineFunction       1       59.4       6.8
+  │    ├─                  MaliAnalysisResolver::findImplPass       4        0.3       0.3
+  │    ├─                  ProcessInfo::~ProcessInfo           4        0.3       0.3
+  │    ├─                  BranchFolder::OptimizeFunction       1       51.2      48.7
+  │    │    ├─                  sub_000ba900                 4        1.1       0.8
+  │    │    ├─                  Valhall::ValhallInstrInfo::analyzeBranch       5        1.1       1.1
+  │    │    └─   (+2 minor helpers)
+  │    └─   (+5 minor helpers)
+  └─   [subpass]      ValhallSingleBackEdge::runOnMachineFunction       1        1.9       1.6
+       └─   (+3 minor helpers)
+#161    Valhall-MIR  ValhallConvergence                               1       27.1       6.9  
+  └─   [subpass]      ValhallConvergence::runOnMachineFunction       1       20.1      13.2
+       ├─                  Mali::ReversePostOrderBlocks          1        6.5       5.9
+       │    └─   (+2 minor helpers)
+       └─   (+2 minor helpers)
+#162    MBS2-Emit    MBS2::serialize                                  1     1402.0      85.1  
+  ├─   [subpass]      releaseMemory                             14       13.2      10.0
+  │    ├─                  TimingInfo::getPassTimer           14        1.3       1.3
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion      14        1.0       1.0
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart             64        5.0       5.0
+  ├─   [subpass]      TimingInfo::getPassTimer                  17        1.5       1.5
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass        19        1.4       1.4
+  ├─   [subpass]      ProcessInfo::~ProcessInfo                  6        0.4       0.4
+  ├─   [subpass]      ValhallLegalizeEmptyBlocks::runOnMachineFunction       2        2.4       2.3
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ValhallPreAntiDepSched::runOnMachineFunction       1        8.1       2.2
+  │    ├─                  Valhall::InstructionDB::getMsgPassInstrInfo       5        5.8       5.8
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      sub_000ba900                               2        0.6       0.3
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      non-virtual thunk to                       1      994.1       0.6
+  │    └─                  PostMachineScheduler::runOnMachineFunction       1      993.4       4.8
+  │         ├─                  MachineSchedulerBase::scheduleRegions       1      949.6      20.0
+  │         └─   (+6 minor helpers)
+  ├─   [subpass]      ValhallSpillVectorizer::runOnMachineFunction       1        5.5       2.9
+  │    ├─                  sub_000ba900                        4        1.0       0.7
+  │    │    └─                  sub_000ba8f0                 4        0.3       0.3
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      MaliFIElimination::runOnMachineFunction       1       10.9       3.7
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      ValhallFixupBlendComponents::runOnMachineFunction       1        0.5       0.5
+  ├─   [subpass]      Valhall::ValhallFixedWaits::runOnMachineFunction       1       71.9      57.0
+  │    ├─                  Valhall::hasImplicitDepSlots       13        9.8       9.7
+  │    │    └─   (+1 minor helpers)
+  │    └─   (+4 minor helpers)
+  └─   [subpass]      Valhall::ValhallClauseDepAnalysis::runOnMachineFunction       1      201.6     180.7
+       ├─                  Valhall::Bundle::getMsgPassInstrInfo      13        3.1       3.1
+       ├─                  Mali::detail::DataFlowSolverImpl<...>::inputs       4        2.7       2.7
+       ├─                  Mali::depanalysis::GlobalState<...>::Loc2RecentKillTy...      13        8.6       8.6
+       └─   (+8 minor helpers)
+#163    Valhall-MIR  ValhallFinalize                                  1      343.4       9.7  
+  └─   [subpass]      ValhallFinalize::runOnMachineFunction       1      333.7     182.5
+       ├─                  MaliAnalysisResolver::findImplPass       5        0.7       0.7
+       ├─                  ProcessInfo::~ProcessInfo             5        0.5       0.5
+       ├─                  Valhall::getBaseOpcode               46        9.7       8.2
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      20        1.5       1.5
+       ├─                  Valhall::getFinalBitwiseOpc          13        1.5       1.5
+       ├─                  Valhall::removeDeadWaits              1       13.3       9.0
+       │    └─   (+3 minor helpers)
+       ├─                  setFlow                               3       33.6       7.2
+       │    ├─                  allowsWaitMods                 2       15.2       7.7
+       │    └─   (+5 minor helpers)
+       ├─                  ValhallSubtarget::getRegisterInfo       4        0.5       0.5
+       ├─                  ValhallFinalize::widenRegs           13       77.3      36.5
+       │    ├─                  Valhall::getSignature         26        5.8       4.5
+       │    ├─                  Valhall::toOpcodeSignature      13        1.6       1.6
+       │    ├─                  Valhall::OperandMapping::getSrcOpdInfo       5        5.9       5.9
+       │    ├─                  Valhall::OperandMapping::iterator::seek       4        0.6       0.6
+       │    ├─                  Valhall::OperandMapping::iterator::advance       4        0.8       0.8
+       │    ├─                  getSrcWideningModFams          1       19.7       4.2
+       │    └─   (+10 minor helpers)
+       ├─                  Valhall::getSimpleVariant            28        6.1       4.6
+       │    └─                  Valhall::InstructionDB::getTargetOpcodeIndex      24        1.6       1.6
+       └─   (+10 minor helpers)
+#164    MBS2-Emit    MBS2::serialize                                  1     2042.4       0.0  
+  ├─   [subpass]      releaseMemory [folded +27]                44       48.6      35.4
+  │    ├─                  TimingInfo::getPassTimer           17        1.4       1.4
+  │    ├─                  MaliTimeRegion::~MaliTimeRegion      17        1.3       1.3
+  │    └─   (+5 minor helpers)
+  ├─   [subpass]      CallAnalyzer::onAnalysisStart [folded +565]     616       52.1      52.1
+  ├─   [subpass]      TimingInfo::getPassTimer [folded +323]     330       23.2      23.2
+  ├─   [subpass]      MaliAnalysisResolver::findImplPass [folded +11]      18        1.7       1.7
+  ├─   [subpass]      ProcessInfo::~ProcessInfo [folded +158]     165       10.5      10.5
+  ├─   [subpass]      sub_000ba900 [folded +119]               121       28.0      27.8
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ValhallStaticInstrCount::runOnMachineFunction       1        1.6       1.3
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      ValhallAsmPrinter::runOnMachineFunction       1      660.9     136.9
+  │    ├─                  Valhall::InstrTransInfoDB::canTransform      13        2.8       2.1
+  │    │    └─   (+1 minor helpers)
+  │    ├─                  Valhall::InstrTransInfoDB::Transform       2       76.2      14.5
+  │    │    ├─                  TransformInstruction         2       61.3      39.4
+  │    │    └─   (+2 minor helpers)
+  │    ├─                  ValhallAsmPrinter::emitInstruction      13      416.4      99.4
+  │    │    ├─                  Mali::MaliModuleMD::MaliModuleMD      13       12.7      12.7
+  │    │    ├─                  Valhall::Modifiers::Modifiers      13        9.0       7.5
+  │    │    ├─                  Valhall::OperandMapping::iterator::seek      12        1.4       1.4
+  │    │    ├─                  Valhall::InstructionDB::getClauseTy      17        1.2       1.2
+  │    │    ├─                  Valhall::OperandMapping::getSrcOpdInfo      17        1.6       1.6
+  │    │    ├─                  Valhall::OperandMapping::iterator::advance      34        5.5       4.4
+  │    │    ├─                  Valhall::ModWrapper::getModOpdEnc      30       14.9       7.9
+  │    │    ├─                  gles_dispatch_init          39        2.5       2.5
+  │    │    ├─                  ProcessInfo::~ProcessInfo      26        1.6       1.6
+  │    │    ├─                  Valhall::ValhallMBS2Streamer::emitInstToData      13      262.7      20.3
+  │    │    └─   (+4 minor helpers)
+  │    └─   (+15 minor helpers)
+  ├─   [subpass]      FreeMachineFunction::runOnFunction         1       17.9      13.8
+  │    ├─                  sub_000ba900                       11        3.0       2.0
+  │    │    └─                  sub_000ba8f0                11        1.0       1.0
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      MaliModulePassManager::releaseMemory       1       93.2      41.6
+  │    ├─                  CallAnalyzer::onAnalysisStart      12        6.6       6.6
+  │    ├─                  releaseMemory                      47       44.5      37.5
+  │    │    ├─                  TimingInfo::getPassTimer      40        3.2       3.2
+  │    │    ├─                  MaliTimeRegion::~MaliTimeRegion      47        3.2       3.2
+  │    │    └─   (+2 minor helpers)
+  │    └─   (+2 minor helpers)
+  ├─   [subpass]      PassManagerImpl<...>::invalidateAnalyses       1        0.2       0.2
+  ├─   [subpass]      MaliModulePassManager::doFinalization       1      515.4      38.7
+  │    ├─                  MaliModulePassManager::doFinalization       3      473.7       0.9
+  │    │    └─                  MaliModulePassManager::doFinalization       3      472.8      77.2
+  │    └─                  sub_000ba900                       10        3.0       1.7
+  │         └─                  sub_000ba8f0                  10        1.3       1.3
+  ├─   [subpass]      raw_outbuf_ostream::write_impl             1       23.7      12.7
+  │    └─                  _essl_output_buffer_append_bits      64       11.0      11.0
+  ├─   [subpass]      cmpbep_destroy_llvm_context                1      289.0     256.2
+  │    ├─                  delete                             29        7.0       7.0
+  │    ├─                  sub_000ba900                       35       21.5      17.4
+  │    │    └─                  sub_000ba8f0                35        4.0       4.0
+  │    ├─                  delete                             32        4.1       4.1
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      sub_000e04b4                               1        0.4       0.4
+  ├─   [subpass]      sub_000df380                               1        1.8       1.8
+  ├─   [subpass]      sub_000e0508                               1        0.1       0.1
+  ├─   [subpass]      cmpbe_destroy_gles_shader                  1        0.9       0.9
+  ├─   [subpass]      cmpbe_destroy_shader_context               1        2.3       2.1
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      _essl_error_get_n_errors                   1        0.1       0.1
+  ├─   [subpass]      _essl_error_get_log_size                   2        0.2       0.2
+  ├─   [subpass]      _essl_error_get_log                        1        0.4       0.4
+  ├─   [subpass]      cmpbe_chunk_stream_init_for_read           1        0.1       0.1
+  ├─   [subpass]      cmpbe_chunk_read_MBS2                      1       51.6      13.3
+  │    └─   (+1 minor helpers)
+  ├─   [subpass]      sub_01ca1960                               1      239.0       6.4
+  │    ├─                  cmpbe_chunk_cpp_print_MBS2          1      223.1      65.4
+  │    │    ├─                  stream_printf                6       12.9      12.9
+  │    │    ├─                  get_id                      15        2.1       2.1
+  │    │    ├─                  cmpbe_chunk_cpp_print_CMMN       1      137.7      17.6
+  │    │    └─   (+1 minor helpers)
+  │    └─   (+3 minor helpers)
+  ├─   [subpass]      MaliTimeRegion::~MaliTimeRegion [folded +310]     310       16.6      16.6
+  ├─   [subpass]      TargetLoweringBase::findRepresentativeClass [folded +117]     117       42.2      42.2
+  ├─   [subpass]      ValhallTargetLowering::getPreferredVectorAction [folded +74]      74       13.0      13.0
+  ├─   [subpass]      long [folded +144]                       144        7.3       7.3
+  ├─   [subpass]      sub_000ba8f0 [folded +119]               119       10.0      10.0
+  ├─   [subpass]      Valhall::getBaseOpcode [folded +60]       60       11.5      11.5
+  ├─   [subpass]      Valhall::InstructionDB::getTargetOpcodeIndex [folded +60]      60        3.4       3.4
+  ├─   [subpass]      ValhallSubtarget::getRegisterInfo [folded +70]      70        4.3       4.3
+  ├─   [subpass]      Valhall::getOpdBuffFlushes [folded +1]       1        1.1       1.1
+  ├─   [subpass]      Valhall::ModWrapper::getMod [folded +1]       1        0.1       0.1
+  ├─   [subpass]      Valhall::InstructionDB::getClauseTy [folded +1]       1        0.1       0.1
+  ├─   [subpass]      StagingRegisterTracker::needsWaitBefore [folded +8]       8        0.8       0.8
+  ├─   [subpass]      Mali::DiscardPathTrackerBase::compareTrackedPaths [folded +17]      17        1.0       1.0
+  ├─   [subpass]      ValhallTargetMachine::getMaliSubtargetImpl [folded +4]       4        0.3       0.3
+  ├─   [subpass]      gles_dispatch_init [folded +150]         150       19.7      19.7
+  ├─   [subpass]      Valhall::InstructionDB::getMsgPassInstrInfo [folded +180]     180       12.0      12.0
+  ├─   [subpass]      stream_printf [folded +189]              189       96.3      96.3
+  ├─   [subpass]      _essl_output_buffer_append_bits [folded +37]      37        2.5       2.5
+  ├─   [subpass]      cmpbe_chunk_write_uint8_t [folded +60]      60       16.8      16.8
+  ├─   [subpass]      my_write [folded +142]                   142       20.3      20.3
+  ├─   [subpass]      Valhall::XMLInstrInfo::get [folded +102]     102        6.1       6.1
+  ├─   [subpass]      Valhall::OperandMapping::iterator::advance [folded +95]      95       15.7      15.7
+  └─   [subpass]      Valhall::OperandMapping::iterator::seek [folded +126]     126       10.1      10.1
