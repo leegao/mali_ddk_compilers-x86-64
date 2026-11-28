@@ -167,6 +167,79 @@ static void on_segv(int sig, siginfo_t* si, void* ucv) {
     if (syms) std::free(syms);
     _exit(128 + sig);
 }
+
+static unsigned g_watchdog_seconds = 0;
+
+static void on_watchdog_or_sample(int sig, siginfo_t* /*si*/, void* ucv) {
+    const bool is_watchdog = (sig == SIGALRM);
+    if (is_watchdog) {
+        std::fprintf(stderr, "\n[AOT_WATCHDOG] Timed out after %us (possible infinite loop in lifted code)\n",
+                     g_watchdog_seconds);
+    } else {
+        std::fprintf(stderr, "\n[AOT_SAMPLE] Live stack/PC snapshot (SIGUSR1)\n");
+    }
+
+    uint64_t hint_fn_rva = 0;
+    if (ucv) {
+        auto* uc = reinterpret_cast<ucontext_t*>(ucv);
+        void* rip_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]));
+        Dl_info dli{};
+        const char* sname = (dladdr(rip_ptr, &dli) && dli.dli_sname) ? dli.dli_sname : "<unknown>";
+        auto loc = aot_debug_line::resolve_host_pc(rip_ptr);
+        if (loc.found && loc.is_guest_rva) {
+            std::fprintf(stderr, "[GUEST_LOC] RIP=%p (%s) -> %s guest_rva=0x%08llx (va=0x%llx)\n",
+                         rip_ptr, sname, loc.file,
+                         static_cast<unsigned long long>(loc.guest_rva),
+                         static_cast<unsigned long long>(IMAGE_BASE + loc.guest_rva));
+        } else if (loc.found) {
+            std::fprintf(stderr, "[GUEST_LOC] RIP=%p (%s) -> %s:%u:%u\n",
+                         rip_ptr, sname, loc.file, loc.line, loc.column);
+        } else {
+            std::fprintf(stderr, "[GUEST_LOC] RIP=%p (%s)\n", rip_ptr, sname);
+        }
+        if (std::strncmp(sname, "aot_sub_", 8) == 0) {
+            hint_fn_rva = std::strtoull(sname + 8, nullptr, 16);
+        }
+    }
+
+    void* bt[32];
+    int n = backtrace(bt, 32);
+    for (int i = 0; i < n; ++i) {
+        Dl_info dli{};
+        const char* sname = (dladdr(bt[i], &dli) && dli.dli_sname) ? dli.dli_sname : "<unknown>";
+        uintptr_t off = (dli.dli_saddr) ? (reinterpret_cast<uintptr_t>(bt[i]) - reinterpret_cast<uintptr_t>(dli.dli_saddr)) : 0;
+        if (hint_fn_rva == 0 && std::strncmp(sname, "aot_sub_", 8) == 0) {
+            hint_fn_rva = std::strtoull(sname + 8, nullptr, 16);
+        }
+        auto loc = aot_debug_line::resolve_host_pc(bt[i]);
+        if (loc.found && loc.is_guest_rva) {
+            std::fprintf(stderr, "  #%d %s+0x%lx [%p] [guest_rva=0x%08llx]\n",
+                         i, sname, static_cast<unsigned long>(off), bt[i],
+                         static_cast<unsigned long long>(loc.guest_rva));
+        } else if (loc.found) {
+            std::fprintf(stderr, "  #%d %s+0x%lx [%p] [%s:%u]\n",
+                         i, sname, static_cast<unsigned long>(off), bt[i], loc.file, loc.line);
+        } else {
+            std::fprintf(stderr, "  #%d %s+0x%lx [%p]\n",
+                         i, sname, static_cast<unsigned long>(off), bt[i]);
+        }
+    }
+
+    if (is_watchdog) {
+        aot_so_dump_ring(stderr);
+        aot_so_dump_bb_ring(stderr);
+        if (hint_fn_rva != 0 && g_aot_so_trace_bb_target == 0) {
+            std::fprintf(stderr,
+                "[AOT_WATCHDOG] Next step: rerun with AOT_SO_TRACE_BB=0x%llx AOT_SO_WATCHDOG_S=%u "
+                "and inspect with bionic2llvm --dump-fn ddk/libGLES_mali.so 0x%llx\n",
+                static_cast<unsigned long long>(hint_fn_rva),
+                g_watchdog_seconds,
+                static_cast<unsigned long long>(hint_fn_rva));
+        }
+        _exit(124);
+    }
+}
+
 int main(int argc, char** argv) {
     struct sigaction sa{};
     sa.sa_sigaction = on_segv;
@@ -174,6 +247,23 @@ int main(int argc, char** argv) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGSEGV, &sa, nullptr);
     sigaction(SIGBUS, &sa, nullptr);
+
+    struct sigaction wa{};
+    wa.sa_sigaction = on_watchdog_or_sample;
+    wa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&wa.sa_mask);
+    sigaction(SIGALRM, &wa, nullptr);
+    sigaction(SIGUSR1, &wa, nullptr);
+
+    const char* wd_env = std::getenv("AOT_SO_WATCHDOG_S");
+    if (!wd_env || !wd_env[0]) wd_env = std::getenv("MALI_AOT_WATCHDOG_S");
+    if (wd_env && wd_env[0]) {
+        unsigned long sec = std::strtoul(wd_env, nullptr, 10);
+        if (sec > 0) {
+            g_watchdog_seconds = static_cast<unsigned>(sec);
+            alarm(g_watchdog_seconds);
+        }
+    }
     std::string spirv_path;
     std::string stage_str = "fragment";
     std::string dump_mbs2_path;
@@ -185,6 +275,13 @@ int main(int argc, char** argv) {
         else if (a == "--stage" && i + 1 < argc) stage_str = argv[++i];
         else if (a == "--mbs2") print_mbs2 = true;
         else if (a == "--dump-mbs2" && i + 1 < argc) dump_mbs2_path = argv[++i];
+        else if (a == "--timeout" && i + 1 < argc) {
+            unsigned long sec = std::strtoul(argv[++i], nullptr, 10);
+            if (sec > 0) {
+                g_watchdog_seconds = static_cast<unsigned>(sec);
+                alarm(g_watchdog_seconds);
+            }
+        }
         else if (spirv_path.empty() && a[0] != '-') spirv_path = a;
     }
     if (spirv_path.empty()) {
