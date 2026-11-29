@@ -38,6 +38,8 @@ KNOWN_LIR_MODULE_PASSES = {
 
 LIR_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,48}$")
 NEWPM_NAME_RE = re.compile(r"^(?:Mali|Valhall|Bifrost|mali-|valhall-)[A-Za-z0-9_-]{2,48}$|^(?:DCEPass|GVNPass|SLPVectorizerPass|LoopUnrollPass|EarlyCSEPass|ADCEPass|InstCombinePass|SimplifyCFGPass|SROAPass)$")
+LEGACY_PASS_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{2,71}$")
+LEGACY_BAD_SUBSTRS = ("not implemented", "__ieee", "llvm.", "Error", "Failed")
 
 NEWPM_MODULE_PASSES = {
     "ValhallOptimizeFunctionCall",
@@ -130,30 +132,103 @@ def recover_passes(so_path: str) -> Dict[str, Any]:
     #   - NewPM PassModel vtable: name() at `off` is the final virtual slot (`off + 8` is 0 or
     #     non-.text RTTI/vtable-header), and PassModel::run() is at `off - 16`.
     newpm_passes: List[Dict[str, Any]] = []
+    legacy_passes: List[Dict[str, Any]] = []
     mf_passes: List[Dict[str, Any]] = []
     seen_npm = set()
+    seen_leg = set()
     seen_mf = set()
-    for off in range(16, dr.size - 0x90, 8):
+
+    # Detect LLVM 9 vs LLVM 15+ MFP vtable layout via unique-target frequency:
+    # - LLVM 15+ has >=15 distinct runOnMachineFunction (+0x88) sharing MFP::runOnFunction at +0x80.
+    # - LLVM 9 (e.g. r32p1-jm) has MFP::runOnFunction at +0x78 (with a distinct s15 != s14) and runOnMachineFunction at +0x80.
+    s14_freq: Dict[int, int] = {}
+    s15_to_s16: Dict[int, set] = {}
+    s16_to_s17: Dict[int, set] = {}
+    candidates = []
+    for off in range(16, dr.size - 0xA0, 8):
         name_fn = struct.unpack_from("<Q", elf.data, dr.offset + off)[0]
         if not (tx_lo <= name_fn < tx_hi) or (name_fn & 3) != 0:
             continue
         pname = _decode_stringref_getter(elf, name_fn)
-        if not pname or not NEWPM_NAME_RE.match(pname):
+        if not pname or not LEGACY_PASS_NAME_RE.match(pname):
             continue
-        # Check if this is a 19-slot MachineFunctionPass vtable (slots +0x08..+0x88 all in .text)
-        mf_slots = [struct.unpack_from("<Q", elf.data, dr.offset + off + k * 8)[0] for k in range(1, 18)]
-        if all(tx_lo <= v < tx_hi and (v & 3) == 0 for v in mf_slots):
-            if pname not in seen_mf:
-                seen_mf.add(pname)
-                mf_passes.append(
-                    {
-                        "name": pname,
-                        "patch_rva": dr.vaddr + off + 0x88,
-                        "run_fn_rva": mf_slots[-1],
-                        "name_fn_rva": name_fn,
-                    }
-                )
+        if any(bad in pname for bad in LEGACY_BAD_SUBSTRS):
             continue
+        candidates.append((off, name_fn, pname))
+        # Check whether this looks like a Pass vtable (slots +0x08..+0x78 all in .text)
+        if all(tx_lo <= struct.unpack_from("<Q", elf.data, dr.offset + off + k * 8)[0] < tx_hi for k in range(1, 16)):
+            s14 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x70)[0]
+            s14_freq[s14] = s14_freq.get(s14, 0) + 1
+            s15 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x78)[0]
+            s16 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x80)[0]
+            s17 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x88)[0]
+            if tx_lo <= s16 < tx_hi and (s16 & 3) == 0:
+                # Only count true getPassName() alignment where slot -0x08 is NOT also a getPassName()
+                prev_fn = struct.unpack_from("<Q", elf.data, dr.offset + off - 8)[0]
+                if not (tx_lo <= prev_fn < tx_hi and _decode_stringref_getter(elf, prev_fn)):
+                    s15_to_s16.setdefault(s15, set()).add(s16)
+                    if tx_lo <= s17 < tx_hi and (s17 & 3) == 0:
+                        s16_to_s17.setdefault(s16, set()).add(s17)
+
+    max_llvm15_mfp = max((len(v) for v in s16_to_s17.values()), default=0)
+    llvm9_mfp_tramp = None
+    if max_llvm15_mfp < 15 and s15_to_s16:
+        # Exclude any function that is primarily an LLVM Pass slot-14 method (e.g. shifted vtable matches)
+        filtered = {k: v for k, v in s15_to_s16.items() if s14_freq.get(k, 0) < 10}
+        if filtered:
+            top_fn, top_set = max(filtered.items(), key=lambda kv: len(kv[1]))
+            if len(top_set) >= 10:
+                llvm9_mfp_tramp = top_fn
+
+    for off, name_fn, pname in candidates:
+        if llvm9_mfp_tramp is not None:
+            s15 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x78)[0]
+            s16 = struct.unpack_from("<Q", elf.data, dr.offset + off + 0x80)[0]
+            if s15 == llvm9_mfp_tramp and (tx_lo <= s16 < tx_hi) and (s16 & 3) == 0:
+                if pname not in seen_mf:
+                    seen_mf.add(pname)
+                    mf_passes.append(
+                        {
+                            "name": pname,
+                            "patch_rva": dr.vaddr + off + 0x80,
+                            "run_fn_rva": s16,
+                            "name_fn_rva": name_fn,
+                        }
+                    )
+                continue
+            if (tx_lo <= s15 < tx_hi) and (s15 & 3) == 0 and s16 == 0:
+                lp_slots = [struct.unpack_from("<Q", elf.data, dr.offset + off + k * 8)[0] for k in range(1, 16)]
+                if all(tx_lo <= v < tx_hi and (v & 3) == 0 for v in lp_slots):
+                    if pname not in seen_leg:
+                        seen_leg.add(pname)
+                        legacy_passes.append(
+                            {
+                                "name": pname,
+                                "patch_rva": dr.vaddr + off + 0x78,
+                                "run_fn_rva": s15,
+                                "name_fn_rva": name_fn,
+                            }
+                        )
+                    continue
+
+        if not NEWPM_NAME_RE.match(pname):
+            continue
+
+        if llvm9_mfp_tramp is None:
+            mf_slots = [struct.unpack_from("<Q", elf.data, dr.offset + off + k * 8)[0] for k in range(1, 18)]
+            if all(tx_lo <= v < tx_hi and (v & 3) == 0 for v in mf_slots):
+                if pname not in seen_mf:
+                    seen_mf.add(pname)
+                    mf_passes.append(
+                        {
+                            "name": pname,
+                            "patch_rva": dr.vaddr + off + 0x88,
+                            "run_fn_rva": mf_slots[-1],
+                            "name_fn_rva": name_fn,
+                        }
+                    )
+                continue
+
         run_fn = struct.unpack_from("<Q", elf.data, dr.offset + off - 16)[0]
         if not (tx_lo <= run_fn < tx_hi) or (run_fn & 3) != 0:
             continue
@@ -174,6 +249,7 @@ def recover_passes(so_path: str) -> Dict[str, Any]:
         "build_id": elf.build_id(),
         "lir_passes": lir_passes,
         "newpm_passes": newpm_passes,
+        "legacy_passes": legacy_passes,
         "mf_passes": mf_passes,
     }
 
@@ -200,6 +276,10 @@ def emit_cpp(recovered: Dict[str, Any], ddk_tag: str) -> str:
     for p in recovered.get("mf_passes", []):
         lines.append(
             f'    {{"{p["name"]}", 4u, 0x{p["patch_rva"]:08x}ULL, 0u}},'
+        )
+    for p in recovered.get("legacy_passes", []):
+        lines.append(
+            f'    {{"{p["name"]}", 5u, 0x{p["patch_rva"]:08x}ULL, 0u}},'
         )
     lines.append("};")
     lines.append(
@@ -232,6 +312,8 @@ def main() -> int:
     if len(rec["lir_passes"]) > 8:
         print(f"    ... ({len(rec['lir_passes']) - 8} more)")
     print(f"  NewPM passes recovered : {len(rec['newpm_passes'])}")
+    print(f"  LegacyPM passes recov. : {len(rec.get('legacy_passes', []))}")
+    print(f"  MFP passes recovered   : {len(rec.get('mf_passes', []))}")
     print(f"  MF passes recovered    : {len(rec.get('mf_passes', []))}")
     for p in rec["newpm_passes"][:8]:
         print(f"    [NewPM] {p['name']:34s} patch_rva=0x{p['patch_rva']:08x} run=0x{p['run_fn_rva']:08x}")

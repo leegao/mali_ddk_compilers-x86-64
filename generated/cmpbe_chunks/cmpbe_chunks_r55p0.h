@@ -526,9 +526,9 @@ typedef struct cmpbe_chunk_CMMN {
     uint16_t epilogue_jump_index;            /* +0x78 */
     uint32_t nof_fcst;                       /* +0x7c */
     const struct cmpbe_chunk_FCST* fcst;     /* +0x80 */
-    uint32_t nof_ebin;                       /* +0x88 */
-    const struct cmpbe_chunk_EBIN* ebin;     /* +0x90 */
-    const struct cmpbe_chunk_CXFB* cxfb;     /* +0x98 */
+    uint32_t nof_ebin;
+    const struct cmpbe_chunk_EBIN* ebin;
+    const struct cmpbe_chunk_CXFB* cxfb;
 } cmpbe_chunk_CMMN;
 
 typedef struct cmpbe_chunk_KWGS {
@@ -731,6 +731,7 @@ CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_SYMB) == 0xb8, "r55p0: sizeof(SYMB)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_EBIN) == 0x68, "r55p0: sizeof(EBIN)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CBLE) == 0x88, "r55p0: sizeof(CBLE)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CMMN) == 0xa0, "r55p0: sizeof(CMMN)");
+CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_DBUG) == 0x20, "r55p0: sizeof(DBUG)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CVER) == 0xb0, "r55p0: sizeof(CVER)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CGEO) == 0xc0, "r55p0: sizeof(CGEO)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CXFB) == 0x08, "r55p0: sizeof(CXFB)");

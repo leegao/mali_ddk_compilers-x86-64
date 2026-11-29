@@ -75,6 +75,7 @@ enum class HookKind : uint8_t {
     NewPmModulePass = 2,
     NewPmFuncPass = 3,
     MachineFuncPass = 4,
+    LegacyPass = 5,
 };
 
 struct PassHookSlot {
@@ -1060,6 +1061,36 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
             mali_trace::TraceRecorder::instance().on_pass_end(
                 static_cast<uint32_t>(idx), mali_trace::CompilerLayer::ValhallMir,
                 mir_bbs, mir_insts, false, force_stop);
+        }
+        if (force_stop) {
+            trigger_stop_if_needed(st, slot.name);
+        }
+        return true;
+    }
+
+    if (slot.kind == HookKind::LegacyPass) {
+        // LLVM 9 Legacy FunctionPass::runOnFunction / ModulePass::runOnModule:
+        // AAPCS64: x0 = this, x1 = Function*/Module*, returns bool in w0.
+        if (pass_is_disabled(st.cfg, slot.name)) {
+            if (tracing) {
+                mali_trace::TraceRecorder::instance().on_pass_begin(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, true);
+                mali_trace::TraceRecorder::instance().on_pass_end(
+                    static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, true, false);
+            }
+            cpu->x[0] = 0;
+            return true;
+        }
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_begin(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm, 0, 0, false);
+        }
+        aot_indirect_dispatch(cpu, slot.orig_va);
+        const bool force_stop = pass_matches_stop(st.cfg, slot.name);
+        if (tracing) {
+            mali_trace::TraceRecorder::instance().on_pass_end(
+                static_cast<uint32_t>(idx), mali_trace::CompilerLayer::LlvmNewPm,
+                0, 0, false, force_stop);
         }
         if (force_stop) {
             trigger_stop_if_needed(st, slot.name);

@@ -15,6 +15,7 @@
 #ifndef CMPBE_CHUNKS_H
 #define CMPBE_CHUNKS_H
 
+#define CMPBE_CHUNKS_VERSION_R32P1 32
 #define CMPBE_CHUNKS_VERSION_R38P1 38
 #define CMPBE_CHUNKS_VERSION_R44P1 44
 #define CMPBE_CHUNKS_VERSION_R49P1 49
@@ -30,7 +31,9 @@
 #  endif
 #endif
 
-#if CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R38P1
+#if CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R32P1
+#  include "generated/cmpbe_chunks/cmpbe_chunks_r32p1.h"
+#elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R38P1
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r38p1.h"
 #elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R44P1
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r44p1.h"
@@ -41,7 +44,7 @@
 #elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R55P0
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r55p0.h"
 #else
-#  error "Unsupported CMPBE_CHUNKS_VERSION (expected 38, 44, 49, 54, or 55)"
+#  error "Unsupported CMPBE_CHUNKS_VERSION (expected 32, 38, 44, 49, 54, or 55)"
 #endif
 
 #endif /* CMPBE_CHUNKS_H */

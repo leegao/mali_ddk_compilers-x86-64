@@ -55,6 +55,8 @@ class ChunkVersionSpec:
     kern_has_reserved_enum: bool    # True in r55p0; False in r38p1..r54p3
     ccom_has_custom_ext: bool       # True in r55p0; False in r38p1..r54p3
     mbs2_has_ext8: bool             # True in r55p0 (0x68); False in r38p1..r54p3 (0x60)
+    cmmn_has_fcst: bool = True      # False in r32p1-jm (CMMN=0x90, DBUG=0x10); True in r38p1+
+    ebin_has_epta: bool = False     # True in r32p1-jm (EBIN=0x80, CBLE=0xa0); False in r38p1+
 
     @property
     def expected_symb_size(self) -> int:
@@ -63,7 +65,17 @@ class ChunkVersionSpec:
         return 0xC8 if self.symb_has_fixp else 0xB8
 
     @property
+    def expected_cmmn_size(self) -> int:
+        return 0xA0 if self.cmmn_has_fcst else 0x90
+
+    @property
+    def expected_dbug_size(self) -> int:
+        return 0x20 if self.cmmn_has_fcst else 0x10
+
+    @property
     def expected_ebin_size(self) -> int:
+        if self.ebin_has_epta:
+            return 0x80
         if not self.ebin_has_vlkn:
             return 0x68
         return 0x70 if self.ebin_has_sloc else 0x68
@@ -74,11 +86,11 @@ class ChunkVersionSpec:
 
     @property
     def expected_cver_size(self) -> int:
-        return 0xB0 if self.has_vrsm else 0xA8
+        return self.expected_cmmn_size + (0x10 if self.has_vrsm else 0x08)
 
     @property
     def expected_cgeo_size(self) -> int:
-        return 0xC0 if self.has_vrsm else 0xB8
+        return self.expected_cmmn_size + (0x20 if self.has_vrsm else 0x18)
 
     @property
     def expected_cxfb_size(self) -> int:
@@ -98,6 +110,31 @@ class ChunkVersionSpec:
 
 
 VERSIONS: List[ChunkVersionSpec] = [
+    ChunkVersionSpec(
+        version_num=32,
+        tag="r32p1",
+        ddk_label="r32p1-jm (MediaTek Ares Mali-G77 Valhall JM r32p1-01eac0)",
+        delta_summary="Baseline Valhall JM MBS2 layout: CMMN=0x90 (no FCST), DBUG=0x10 (no FCST), EBIN=0x80 (+EPTA at +0x08..+0x1f), CBLE=0xa0, SYMB=0xc0 (no rack_index), CVER=0x98/CGEO=0xa8 (no VRSM), SPDf=0x28, VLKN=0x04, CXFB=0x18, FNMD=0x48.",
+        symb_has_rack_index=False,
+        symb_has_fixp=True,
+        symd_has_force_invariance=False,
+        spdf_has_return_addr=True,
+        vlkn_v2=False,
+        vlkn_rq_stack_name=True,
+        fnmd_size=0x48,
+        ebin_prepass_u16=True,
+        ebin_has_reserved_u32=False,
+        ebin_has_vlkn=True,
+        ebin_has_sloc=False,
+        cxfb_has_cxfe=True,
+        cmmn_has_written_pos_fifo=True,
+        has_vrsm=False,
+        kern_has_reserved_enum=False,
+        ccom_has_custom_ext=False,
+        mbs2_has_ext8=False,
+        cmmn_has_fcst=False,
+        ebin_has_epta=True,
+    ),
     ChunkVersionSpec(
         version_num=38,
         tag="r38p1",
@@ -347,8 +384,21 @@ def render_version_header(spec: ChunkVersionSpec) -> str:
         ebin_lines.append("    uint16_t prepass_flags;                  /* +0x04 */")
     else:
         ebin_lines.append("    cmpbe_chunk_FSHA_prepass_flags prepass_flags; /* +0x04 */")
-    ebin_lines.append("    uint32_t data_section_offset;            /* +0x08 */")
-    if spec.ebin_has_reserved_u32:
+    if spec.ebin_has_epta:
+        ebin_lines += [
+            "    uint32_t nof_epta_str;                   /* +0x08 (r32p1-jm) */",
+            "    uint32_t nof_epta;                       /* +0x0c (r32p1-jm) */",
+            "    const cmpbe_chunk_STRI* epta_str;        /* +0x10 (r32p1-jm) */",
+            "    const void* epta;                        /* +0x18 (cmpbe_chunk_EPTA*, r32p1-jm) */",
+            "    uint32_t data_section_offset;            /* +0x20 */",
+            "    uint16_t nof_reg;                        /* +0x24 */",
+            "    uint16_t nof_rmu;                        /* +0x26 */",
+            "    uint32_t tls_size;                       /* +0x28 */",
+            "    cmpbe_chunk_FSHA_flags flags;            /* +0x2c */",
+            "    cmpbe_chunk_FSHA_variant variant;        /* +0x30 */",
+        ]
+    elif spec.ebin_has_reserved_u32:
+        ebin_lines.append("    uint32_t data_section_offset;            /* +0x08 */")
         ebin_lines += [
             "    uint32_t reserved;                       /* +0x0c (r44p1/r49p1) */",
             "    uint16_t nof_reg;                        /* +0x10 */",
@@ -358,6 +408,7 @@ def render_version_header(spec: ChunkVersionSpec) -> str:
             "    cmpbe_chunk_FSHA_variant variant;        /* +0x1c */",
         ]
     else:
+        ebin_lines.append("    uint32_t data_section_offset;            /* +0x08 */")
         ebin_lines += [
             "    uint16_t nof_reg;                        /* +0x0c */",
             "    uint16_t nof_rmu;                        /* +0x0e */",
@@ -408,12 +459,15 @@ def render_version_header(spec: ChunkVersionSpec) -> str:
     ]
     if spec.cmmn_has_written_pos_fifo:
         cmmn_lines.append("    uint16_t written_pos_fifo_attrs;         /* +0x7a */")
+    if spec.cmmn_has_fcst:
+        cmmn_lines += [
+            "    uint32_t nof_fcst;                       /* +0x7c */",
+            "    const struct cmpbe_chunk_FCST* fcst;     /* +0x80 */",
+        ]
     cmmn_lines += [
-        "    uint32_t nof_fcst;                       /* +0x7c */",
-        "    const struct cmpbe_chunk_FCST* fcst;     /* +0x80 */",
-        "    uint32_t nof_ebin;                       /* +0x88 */",
-        "    const struct cmpbe_chunk_EBIN* ebin;     /* +0x90 */",
-        "    const struct cmpbe_chunk_CXFB* cxfb;     /* +0x98 */",
+        "    uint32_t nof_ebin;",
+        "    const struct cmpbe_chunk_EBIN* ebin;",
+        "    const struct cmpbe_chunk_CXFB* cxfb;",
     ]
 
     # KERN block
@@ -454,6 +508,13 @@ def render_version_header(spec: ChunkVersionSpec) -> str:
     ]
     if spec.has_vrsm:
         cgeo_lines.append("    const struct cmpbe_chunk_VRSM* vrsm;     /* +0xb8 */")
+
+    dbug_tail = (
+        "    uint32_t nof_fcst;                       /* +0x10 */\n"
+        "    const struct cmpbe_chunk_FCST* fcst;     /* +0x18 */"
+        if spec.cmmn_has_fcst
+        else "    /* FCST added in r38p1 */"
+    )
 
     # MBS2 block
     mbs2_lines = [
@@ -881,8 +942,7 @@ typedef struct cmpbe_chunk_OBJC {{
 typedef struct cmpbe_chunk_DBUG {{
     uint32_t nof_rloc;                       /* +0x00 */
     const struct cmpbe_chunk_RLOC* rloc;     /* +0x08 */
-    uint32_t nof_fcst;                       /* +0x10 */
-    const struct cmpbe_chunk_FCST* fcst;     /* +0x18 */
+{dbug_tail}
 }} cmpbe_chunk_DBUG;
 
 typedef struct cmpbe_chunk_GREL {{
@@ -1115,7 +1175,8 @@ typedef struct cmpbe_chunk_MBS2 {{
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_SYMB) == 0x{spec.expected_symb_size:02x}, "{spec.tag}: sizeof(SYMB)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_EBIN) == 0x{spec.expected_ebin_size:02x}, "{spec.tag}: sizeof(EBIN)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CBLE) == 0x{spec.expected_cble_size:02x}, "{spec.tag}: sizeof(CBLE)");
-CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CMMN) == 0xa0, "{spec.tag}: sizeof(CMMN)");
+CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CMMN) == 0x{spec.expected_cmmn_size:02x}, "{spec.tag}: sizeof(CMMN)");
+CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_DBUG) == 0x{spec.expected_dbug_size:02x}, "{spec.tag}: sizeof(DBUG)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CVER) == 0x{spec.expected_cver_size:02x}, "{spec.tag}: sizeof(CVER)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CGEO) == 0x{spec.expected_cgeo_size:02x}, "{spec.tag}: sizeof(CGEO)");
 CMPBE_STATIC_ASSERT(sizeof(cmpbe_chunk_CXFB) == 0x{spec.expected_cxfb_size:02x}, "{spec.tag}: sizeof(CXFB)");
@@ -1152,6 +1213,7 @@ def render_umbrella_header() -> str:
 #ifndef CMPBE_CHUNKS_H
 #define CMPBE_CHUNKS_H
 
+#define CMPBE_CHUNKS_VERSION_R32P1 32
 #define CMPBE_CHUNKS_VERSION_R38P1 38
 #define CMPBE_CHUNKS_VERSION_R44P1 44
 #define CMPBE_CHUNKS_VERSION_R49P1 49
@@ -1167,7 +1229,9 @@ def render_umbrella_header() -> str:
 #  endif
 #endif
 
-#if CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R38P1
+#if CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R32P1
+#  include "generated/cmpbe_chunks/cmpbe_chunks_r32p1.h"
+#elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R38P1
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r38p1.h"
 #elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R44P1
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r44p1.h"
@@ -1178,7 +1242,7 @@ def render_umbrella_header() -> str:
 #elif CMPBE_CHUNKS_VERSION == CMPBE_CHUNKS_VERSION_R55P0
 #  include "generated/cmpbe_chunks/cmpbe_chunks_r55p0.h"
 #else
-#  error "Unsupported CMPBE_CHUNKS_VERSION (expected 38, 44, 49, 54, or 55)"
+#  error "Unsupported CMPBE_CHUNKS_VERSION (expected 32, 38, 44, 49, 54, or 55)"
 #endif
 
 #endif /* CMPBE_CHUNKS_H */

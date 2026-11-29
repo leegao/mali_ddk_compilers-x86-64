@@ -29,7 +29,7 @@ add_library(valhall_disasm STATIC
 target_include_directories(valhall_disasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(valhall_disasm PRIVATE -Wall -O2 -fPIC)
 
-foreach(_CMPBE_VER 38 44 49 54)
+foreach(_CMPBE_VER 32 38 44 49 54)
     add_library(valhall_disasm_v${_CMPBE_VER} STATIC
         disassemble.c
     )
@@ -365,6 +365,7 @@ if(LLVM21_LINK_LIBS)
         endif()
     endfunction()
 
+    add_mali_ddk_oracle(mtk_r32p1_jm       MALI_AOT_MTK_R32P1_JM_SO       "ddk/libGLES_mali-ares-mtk-r32p1-jm.so"  oracle_runtime/profiles/ddk_profile_mtk_r32p1_jm.cpp       32)
     add_mali_ddk_oracle(mtk_r38p1          MALI_AOT_MTK_R38P1_SO          "ddk/libGLES_mali-corat-mtk-r38p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r38p1.cpp          38)
     add_mali_ddk_oracle(mtk_r44p1          MALI_AOT_MTK_R44P1_SO          "ddk/libGLES_mali.r44p1.so"              oracle_runtime/profiles/ddk_profile_mtk_r44p1.cpp          44)
     add_mali_ddk_oracle(mtk_r44p1_lava     MALI_AOT_MTK_R44P1_LAVA_SO     "ddk/libGLES_mali-lava-mtk-r44p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r44p1_lava.cpp     44)
@@ -392,7 +393,7 @@ add_executable(test_mali_trace
 target_link_libraries(test_mali_trace PRIVATE mali_trace pthread)
 add_test(NAME test_mali_trace COMMAND test_mali_trace)
 
-foreach(_TAG google_r54p3 mtk_r38p1 mtk_r44p1 mtk_r44p1_lava mtk_r44p1_rothko mtk_r49p1 mtk_r49p1_op5aa5l1 mtk_r54p1)
+foreach(_TAG google_r54p3 mtk_r32p1_jm mtk_r38p1 mtk_r44p1 mtk_r44p1_lava mtk_r44p1_rothko mtk_r49p1 mtk_r49p1_op5aa5l1 mtk_r54p1)
     add_executable(test_ddk_profile_${_TAG}
         tests/test_ddk_profile.cpp
         oracle_runtime/profiles/ddk_profile_${_TAG}.cpp

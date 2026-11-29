@@ -118,6 +118,8 @@ def generate_inc(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag: str) -> str
         lines.append(f'    {{"{p["name"]}", {kind}u, 0x{p["patch_rva"]:08x}ULL, 0u}},')
     for p in rec.get("mf_passes", []):
         lines.append(f'    {{"{p["name"]}", 4u, 0x{p["patch_rva"]:08x}ULL, 0u}},')
+    for p in rec.get("legacy_passes", []):
+        lines.append(f'    {{"{p["name"]}", 5u, 0x{p["patch_rva"]:08x}ULL, 0u}},')
 
     lines += [
         "};",
@@ -163,6 +165,8 @@ def generate_bootstrap_seeds(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag:
         add_seed(p["run_fn_rva"], f"newpm_pass:{p['name']}")
     for p in rec.get("mf_passes", []):
         add_seed(p["run_fn_rva"], f"mf_pass:{p['name']}")
+    for p in rec.get("legacy_passes", []):
+        add_seed(p["run_fn_rva"], f"legacy_pass:{p['name']}")
 
     return "\n".join(lines) + "\n"
 
@@ -181,6 +185,12 @@ def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str
     # while still compiling & validating pass_hooks_google_r54p3.inc structs/exports/hooks.
     pass_hooks_expr = "nullptr" if is_google_r54p3 else f"kPassHooks_{ddk_tag}"
     pass_hooks_cnt = "0" if is_google_r54p3 else f"kPassHooks_{ddk_tag}_Count"
+    chunks_ver = info.get("cmpbe_chunks_version", 54)
+    is_jm = (chunks_ver <= 32) or ("jm" in ddk_tag)
+    default_gpu_id = info.get("default_gpu_id") if is_jm else 0x1c0000
+    if not default_gpu_id:
+        default_gpu_id = 0x110001 if is_jm else 0x1c0000
+    enable_5th_gen = "false" if is_jm else "true"
 
     return f"""#include "../ddk_profile.h"
 #include "pass_hooks_{ddk_tag}.inc"
@@ -196,7 +206,7 @@ const MaliDdkProfile& get_ddk_profile() {{
         /*oracle_name=*/"ddk_{ddk_tag}_compiler",
         /*default_so_path=*/"{default_so_rel}",
         /*image_base=*/0x400000000ULL,
-        /*default_gpu_id=*/0x1c0000U,
+        /*default_gpu_id=*/0x{default_gpu_id:x}U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_{ddk_tag}, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_{ddk_tag}, free_fn)),
         /*ctx_gpu_id_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_{ddk_tag}, gpu_id)),
@@ -213,7 +223,7 @@ const MaliDdkProfile& get_ddk_profile() {{
         /*has_debug_symbols=*/{has_debug},
         /*has_pass_hooks=*/true,
         /*has_r54p3_icd_bss_init=*/{has_r54_bss},
-        /*enable_5th_gen_hw_bits=*/true,
+        /*enable_5th_gen_hw_bits=*/{enable_5th_gen},
         /*aot_seeds_path=*/"{seeds_path}",
         /*unhandled_jit_path=*/"{unhandled_path}",
         /*pass_hooks=*/{pass_hooks_expr},
@@ -253,7 +263,7 @@ def main() -> int:
     with open(cpp_path, "w") as f:
         f.write(generate_profile_cpp(info, args.ddk_tag, so_rel))
 
-    total_hooks = len(rec["lir_passes"]) + len(rec["newpm_passes"]) + len(rec.get("mf_passes", []))
+    total_hooks = len(rec["lir_passes"]) + len(rec["newpm_passes"]) + len(rec.get("mf_passes", [])) + len(rec.get("legacy_passes", []))
     print(f"[OK] {args.ddk_tag}: wrote {inc_path} ({total_hooks} hooks), {seed_path}, {cpp_path}")
     return 0
 

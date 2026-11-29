@@ -88,6 +88,14 @@ def _probe_deserialize_mbs2(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
             if res["rva_mempool_alloc"] is None:
                 res["rva_mempool_alloc"] = cand
 
+        ldr64 = decode_ldr_uoff64(w)
+        if ldr64 and ldr64[0] == 1 and ldr64[1] == 1 and 1 in adrp_pages:
+            # PIC GOT load: `adrp x1, got_page; ldr x1, [x1, #got_off]` (e.g. r32p1-jm)
+            got_va = adrp_pages[1] + ldr64[2]
+            got_val = elf.read_u64(got_va)
+            if got_val and res["rva_mempool_alloc"] is None:
+                res["rva_mempool_alloc"] = got_val
+
         bl = decode_bl(pc, w)
         if bl is not None:
             bl_targets.append((pc, bl))
@@ -136,7 +144,7 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
     ctx_regs = set()
     frame_sz = 0
     sp_loads: Dict[int, int] = {}
-    for off in range(0, min(scan_len, 0x120), 4):
+    for off in range(0, min(scan_len, 0x240), 4):
         w = elf.read_u32(fn_va + off)
         if w is None:
             break
@@ -173,6 +181,25 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
 
     if ctx_regs:
         res["ctx_reg"] = sorted(ctx_regs)[0]
+
+    # Fallback for frame-pointerless functions (e.g. r32p1-jm) where stack args are loaded
+    # directly at [sp, #frame_sz + 0] and [sp, #frame_sz + 8/16]:
+    if res["compile_out_results_stack_offset"] is None and sp_loads:
+        stack_offs = sorted(set(v for v in sp_loads.values() if v in (0x08, 0x10)))
+        if stack_offs:
+            res["compile_out_results_stack_offset"] = stack_offs[-1]
+
+    # Fallback for ctx_gpu_id_offset: scan body for `ldr wN, [x_ctx, #off]` paired with
+    # `ldrh wM, [x_ctx, #off+4]` (or any 32-bit load in 0x70..0x100 from saved ctx_reg).
+    if res["ctx_gpu_id_offset"] is None and ctx_regs:
+        for off in range(0, scan_len, 4):
+            w = elf.read_u32(fn_va + off)
+            if w is None:
+                break
+            ldr32 = decode_ldr_uoff32(w)
+            if ldr32 and ldr32[1] in ctx_regs and 0x70 <= ldr32[2] <= 0x100:
+                res["ctx_gpu_id_offset"] = ldr32[2]
+                break
 
     # Step 2: Structural idiom for ctx->is_spirv across r38p1..r54p3:
     #   ldrb w8, [x_ctx, #spirv_off]
@@ -225,6 +252,55 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
         res["warnings"].append("Could not automatically recover ctx_spirv_flag_offset")
 
     return res
+
+
+
+def _probe_default_gpu_id(elf: ElfAArch64Binary, init_opt_rva: int, tail_target: Optional[int]) -> Optional[int]:
+    """Recover default fallback gpu_id from _essl_init_compiler_options (`cmp w1, #0; mov/movk w8, #gpu_id`)."""
+    fn = tail_target if tail_target else init_opt_rva
+    if not fn:
+        return None
+    regs: Dict[int, int] = {}
+    saw_cmp_w1_0 = False
+    for off in range(0, 0x80, 4):
+        w = elf.read_u32(fn + off)
+        if w is None:
+            break
+        if w == 0x7100003F:  # cmp w1, #0
+            saw_cmp_w1_0 = True
+        # movz wRd, #imm16, lsl #shift
+        if (w & 0xFF800000) == 0x52800000:
+            rd = w & 0x1F
+            imm16 = (w >> 5) & 0xFFFF
+            hw = (w >> 21) & 3
+            regs[rd] = imm16 << (hw * 16)
+        # movk wRd, #imm16, lsl #shift
+        elif (w & 0xFF800000) == 0x72800000:
+            rd = w & 0x1F
+            imm16 = (w >> 5) & 0xFFFF
+            hw = (w >> 21) & 3
+            cur = regs.get(rd, 0) & ~(0xFFFF << (hw * 16))
+            regs[rd] = cur | (imm16 << (hw * 16))
+            if saw_cmp_w1_0 and rd == 8 and (regs[rd] >> 16) >= 0x0B:
+                return regs[rd]
+    return None
+
+
+def _infer_chunks_version(versions: List[str]) -> int:
+    for v in versions:
+        m = re.match(r"r(\d+)p", v)
+        if m:
+            major = int(m.group(1))
+            if major <= 32:
+                return 32
+            if major <= 38:
+                return 38
+            if major <= 44:
+                return 44
+            if major <= 49:
+                return 49
+            return 54
+    return 54
 
 
 def probe_ddk(so_path: str) -> Dict[str, Any]:
@@ -286,6 +362,12 @@ def probe_ddk(so_path: str) -> Dict[str, Any]:
             "plt_count": (plt.size // plt.entsize) if (plt and plt.entsize) else 0,
         },
         "exports": exports,
+        "default_gpu_id": _probe_default_gpu_id(
+            elf,
+            exports["cmpbe_v2_init_options"]["rva"],
+            exports["cmpbe_v2_init_options"]["tail_target"],
+        ) if "cmpbe_v2_init_options" in exports else None,
+        "cmpbe_chunks_version": _infer_chunks_version(meta["versions"]),
         "abi": {
             "ctx_malloc_offset": deser_info.get("ctx_malloc_offset"),
             "ctx_free_offset": deser_info.get("ctx_free_offset"),

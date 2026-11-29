@@ -218,7 +218,7 @@ int host_dispatch_compile_and_deserialize(
 {
     const auto& prof = mali_oracle::get_ddk_profile();
     uint32_t gpu_id = *reinterpret_cast<const uint32_t*>(ctx + prof.ctx_gpu_id_offset);
-    if (gpu_id == 0) gpu_id = 0x1c0000;
+    if (gpu_id == 0) gpu_id = prof.default_gpu_id;
     return host_dispatch_compile_and_deserialize_ex(
         cpu, ctx, opts, gpu_id, spv, spv_len, stage, "main", c_str_out, mbs2_out);
 }

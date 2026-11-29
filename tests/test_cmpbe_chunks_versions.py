@@ -21,7 +21,7 @@ class TestCmpbeChunksVersions(unittest.TestCase):
         self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
 
     def test_all_versions_pass_c_and_cpp_static_asserts(self) -> None:
-        for ver in (38, 44, 49, 54, 55):
+        for ver in (32, 38, 44, 49, 54, 55):
             src = '#include "cmpbe_chunks.h"\nint dummy_v = CMPBE_CHUNKS_ACTIVE_VERSION;\n'
             for compiler, std in (("cc", "-std=c11"), ("c++", "-std=c++17")):
                 lang = "c" if compiler == "cc" else "c++"

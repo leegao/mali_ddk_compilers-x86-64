@@ -56,6 +56,7 @@ class TestElfAArch64Decoders(unittest.TestCase):
 class TestOptionalLiveDdkProbes(unittest.TestCase):
     def test_present_ddks_probe_without_warnings(self) -> None:
         cases = [
+            ("ddk/libGLES_mali-ares-mtk-r32p1-jm.so", 0x70, 0x88, 0xBD, 1),
             ("ddk/libGLES_mali.so", 0x78, 0x98, 0xD6, 0),
             ("ddk/libGLES_mali.r44p1.so", 0x78, 0x98, 0xD8, 1),
             ("ddk/libGLES_mali-corat-mtk-r38p1.so", 0x70, 0x88, 0xBF, 1),

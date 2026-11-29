@@ -738,6 +738,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
          unsigned word_index = (pair_index * 2) + (value & 1);
          uint32_t byte_offset = word_index * 4;
 
+#if CMPBE_CHUNKS_ACTIVE_VERSION >= 38
          for (uint32_t c = 0; va_plausible_ptr(ctx->fcst) && ctx->nof_fcst < 4096 && c < ctx->nof_fcst; c++) {
             if (ctx->fcst[c].reg_offset == byte_offset) {
                uint32_t raw_val = ctx->fcst[c].value;
@@ -753,6 +754,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                break;
             }
          }
+#endif
          if (!matched_meta && va_plausible_ptr(ctx->suni.symb) && ctx->suni.count < 4096) {
             for (uint32_t i = 0; i < ctx->suni.count; i++) {
                uintptr_t rloc_u = (uintptr_t)ctx->suni.symb[i].rloc;

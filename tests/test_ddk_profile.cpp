@@ -27,7 +27,7 @@ int main() {
           "oracle_name uses unified ddk_<vendor>_<ver>_compiler naming");
     check(prof.default_so_path != nullptr && prof.default_so_path[0] != '\0', "default_so_path is non-empty");
     check(prof.image_base == 0x400000000ULL, "image_base is 0x400000000");
-    check(prof.default_gpu_id == 0x1c0000U, "default_gpu_id is 0x1c0000");
+    check(prof.default_gpu_id != 0U, "default_gpu_id is non-zero");
     check(mali_oracle::kSynthCtxMallocVA != mali_oracle::kSynthCtxFreeVA,
           "synthetic malloc and free VAs are distinct");
     check(prof.aot_seeds_path != nullptr && prof.aot_seeds_path[0] != '\0', "aot_seeds_path is set");
@@ -37,7 +37,17 @@ int main() {
               prof.rva_chunk_read_MBS2 != 0,
           "all 5 internal MBS2/mempool RVAs are set");
 
-    if (std::strcmp(prof.ddk_tag, "mtk_r38p1") == 0) {
+    if (std::strcmp(prof.ddk_tag, "mtk_r32p1_jm") == 0) {
+        check(prof.default_gpu_id == 0x110001U, "mtk_r32p1_jm default_gpu_id is Mali-G77 0x110001");
+        check(!prof.enable_5th_gen_hw_bits, "mtk_r32p1_jm disables 5th-gen hw bits");
+        check(prof.ctx_malloc_offset == 0x70U, "mtk_r32p1_jm ctx_malloc_offset is 0x70");
+        check(prof.ctx_free_offset == 0x78U, "mtk_r32p1_jm ctx_free_offset is 0x78");
+        check(prof.ctx_gpu_id_offset == 0x88U, "mtk_r32p1_jm ctx_gpu_id_offset is 0x88");
+        check(prof.ctx_spirv_flag_offset == 0xbdU, "mtk_r32p1_jm ctx_spirv_flag_offset is 0xbd");
+        check(prof.compile_out_results_stack_offset == 0x08U, "mtk_r32p1_jm stack offset is 0x08");
+        check(prof.mempool_init_ok_val == 1, "mtk_r32p1_jm mempool_init returns bool 1");
+        check(prof.pass_hooks != nullptr && prof.pass_hooks_count >= 90, "mtk_r32p1_jm pass hooks loaded");
+    } else if (std::strcmp(prof.ddk_tag, "mtk_r38p1") == 0) {
         check(prof.ctx_malloc_offset == 0x70U, "mtk_r38p1 ctx_malloc_offset is 0x70");
         check(prof.ctx_free_offset == 0x78U, "mtk_r38p1 ctx_free_offset is 0x78");
         check(prof.ctx_gpu_id_offset == 0x88U, "mtk_r38p1 ctx_gpu_id_offset is 0x88");
