@@ -3,8 +3,8 @@ name: Debian Bookworm Optimized Multi-DDK Build (manual)
 # Manual workflow_dispatch builder for Debian 12 (bookworm) optimized,
 # JIT-free, fully closed lifted Mali DDK compilers.
 #
-# Downloads the DDK binary bundle from:
-#   https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump/ddk_full.tar.xz
+# Downloads the DDK binary from:
+#   https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump/$LIBRARY
 # and builds only the user-selected DDK variants in parallel with:
 #   -DCMAKE_BUILD_TYPE=Release
 #   -DMALI_ORACLE_OPTIMIZED=ON
@@ -17,32 +17,44 @@ on:
         description: 'Build ddk_google_r54p3_compiler (libGLES_mali.so)'
         type: boolean
         default: true
-      mtk_r54p1:
-        description: 'Build ddk_mtk_r54p1_compiler (libGLES_mali-X6871-mtk-r54p1.so)'
+      mtk-r54p1-X6871:
+        description: 'Build ddk_mtk-r54p1-X6871_compiler (libGLES_mali-X6871-mtk-r54p1.so)'
         type: boolean
         default: false
-      mtk_r49p1:
-        description: 'Build ddk_mtk_r49p1_compiler (libGLES_mali-dash-mtk-r49p1.so)'
+      mtk_r49p1-dash:
+        description: 'Build ddk_mtk_r49p1-dash_compiler (libGLES_mali-dash-mtk-r49p1.so)'
         type: boolean
         default: false
-      mtk_r49p1_op5aa5l1:
-        description: 'Build ddk_mtk_r49p1_op5aa5l1_compiler (libGLES_mali-OP5AA5L1-mtk-r49p1.so)'
+      mtk_r49p1-op5aa5l1:
+        description: 'Build ddk_mtk_r49p1-op5aa5l1_compiler (libGLES_mali-OP5AA5L1-mtk-r49p1.so)'
         type: boolean
         default: false
-      mtk_r44p1:
-        description: 'Build ddk_mtk_r44p1_compiler (libGLES_mali.r44p1.so)'
+      mtk_r44p1-nice:
+        description: 'Build ddk_mtk_r44p1-nice_compiler (libGLES_mali.r44p1.so)'
         type: boolean
         default: false
-      mtk_r44p1_lava:
-        description: 'Build ddk_mtk_r44p1_lava_compiler (libGLES_mali-lava-mtk-r44p1.so)'
+      mtk_r44p1-lava:
+        description: 'Build ddk_mtk_r44p1-lava_compiler (libGLES_mali-lava-mtk-r44p1.so)'
         type: boolean
         default: false
-      mtk_r44p1_rothko:
-        description: 'Build ddk_mtk_r44p1_rothko_compiler (libGLES_mali-rothko-mtk-r44p1.so)'
+      mtk_r44p1-rothko:
+        description: 'Build ddk_mtk_r44p1-rothko_compiler (libGLES_mali-rothko-mtk-r44p1.so)'
         type: boolean
         default: false
-      mtk_r38p1:
-        description: 'Build ddk_mtk_r38p1_compiler (libGLES_mali-corat-mtk-r38p1.so)'
+      mtk_r38p1-corat:
+        description: 'Build ddk_mtk_r38p1-corat_compiler (libGLES_mali-corat-mtk-r38p1.so)'
+        type: boolean
+        default: false
+      mtk_r32p1_jm-ares:
+        description: 'Build ddk_mtk_r32p1_jm-ares_compiler (libGLES_mali-ares-mtk-r32p1-jm.so)'
+        type: boolean
+        default: false
+      mtk_r32p1_bifrost-flare:
+        description: 'Build ddk_mtk_r32p1_bifrost-flare_compiler (libGLES_mali-flare-mtk-r32p1-bifrost.so)'
+        type: boolean
+        default: false
+      exynos_r38p1_bifrost-starlte:
+        description: 'Build ddk_exynos_r38p1_bifrost-starlte_compiler (libGLES_mali-exynos9810-exynose-r38p1-bifrost.so)'
         type: boolean
         default: false
 
@@ -50,7 +62,7 @@ permissions:
   contents: read
 
 env:
-  DDK_BUNDLE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump/ddk_full.tar.xz
+  DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
 
 jobs:
   select:
@@ -63,26 +75,32 @@ jobs:
       id: plan
       env:
         SEL_google_r54p3: ${{ inputs.google_r54p3 }}
-        SEL_mtk_r54p1: ${{ inputs.mtk_r54p1 }}
-        SEL_mtk_r49p1: ${{ inputs.mtk_r49p1 }}
-        SEL_mtk_r49p1_op5aa5l1: ${{ inputs.mtk_r49p1_op5aa5l1 }}
-        SEL_mtk_r44p1: ${{ inputs.mtk_r44p1 }}
-        SEL_mtk_r44p1_lava: ${{ inputs.mtk_r44p1_lava }}
-        SEL_mtk_r44p1_rothko: ${{ inputs.mtk_r44p1_rothko }}
-        SEL_mtk_r38p1: ${{ inputs.mtk_r38p1 }}
+        SEL_mtk-r54p1-X6871: ${{ inputs.mtk-r54p1-X6871 }}
+        SEL_mtk_r49p1-dash: ${{ inputs.mtk_r49p1-dash }}
+        SEL_mtk_r49p1-op5aa5l1: ${{ inputs.mtk_r49p1-op5aa5l1 }}
+        SEL_mtk_r44p1-nice: ${{ inputs.mtk_r44p1-nice }}
+        SEL_mtk_r44p1-lava: ${{ inputs.mtk_r44p1-lava }}
+        SEL_mtk_r44p1-rothko: ${{ inputs.mtk_r44p1-rothko }}
+        SEL_mtk_r38p1-corat: ${{ inputs.mtk_r38p1-corat }}
+        SEL_mtk_r32p1_jm-ares: ${{ inputs.mtk_r32p1_jm-ares }}
+        SEL_mtk_r32p1_bifrost-flare: ${{ inputs.mtk_r32p1_bifrost-flare }}
+        SEL_exynos_r38p1_bifrost-starlte: ${{ inputs.exynos_r38p1_bifrost-starlte }}
       run: |
         python3 - << 'PY'
         import json, os, sys
 
         catalog = [
             ("google_r54p3", "libGLES_mali.so"),
-            ("mtk_r54p1", "libGLES_mali-X6871-mtk-r54p1.so"),
-            ("mtk_r49p1", "libGLES_mali-dash-mtk-r49p1.so"),
-            ("mtk_r49p1_op5aa5l1", "libGLES_mali-OP5AA5L1-mtk-r49p1.so"),
-            ("mtk_r44p1", "libGLES_mali.r44p1.so"),
-            ("mtk_r44p1_lava", "libGLES_mali-lava-mtk-r44p1.so"),
-            ("mtk_r44p1_rothko", "libGLES_mali-rothko-mtk-r44p1.so"),
-            ("mtk_r38p1", "libGLES_mali-corat-mtk-r38p1.so"),
+            ("mtk-r54p1-X6871", "libGLES_mali-X6871-mtk-r54p1.so"),
+            ("mtk_r49p1-dash", "libGLES_mali-dash-mtk-r49p1.so"),
+            ("mtk_r49p1-op5aa5l1", "libGLES_mali-OP5AA5L1-mtk-r49p1.so"),
+            ("mtk_r44p1-nice", "libGLES_mali.r44p1.so"),
+            ("mtk_r44p1-lava", "libGLES_mali-lava-mtk-r44p1.so"),
+            ("mtk_r44p1-rothko", "libGLES_mali-rothko-mtk-r44p1.so"),
+            ("mtk_r38p1-corat", "libGLES_mali-corat-mtk-r38p1.so"),
+            ("mtk_r32p1_jm-ares", "libGLES_mali-ares-mtk-r32p1-jm.so"),
+            ("mtk_r32p1_bifrost-flare", "libGLES_mali-flare-mtk-r32p1-bifrost.so"),
+            ("exynos_r38p1_bifrost-starlte", "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"),
         ]
         selected = [
             {"tag": tag, "target": f"ddk_{tag}_compiler", "so": so}
@@ -132,11 +150,11 @@ jobs:
         apt-get install -y --no-install-recommends llvm-21-dev
         llvm-config-21 --version
 
-    - name: Fetch DDK bundle (ddk_full.tar.xz)
+    - name: Fetch DDK libraries
       run: |
-        curl -fsSL -L -o ddk_full.tar.xz "$DDK_BUNDLE_URL"
-        xz -dc -T0 ddk_full.tar.xz | tar -m -xf -
-        rm -f ddk_full.tar.xz
+        mkdir -p ddk
+        curl -fsSL -L -o "ddk/${{ matrix.so }}" "$DDK_BASE_URL/${{ matrix.so }}"
+        curl -fsSL -L -o "ddk/libc++_shared.so" "$DDK_BASE_URL/libc++_shared.so"
         test -f "ddk/${{ matrix.so }}"
         test -f "ddk/libc++_shared.so"
         ls -lh ddk/

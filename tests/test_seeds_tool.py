@@ -52,11 +52,11 @@ class TestSeedsTool(unittest.TestCase):
         # Stage 1-3 static RCC must achieve >= 85% recall on empirical ground truth
         self.assertGreaterEqual(ev["recall_pct"], 85.0, f"Low recall: {ev}")
 
-    def test_stripped_mtk_r54p1_vtable_recovery(self):
+    def test_stripped_mtk_r54p1_X6871_vtable_recovery(self):
         so = os.path.join(REPO_ROOT, "ddk", "libGLES_mali-X6871-mtk-r54p1.so")
-        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_mtk_r54p1.txt")
+        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_mtk-r54p1-X6871.txt")
         if not os.path.isfile(so):
-            self.skipTest("mtk_r54p1 .so not present")
+            self.skipTest("mtk-r54p1-X6871 .so not present")
         proc = subprocess.run(
             [sys.executable, os.path.join(REPO_ROOT, "tools", "seeds", "cli.py"),
              "analyze", "--so", so, "--bootstrap-seeds", bs, "--json"],

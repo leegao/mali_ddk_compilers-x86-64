@@ -126,7 +126,7 @@ class TestBifrostBringup(unittest.TestCase):
         self.assertGreaterEqual(res["legacy"], 20)
         self.assertGreaterEqual(res["mfp"], 25)
 
-    def test_exynos9810_r38p1_bifrost_audit(self):
+    def test_exynos_r38p1_bifrost_starlte_audit(self):
         so_path = Path(REPO_ROOT) / "ddk" / "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"
         if not so_path.exists():
             self.skipTest("exynos9810 r38p1-bifrost not present")

@@ -2099,7 +2099,7 @@ public:
     //   target: <single non-PC-rel load/store insn>
     //   target+4: B (pc + 4)
     // Without inlining, B target is treated as an out-of-function tail call that
-    // loses SIMD/V-register state (e.g., D0 in SmallPtrSet init on mtk_r49p1).
+    // loses SIMD/V-register state (e.g., D0 in SmallPtrSet init on mtk_r49p1-dash).
     uint32_t readInsnResolveVeneer(uint64_t pc) const {
         uint32_t insn = readU32(loader.elf, pc);
         if (((insn >> 26) & 0x3FU) == 0x05U) {

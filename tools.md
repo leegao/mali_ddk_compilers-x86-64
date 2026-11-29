@@ -8,8 +8,8 @@ The project lifts AArch64 Android Bionic `libGLES_mali*.so` (and
 `libc++_shared.so`) drivers into native x86-64 executables across three Mali
 architectural families:
 - **Valhall CSF** (`r38p1`, `r44p1` ×3 OEMs, `r49p1` ×2 OEMs, `r54p1`, `r54p3`) via `oracle_runtime/`
-- **Valhall Job Manager** (`mtk_r32p1_jm`, Mali-G77) via `oracle_runtime/`
-- **Bifrost Job Manager** (`mtk_r32p1_bifrost`, `exynos9810_r38p1_bifrost`) via isolated `bifrost_oracle_runtime/`
+- **Valhall Job Manager** (`mtk_r32p1_jm-ares`, Mali-G77) via `oracle_runtime/`
+- **Bifrost Job Manager** (`mtk_r32p1_bifrost-flare`, `exynos_r38p1_bifrost-starlte`) via isolated `bifrost_oracle_runtime/`
 
 ---
 
@@ -28,7 +28,7 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release \
   -DMALI_ORACLE_OPTIMIZED=ON \
   -DMALI_ORACLE_FULL_CLOSURE=ON \
   -DMALI_AOT_LIFT_JOBS=8 -DMALI_AOT_COMPILE_JOBS=16
-cmake --build build-release --target ddk_exynos9810_r38p1_bifrost_compiler -j "$(nproc)"
+cmake --build build-release --target ddk_exynos_r38p1_bifrost-starlte_compiler -j "$(nproc)"
 ```
 
 ### 1.1 Targets & Build Rules
@@ -43,13 +43,13 @@ cmake --build build-release --target ddk_exynos9810_r38p1_bifrost_compiler -j "$
 | `mali_jit` | SHARED lib | `libmali_jit.so` | Runtime fallback JIT (omitted when `MALI_ORACLE_FULL_CLOSURE=ON`). |
 | `mali_trace` | STATIC lib | `libmali_trace.a` | Structured pass-trace recorder/classifier/emitter library. |
 | `ddk_google_r54p3_compiler` | executable | `ddk_google_r54p3_compiler` | Lifted Valhall CSF oracle for Pixel 10 `r54p3` (`CMPBE_CHUNKS_VERSION=54`). |
-| `ddk_mtk_r32p1_jm_compiler` | executable | `ddk_mtk_r32p1_jm_compiler` | Lifted Valhall JM oracle for Mali-G77 `r32p1-jm` (`v32`, LLVM 9 LegacyPM/MFP hooks). |
-| `ddk_mtk_r38p1_compiler` | executable | `ddk_mtk_r38p1_compiler` | Lifted Valhall CSF oracle for MediaTek Corat `r38p1` (`v38`). |
-| `ddk_mtk_r44p1{,_lava,_rothko}_compiler` | executable | `ddk_mtk_r44p1*_compiler` | Lifted Valhall CSF oracles for `r44p1` OEM builds (`v44`). |
-| `ddk_mtk_r49p1{,_op5aa5l1}_compiler` | executable | `ddk_mtk_r49p1*_compiler` | Lifted Valhall CSF oracles for `r49p1` OEM builds (`v49`). |
-| `ddk_mtk_r54p1_compiler` | executable | `ddk_mtk_r54p1_compiler` | Lifted Valhall CSF oracle for MediaTek `r54p1` (`v54`). |
-| `ddk_mtk_r32p1_bifrost_compiler` | executable | `ddk_mtk_r32p1_bifrost_compiler` | Isolated Bifrost JM oracle (`bifrost_oracle_runtime/`) for Flare `r32p1-bifrost` (`v32`, `bifrost_disasm_v32`). |
-| `ddk_exynos9810_r38p1_bifrost_compiler` | executable | `ddk_exynos9810_r38p1_bifrost_compiler` | Isolated Bifrost JM oracle (`bifrost_oracle_runtime/`) for Exynos 9810 Mali-G72 `r38p1-bifrost` (`v38`, `bifrost_disasm_v38`). |
+| `ddk_mtk_r32p1_jm-ares_compiler` | executable | `ddk_mtk_r32p1_jm-ares_compiler` | Lifted Valhall JM oracle for Mali-G77 `r32p1-jm` (`v32`, LLVM 9 LegacyPM/MFP hooks). |
+| `ddk_mtk_r38p1-corat_compiler` | executable | `ddk_mtk_r38p1-corat_compiler` | Lifted Valhall CSF oracle for MediaTek Corat `r38p1` (`v38`). |
+| `ddk_mtk_r44p1-nice{,_lava,_rothko}_compiler` | executable | `ddk_mtk_r44p1-nice*_compiler` | Lifted Valhall CSF oracles for `r44p1` OEM builds (`v44`). |
+| `ddk_mtk_r49p1-dash{,_op5aa5l1}_compiler` | executable | `ddk_mtk_r49p1-dash*_compiler` | Lifted Valhall CSF oracles for `r49p1` OEM builds (`v49`). |
+| `ddk_mtk-r54p1-X6871_compiler` | executable | `ddk_mtk-r54p1-X6871_compiler` | Lifted Valhall CSF oracle for MediaTek `r54p1` (`v54`). |
+| `ddk_mtk_r32p1_bifrost-flare_compiler` | executable | `ddk_mtk_r32p1_bifrost-flare_compiler` | Isolated Bifrost JM oracle (`bifrost_oracle_runtime/`) for Flare `r32p1-bifrost` (`v32`, `bifrost_disasm_v32`). |
+| `ddk_exynos_r38p1_bifrost-starlte_compiler` | executable | `ddk_exynos_r38p1_bifrost-starlte_compiler` | Isolated Bifrost JM oracle (`bifrost_oracle_runtime/`) for Exynos 9810 Mali-G72 `r38p1-bifrost` (`v38`, `bifrost_disasm_v38`). |
 | `test_mali_trace`, `test_bifrost_disasm{,_v38}`, `test_ddk_profile_*` | CTest executables | — | 18 CTest unit & schema tests covering all 11 DDK profiles, Bifrost clause decoding, `cmpbe_chunks` v32–v55, PIC JT recovery, and `tools/bringup/` + `tools/seeds/`. |
 
 ### 1.2 CMake Variables & Options
@@ -101,13 +101,13 @@ AArch64-to-LLVM-IR lifter and x86-64 object compiler (`bionic2llvm/main.cpp`, `b
 
 ### 2.3 Valhall DDK Compilers (`ddk_*_compiler` via `oracle_runtime/panthor_r54p3_oracle.cpp`)
 
-Applies to `ddk_google_r54p3_compiler`, `ddk_mtk_r32p1_jm_compiler`, `ddk_mtk_r38p1_compiler`, `ddk_mtk_r44p1{,_lava,_rothko}_compiler`, `ddk_mtk_r49p1{,_op5aa5l1}_compiler`, and `ddk_mtk_r54p1_compiler`.
+Applies to `ddk_google_r54p3_compiler`, `ddk_mtk_r32p1_jm-ares_compiler`, `ddk_mtk_r38p1-corat_compiler`, `ddk_mtk_r44p1-nice{,_lava,_rothko}_compiler`, `ddk_mtk_r49p1-dash{,_op5aa5l1}_compiler`, and `ddk_mtk-r54p1-X6871_compiler`.
 
 | Flag | Argument | Default | Description |
 | --- | --- | --- | --- |
 | `--spirv` / positional | `<shader.spv>` | *(required)* | Input SPIR-V binary. |
 | `--stage` | `vertex\|fragment\|compute\|geometry\|tess_ctrl\|tess_eval` | `fragment` | Shader stage. |
-| `--core` | `Mali-G77\|G78\|G57\|G710\|G615\|G715\|G720` | profile `default_gpu_id` | Override target Mali GPU product ID (`0x110001` default on `mtk_r32p1_jm`). |
+| `--core` | `Mali-G77\|G78\|G57\|G710\|G615\|G715\|G720` | profile `default_gpu_id` | Override target Mali GPU product ID (`0x110001` default on `mtk_r32p1_jm-ares`). |
 | `--emit` | `lir\|llvm-ir\|isa-ir\|isa-objc\|bisect\|all` | `isa-objc` | Pass-hook / disassembly dump mode. Supports LIR (`kind=0`), NewPM (`2/3`), MFP (`4`), and LLVM 9/11 LegacyPM (`5`). |
 | `--pass` | `<pass name>` | *(empty)* | Filter pass-hook dump to a specific pass. |
 | `--mbs2` | — | off | Print deserialized MBS2 C struct (version-matched via `-DCMPBE_CHUNKS_VERSION`). |
@@ -115,7 +115,7 @@ Applies to `ddk_google_r54p3_compiler`, `ddk_mtk_r32p1_jm_compiler`, `ddk_mtk_r3
 
 ### 2.4 Isolated Bifrost JM Compilers (`ddk_*_bifrost_compiler` via `bifrost_oracle_runtime/bifrost_oracle.cpp`)
 
-Applies to `ddk_mtk_r32p1_bifrost_compiler` (`v32`, default GPU ID `0x120100`) and `ddk_exynos9810_r38p1_bifrost_compiler` (`v38`, Mali-G72 default GPU ID `0x0e0001`). Accepts the same flags as §2.3, with Bifrost-specific target cores and 128-bit clause disassembly (`bifrost_disasm.c`):
+Applies to `ddk_mtk_r32p1_bifrost-flare_compiler` (`v32`, default GPU ID `0x120100`) and `ddk_exynos_r38p1_bifrost-starlte_compiler` (`v38`, Mali-G72 default GPU ID `0x0e0001`). Accepts the same flags as §2.3, with Bifrost-specific target cores and 128-bit clause disassembly (`bifrost_disasm.c`):
 
 | Flag | Argument | Default | Description |
 | --- | --- | --- | --- |
@@ -123,7 +123,7 @@ Applies to `ddk_mtk_r32p1_bifrost_compiler` (`v32`, default GPU ID `0x120100`) a
 
 ```sh
 # Compile a compute shader with the isolated Exynos 9810 Mali-G72 Bifrost oracle
-./build-release/ddk_exynos9810_r38p1_bifrost_compiler \
+./build-release/ddk_exynos_r38p1_bifrost-starlte_compiler \
   --spirv corpus_synth_probes/cs_fadd_imm.spv --stage compute --core Mali-G72
 ```
 
@@ -147,9 +147,9 @@ Applies to `ddk_mtk_r32p1_bifrost_compiler` (`v32`, default GPU ID `0x120100`) a
 python3 tools/seeds/cli.py emit-seeds \
   --so ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so \
   --max-funcs 9500 --prune-debug \
-  --bootstrap-seeds bifrost_oracle_runtime/profiles/bootstrap_seeds_exynos9810_r38p1_bifrost.txt \
-  --out bifrost_oracle_runtime/profiles/aot_seeds_exynos9810_r38p1_bifrost.txt \
-  --tag exynos9810_r38p1_bifrost
+  --bootstrap-seeds bifrost_oracle_runtime/profiles/bootstrap_seeds_exynos_r38p1_bifrost-starlte.txt \
+  --out bifrost_oracle_runtime/profiles/aot_seeds_exynos_r38p1_bifrost-starlte.txt \
+  --tag exynos_r38p1_bifrost-starlte
 ```
 
 ### 3.3 `scripts/gen_cmpbe_chunks.py` — Versioned MBS2 Header Generator

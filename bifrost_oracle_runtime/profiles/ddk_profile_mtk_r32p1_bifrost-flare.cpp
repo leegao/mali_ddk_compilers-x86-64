@@ -1,0 +1,41 @@
+#include "../../oracle_runtime/ddk_profile.h"
+#include "pass_hooks_mtk_r32p1_bifrost-flare.inc"
+
+#include <cstddef>
+
+namespace mali_oracle {
+
+const MaliDdkProfile& get_ddk_profile() {
+    static const MaliDdkProfile kProfile = {
+        /*ddk_tag=*/"mtk_r32p1_bifrost-flare",
+        /*build_id_short=*/"9303ab96",
+        /*oracle_name=*/"ddk_mtk_r32p1_bifrost-flare_compiler",
+        /*default_so_path=*/"ddk/libGLES_mali-flare-mtk-r32p1-bifrost.so",
+        /*image_base=*/0x400000000ULL,
+        /*default_gpu_id=*/0x120100U,
+        /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_bifrost_flare, malloc_fn)),
+        /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_bifrost_flare, free_fn)),
+        /*ctx_gpu_id_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_bifrost_flare, gpu_id)),
+        /*ctx_spirv_flag_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_bifrost_flare, is_spirv)),
+        /*compile_out_results_stack_offset=*/static_cast<uint32_t>(offsetof(CmpbeCompileStackArgs_mtk_r32p1_bifrost_flare, out_results_ptr)),
+        /*rva_ctx_malloc=*/0ULL,
+        /*rva_ctx_free=*/0ULL,
+        /*rva_mempool_tracker_init=*/0x00ac23c8ULL,
+        /*rva_mempool_init=*/0x00ac2150ULL,
+        /*rva_mempool_alloc=*/0x00ac22b0ULL,
+        /*rva_chunk_stream_init_for_read=*/0x018b0170ULL,
+        /*rva_chunk_read_MBS2=*/0x018b01a8ULL,
+        /*mempool_init_ok_val=*/1,
+        /*has_debug_symbols=*/false,
+        /*has_pass_hooks=*/true,
+        /*has_r54p3_icd_bss_init=*/false,
+        /*enable_5th_gen_hw_bits=*/false,
+        /*aot_seeds_path=*/"build/aot_gen_mtk_r32p1_bifrost-flare/aot_seeds_mtk_r32p1_bifrost-flare.txt",
+        /*unhandled_jit_path=*/"build/aot_gen_mtk_r32p1_bifrost-flare/unhandled_jit_mtk_r32p1_bifrost-flare.txt",
+        /*pass_hooks=*/kPassHooks_mtk_r32p1_bifrost_flare,
+        /*pass_hooks_count=*/kPassHooks_mtk_r32p1_bifrost_flare_Count,
+    };
+    return kProfile;
+}
+
+} // namespace mali_oracle

@@ -23,9 +23,9 @@ struct DdkPassHookSpec {
 /// Declarative per-DDK target profile isolating every binary-specific RVA,
 /// struct offset, pass-hook table, cache key, and feature toggle from the shared oracle runtime.
 struct MaliDdkProfile {
-    const char* ddk_tag;          // e.g., "r54p3", "r44p1", "mtk_r38p1"
+    const char* ddk_tag;          // e.g., "r54p3", "r44p1", "mtk_r38p1-corat"
     const char* build_id_short;   // First 8 hex chars of ELF NT_GNU_BUILD_ID for JIT cache isolation
-    const char* oracle_name;      // e.g., "panthor_mtk_r38p1_oracle"
+    const char* oracle_name;      // e.g., "panthor_mtk_r38p1-corat_oracle"
     const char* default_so_path;  // e.g., "ddk/libGLES_mali-corat-mtk-r38p1.so"
     uint64_t image_base;          // Guest virtual base address (0x400000000ULL)
     uint32_t default_gpu_id;      // Default Valhall GPU ID (e.g., 0x1c0000 for Mali-G715/G615)

@@ -365,14 +365,14 @@ if(LLVM21_LINK_LIBS)
         endif()
     endfunction()
 
-    add_mali_ddk_oracle(mtk_r32p1_jm       MALI_AOT_MTK_R32P1_JM_SO       "ddk/libGLES_mali-ares-mtk-r32p1-jm.so"  oracle_runtime/profiles/ddk_profile_mtk_r32p1_jm.cpp       32)
-    add_mali_ddk_oracle(mtk_r38p1          MALI_AOT_MTK_R38P1_SO          "ddk/libGLES_mali-corat-mtk-r38p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r38p1.cpp          38)
-    add_mali_ddk_oracle(mtk_r44p1          MALI_AOT_MTK_R44P1_SO          "ddk/libGLES_mali.r44p1.so"              oracle_runtime/profiles/ddk_profile_mtk_r44p1.cpp          44)
-    add_mali_ddk_oracle(mtk_r44p1_lava     MALI_AOT_MTK_R44P1_LAVA_SO     "ddk/libGLES_mali-lava-mtk-r44p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r44p1_lava.cpp     44)
-    add_mali_ddk_oracle(mtk_r44p1_rothko   MALI_AOT_MTK_R44P1_ROTHKO_SO   "ddk/libGLES_mali-rothko-mtk-r44p1.so"   oracle_runtime/profiles/ddk_profile_mtk_r44p1_rothko.cpp   44)
-    add_mali_ddk_oracle(mtk_r49p1          MALI_AOT_MTK_R49P1_SO          "ddk/libGLES_mali-dash-mtk-r49p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r49p1.cpp          49)
-    add_mali_ddk_oracle(mtk_r49p1_op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" oracle_runtime/profiles/ddk_profile_mtk_r49p1_op5aa5l1.cpp 49)
-    add_mali_ddk_oracle(mtk_r54p1          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r54p1.cpp          54)
+    add_mali_ddk_oracle(mtk_r32p1_jm-ares       MALI_AOT_MTK_R32P1_JM_SO       "ddk/libGLES_mali-ares-mtk-r32p1-jm.so"  oracle_runtime/profiles/ddk_profile_mtk_r32p1_jm-ares.cpp       32)
+    add_mali_ddk_oracle(mtk_r38p1-corat          MALI_AOT_MTK_R38P1_SO          "ddk/libGLES_mali-corat-mtk-r38p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r38p1-corat.cpp          38)
+    add_mali_ddk_oracle(mtk_r44p1-nice          MALI_AOT_MTK_R44P1_SO          "ddk/libGLES_mali.r44p1.so"              oracle_runtime/profiles/ddk_profile_mtk_r44p1-nice.cpp          44)
+    add_mali_ddk_oracle(mtk_r44p1-lava     MALI_AOT_MTK_R44P1_LAVA_SO     "ddk/libGLES_mali-lava-mtk-r44p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r44p1-lava.cpp     44)
+    add_mali_ddk_oracle(mtk_r44p1-rothko   MALI_AOT_MTK_R44P1_ROTHKO_SO   "ddk/libGLES_mali-rothko-mtk-r44p1.so"   oracle_runtime/profiles/ddk_profile_mtk_r44p1-rothko.cpp   44)
+    add_mali_ddk_oracle(mtk_r49p1-dash          MALI_AOT_MTK_R49P1_SO          "ddk/libGLES_mali-dash-mtk-r49p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r49p1-dash.cpp          49)
+    add_mali_ddk_oracle(mtk_r49p1-op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" oracle_runtime/profiles/ddk_profile_mtk_r49p1-op5aa5l1.cpp 49)
+    add_mali_ddk_oracle(mtk-r54p1-X6871          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    oracle_runtime/profiles/ddk_profile_mtk-r54p1-X6871.cpp          54)
 
     function(add_mali_bifrost_ddk_oracle DDK_TAG SO_ENV_VAR SO_DEFAULT_REL PROFILE_SRC CHUNKS_VER)
         set(_SO_VAR "MALI_${DDK_TAG}_SO")
@@ -459,8 +459,8 @@ if(LLVM21_LINK_LIBS)
         endif()
     endfunction()
 
-    add_mali_bifrost_ddk_oracle(mtk_r32p1_bifrost MALI_AOT_MTK_R32P1_BIFROST_SO "ddk/libGLES_mali-flare-mtk-r32p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost.cpp 32)
-    add_mali_bifrost_ddk_oracle(exynos9810_r38p1_bifrost MALI_AOT_EXYNOS9810_R38P1_BIFROST_SO "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_exynos9810_r38p1_bifrost.cpp 38)
+    add_mali_bifrost_ddk_oracle(mtk_r32p1_bifrost-flare MALI_AOT_MTK_R32P1_BIFROST_SO "ddk/libGLES_mali-flare-mtk-r32p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost-flare.cpp 32)
+    add_mali_bifrost_ddk_oracle(exynos_r38p1_bifrost-starlte MALI_AOT_EXYNOS9810_R38P1_BIFROST_SO "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_exynos_r38p1_bifrost-starlte.cpp 38)
 
 endif()
 
@@ -495,7 +495,7 @@ add_executable(test_mali_trace
 target_link_libraries(test_mali_trace PRIVATE mali_trace pthread)
 add_test(NAME test_mali_trace COMMAND test_mali_trace)
 
-foreach(_TAG google_r54p3 mtk_r32p1_jm mtk_r38p1 mtk_r44p1 mtk_r44p1_lava mtk_r44p1_rothko mtk_r49p1 mtk_r49p1_op5aa5l1 mtk_r54p1)
+foreach(_TAG google_r54p3 mtk_r32p1_jm-ares mtk_r38p1-corat mtk_r44p1-nice mtk_r44p1-lava mtk_r44p1-rothko mtk_r49p1-dash mtk_r49p1-op5aa5l1 mtk-r54p1-X6871)
     add_executable(test_ddk_profile_${_TAG}
         tests/test_ddk_profile.cpp
         oracle_runtime/profiles/ddk_profile_${_TAG}.cpp
@@ -511,15 +511,15 @@ add_executable(test_bifrost_disasm
 target_link_libraries(test_bifrost_disasm PRIVATE bifrost_disasm_v32)
 add_test(NAME test_bifrost_disasm COMMAND test_bifrost_disasm)
 
-add_executable(test_ddk_profile_mtk_r32p1_bifrost
+add_executable(test_ddk_profile_mtk_r32p1_bifrost-flare
     tests/test_ddk_profile.cpp
-    bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost.cpp
+    bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost-flare.cpp
 )
-target_include_directories(test_ddk_profile_mtk_r32p1_bifrost PRIVATE
+target_include_directories(test_ddk_profile_mtk_r32p1_bifrost-flare PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
     "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
 )
-add_test(NAME test_ddk_profile_mtk_r32p1_bifrost COMMAND test_ddk_profile_mtk_r32p1_bifrost)
+add_test(NAME test_ddk_profile_mtk_r32p1_bifrost-flare COMMAND test_ddk_profile_mtk_r32p1_bifrost-flare)
 
 add_executable(test_bifrost_disasm_v38
     tests/test_bifrost_disasm.c
@@ -527,15 +527,15 @@ add_executable(test_bifrost_disasm_v38
 target_link_libraries(test_bifrost_disasm_v38 PRIVATE bifrost_disasm_v38)
 add_test(NAME test_bifrost_disasm_v38 COMMAND test_bifrost_disasm_v38)
 
-add_executable(test_ddk_profile_exynos9810_r38p1_bifrost
+add_executable(test_ddk_profile_exynos_r38p1_bifrost-starlte
     tests/test_ddk_profile.cpp
-    bifrost_oracle_runtime/profiles/ddk_profile_exynos9810_r38p1_bifrost.cpp
+    bifrost_oracle_runtime/profiles/ddk_profile_exynos_r38p1_bifrost-starlte.cpp
 )
-target_include_directories(test_ddk_profile_exynos9810_r38p1_bifrost PRIVATE
+target_include_directories(test_ddk_profile_exynos_r38p1_bifrost-starlte PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
     "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
 )
-add_test(NAME test_ddk_profile_exynos9810_r38p1_bifrost COMMAND test_ddk_profile_exynos9810_r38p1_bifrost)
+add_test(NAME test_ddk_profile_exynos_r38p1_bifrost-starlte COMMAND test_ddk_profile_exynos_r38p1_bifrost-starlte)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)

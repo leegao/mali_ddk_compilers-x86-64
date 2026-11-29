@@ -27,13 +27,13 @@ python3 tools/bringup/ddk_audit.py ddk/libGLES_mali*.so
 
 # 2. Generate artifacts (use --runtime bifrost for Bifrost JM drivers)
 python3 tools/bringup/gen_ddk_artifacts.py --runtime bifrost \
-    ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so exynos9810_r38p1_bifrost
+    ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so exynos_r38p1_bifrost-starlte
 
 # 3. Emit 9,500 pruned RCC AOT seeds
 python3 tools/seeds/cli.py emit-seeds \
     --so ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so \
     --max-funcs 9500 --prune-debug \
-    --bootstrap-seeds bifrost_oracle_runtime/profiles/bootstrap_seeds_exynos9810_r38p1_bifrost.txt \
-    --out bifrost_oracle_runtime/profiles/aot_seeds_exynos9810_r38p1_bifrost.txt \
-    --tag exynos9810_r38p1_bifrost
+    --bootstrap-seeds bifrost_oracle_runtime/profiles/bootstrap_seeds_exynos_r38p1_bifrost-starlte.txt \
+    --out bifrost_oracle_runtime/profiles/aot_seeds_exynos_r38p1_bifrost-starlte.txt \
+    --tag exynos_r38p1_bifrost-starlte
 ```

@@ -240,7 +240,7 @@ const MaliDdkProfile& get_ddk_profile() {{
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate unified .inc, bootstrap seeds, and profile .cpp for a Mali DDK.")
     ap.add_argument("so_path", help="Path to AArch64 libGLES_mali*.so")
-    ap.add_argument("ddk_tag", help="Canonical DDK tag (e.g. google_r54p3, mtk_r49p1, mtk_r54p1)")
+    ap.add_argument("ddk_tag", help="Canonical DDK tag (e.g. google_r54p3, mtk_r49p1-dash, mtk-r54p1-X6871)")
     ap.add_argument("--runtime", choices=("valhall", "bifrost"), default="valhall", help="Target runtime (valhall or bifrost)")
     ap.add_argument("--out-dir", default=None, help="Override output profiles directory")
     args = ap.parse_args()
