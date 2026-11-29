@@ -28,3 +28,4 @@ elif [ -f "specs/vk.xml" ] || [ -f "/usr/share/vulkan/registry/vk.xml" ]; then
 else
     echo "[5/5] Skipping mali_aot_forwarders_autogen.{h,cpp} (set VK_XML=/path/to/vk.xml to regenerate)."
 fi
+python3 "$(dirname "$0")/gen_cmpbe_chunks.py"

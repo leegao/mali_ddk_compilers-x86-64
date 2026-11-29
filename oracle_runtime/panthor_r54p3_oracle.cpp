@@ -15,7 +15,9 @@
 #include <unistd.h>
 #include <ucontext.h>
 
-#define CMPBE_LAYOUT_R54P3 1
+#ifndef CMPBE_CHUNKS_VERSION
+#define CMPBE_CHUNKS_VERSION 54
+#endif
 #include "mali_icd_internal.h"
 #include "aot_debug_line.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
@@ -584,7 +586,7 @@ int main(int argc, char** argv) {
                     const auto& ob = cmmn->ebin[ei].bytecode;
                     if (ob.byte_code && ob.size >= 8) {
                         std::cout << "=== [Valhall ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
-                        disassemble_valhall(stdout, ob.byte_code, ob.size, true, (mbs2_struct && mbs2_struct->version >= 44) ? cmmn : nullptr);
+                        disassemble_valhall(stdout, ob.byte_code, ob.size, true, cmmn);
                     }
                 }
             }

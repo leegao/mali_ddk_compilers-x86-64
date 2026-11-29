@@ -1,4 +1,6 @@
-#define CMPBE_LAYOUT_R54P3 1
+#ifndef CMPBE_CHUNKS_VERSION
+#define CMPBE_CHUNKS_VERSION 54
+#endif
 #include "r54p3_pass_hooks.h"
 #include "ddk_profile.h"
 #include "trace/trace_recorder.h"

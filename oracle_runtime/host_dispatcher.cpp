@@ -7,7 +7,9 @@
 // pointers that only cmpbe_v2_deserialize_MBS2_to_C / cmpbe_chunk_read_MBS2 can
 // follow.
 
-#define CMPBE_LAYOUT_R54P3 1
+#ifndef CMPBE_CHUNKS_VERSION
+#define CMPBE_CHUNKS_VERSION 54
+#endif
 #include "mali_icd_internal.h"
 #include "cmpbe_chunks.h"
 #include "r54p3_pass_hooks.h"

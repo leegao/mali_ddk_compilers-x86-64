@@ -45,7 +45,9 @@ int main() {
         check(prof.compile_out_results_stack_offset == 0x08U, "mtk_r38p1 10-arg stack offset is 0x08");
         check(prof.mempool_init_ok_val == 1, "mtk_r38p1 mempool_init returns bool 1");
         check(prof.pass_hooks != nullptr && prof.pass_hooks_count >= 50, "mtk_r38p1 pass hooks loaded");
-    } else if (std::strcmp(prof.ddk_tag, "mtk_r44p1") == 0) {
+    } else if (std::strcmp(prof.ddk_tag, "mtk_r44p1") == 0 ||
+               std::strcmp(prof.ddk_tag, "mtk_r44p1_lava") == 0 ||
+               std::strcmp(prof.ddk_tag, "mtk_r44p1_rothko") == 0) {
         check(prof.ctx_malloc_offset == 0x78U, "mtk_r44p1 ctx_malloc_offset is 0x78");
         check(prof.ctx_free_offset == 0x80U, "mtk_r44p1 ctx_free_offset is 0x80");
         check(prof.ctx_gpu_id_offset == 0x98U, "mtk_r44p1 ctx_gpu_id_offset is 0x98");
@@ -53,7 +55,8 @@ int main() {
         check(prof.compile_out_results_stack_offset == 0x10U, "mtk_r44p1 11-arg stack offset is 0x10");
         check(prof.mempool_init_ok_val == 1, "mtk_r44p1 mempool_init returns bool 1");
         check(prof.pass_hooks != nullptr && prof.pass_hooks_count >= 60, "mtk_r44p1 pass hooks loaded");
-    } else if (std::strcmp(prof.ddk_tag, "mtk_r49p1") == 0) {
+    } else if (std::strcmp(prof.ddk_tag, "mtk_r49p1") == 0 ||
+               std::strcmp(prof.ddk_tag, "mtk_r49p1_op5aa5l1") == 0) {
         check(prof.ctx_malloc_offset == 0x80U, "mtk_r49p1 ctx_malloc_offset is 0x80");
         check(prof.ctx_free_offset == 0x88U, "mtk_r49p1 ctx_free_offset is 0x88");
         check(prof.ctx_gpu_id_offset == 0xa0U, "mtk_r49p1 ctx_gpu_id_offset is 0xa0");
