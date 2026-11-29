@@ -1943,7 +1943,8 @@ public:
             // Bounds check was in an earlier BB or implicit via enum/struct field:
             // scan consecutive valid in-function entries in the .rodata jump table.
             int scanned = -1;
-            for (int idx = 0; idx < 512; ++idx) {
+            int trailing_end = 0;
+            for (int idx = 0; idx < 1024; ++idx) {
                 uint64_t eoff = tbl_addr + static_cast<uint64_t>(idx) * elem_sz;
                 if (eoff + elem_sz > loader.elf.size()) break;
                 int64_t sval = 0;
@@ -1954,7 +1955,12 @@ public:
                     sval = ((w_ldrb & 0xFFE00C00U) == 0xB8A00800U) ? static_cast<int64_t>(static_cast<int32_t>(v)) : static_cast<int64_t>(v);
                 }
                 uint64_t t_rva = static_cast<uint64_t>(static_cast<int64_t>(base_addr) + (sval << 2));
-                if (t_rva < faddr || t_rva >= end_addr || (t_rva & 3ULL) != 0) break;
+                if (t_rva < faddr || t_rva > end_addr || (t_rva & 3ULL) != 0) break;
+                if (t_rva == end_addr) {
+                    if (++trailing_end > 64) break;
+                    continue;
+                }
+                trailing_end = 0;
                 scanned = idx;
             }
             max_idx = scanned;
