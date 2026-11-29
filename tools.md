@@ -31,7 +31,7 @@ cmake --build build -j "$(nproc)"
 | `mali_jit`               | SHARED library | `libmali_jit.so`                       | Runtime fallback JIT. Same sources as `bionic2llvm` minus `main.cpp`. **Only when LLVM 21 found.** Links `-Wl,-Bsymbolic -Wl,-Bsymbolic-functions`. |
 | `r54p3_lift_cmpbe`       | custom target  | `r54p3_lifted.o` + `.inc` files        | Lifts r54p3 cmpbe closure from `libGLES_mali.so` via `bionic2llvm`.                                                                                 |
 | `r54p3_lift_libcpp`      | custom target  | `r54p3_libcpp_lifted.o` + `.inc` files | Lifts `libc++_shared.so` PLT/exports. Only when `libc++_shared.so` found.                                                                           |
-| `panthor_r54p3_oracle`   | executable     | `panthor_r54p3_oracle`                 | Embedded AOT cmpbe + MBS2 oracle. **Only when LLVM 21 found.** Links `valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m`. `ENABLE_EXPORTS ON`.     |
+| `ddk_google_r54p3_compiler`   | executable     | `ddk_google_r54p3_compiler`                 | Embedded AOT cmpbe + MBS2 oracle. **Only when LLVM 21 found.** Links `valhall_disasm z atomic ${CMAKE_DL_LIBS} pthread m`. `ENABLE_EXPORTS ON`.     |
 
 `install(TARGETS mali_r55p0_pass_runner DESTINATION bin)` is the only install rule.
 
@@ -265,7 +265,7 @@ MALI_AOT_JOBS=8 MALI_AOT_KEEP_LL=1 \
 
 ---
 
-### 2.3 `panthor_r54p3_oracle`
+### 2.3 `ddk_google_r54p3_compiler`
 
 **Source:** `oracle_runtime/panthor_r54p3_oracle.cpp` (+ `mali_icd_internal.cpp`,
 `mali_plt_dispatch.cpp`, `host_dispatcher.cpp`, generated forwarders/thunks,
@@ -347,29 +347,29 @@ value returned by the guest `system_property_get` for property `<NAME>`.
 
 ```sh
 # Basic: compile a compute shader and disassemble the Valhall ISA
-./panthor_r54p3_oracle --spirv nop.spv --stage compute
+./ddk_google_r54p3_compiler --spirv nop.spv --stage compute
 
 # Dump the MBS2 struct and write the raw MBS2 context
-./panthor_r54p3_oracle --spirv bcn_bc7.spv --stage fragment \
+./ddk_google_r54p3_compiler --spirv bcn_bc7.spv --stage fragment \
     --mbs2 --dump-mbs2 out.mbs2
 
 # AOT only (no JIT), verbose ICD logging, trace init array
 MALI_AOT_DISABLE_JIT=1 MALI_AOT_ICD_LOG=1 MALI_AOT_TRACE_INIT_ARRAY=1 \
-  ./panthor_r54p3_oracle --spirv etc2_astc_enc.spv --stage compute
+  ./ddk_google_r54p3_compiler --spirv etc2_astc_enc.spv --stage compute
 
 # Single-function JIT batches with a custom cache dir and profile path
 MALI_AOT_JIT_SINGLE=1 MALI_AOT_JIT_CACHE=/tmp/jitcache \
 MALI_AOT_JIT_PROFILE=/tmp/unhandled.txt MALI_AOT_JIT_LOG=1 \
-  ./panthor_r54p3_oracle --spirv nop.spv --stage compute
+  ./ddk_google_r54p3_compiler --spirv nop.spv --stage compute
 
 # Trace calls + profile, top-10, ring buffer, abort on unhandled PLT
 AOT_SO_TRACE_CALLS=1 AOT_SO_PROFILE_TOP_N=10 AOT_SO_RING=1 \
 MALI_AOT_TRAP_UNHANDLED_PLT=1 \
-  ./panthor_r54p3_oracle --spirv nop.spv --stage compute
+  ./ddk_google_r54p3_compiler --spirv nop.spv --stage compute
 
 # Override a guest system property
 MALI_PROP_ro_hardware_platform=Orin \
-  ./panthor_r54p3_oracle --spirv nop.spv --stage compute
+  ./ddk_google_r54p3_compiler --spirv nop.spv --stage compute
 ```
 
 ---
@@ -377,7 +377,7 @@ MALI_PROP_ro_hardware_platform=Orin \
 ### 2.4 `libmali_jit.so` (shared library, `mali_jit` target)
 
 **Sources:** `bionic2llvm/*` (no `main.cpp`).
-**Purpose:** Runtime fallback JIT loaded by `panthor_r54p3_oracle` via `dlopen`.
+**Purpose:** Runtime fallback JIT loaded by `ddk_google_r54p3_compiler` via `dlopen`.
 Exports a C ABI used by `mali_icd_internal.cpp`:
 
 | Exported symbol | Signature | Description |
@@ -402,7 +402,7 @@ or `.mali_jit_cache` (when loaded by the oracle). The cache is invalidated when
 
 **Source:** `disassemble.c` (+ `disassemble.h`, `cmpbe_chunks.h`).
 **Purpose:** Valhall ISA disassembler used by both `mali_r55p0_pass_runner` and
-`panthor_r54p3_oracle`. Exposes:
+`ddk_google_r54p3_compiler`. Exposes:
 
 ```c
 void va_disasm_instr(FILE *fp, uint64_t instr, const cmpbe_chunk_CMMN *ctx,
@@ -435,7 +435,7 @@ Produces:
 
 - `r54p3_libcpp_plt_imports.inc`, `r54p3_libcpp_exports.inc`, `r54p3_libcpp_lifted.o`.
 
-`panthor_r54p3_oracle` depends on `r54p3_lift_cmpbe`, `mali_jit`, and (if
+`ddk_google_r54p3_compiler` depends on `r54p3_lift_cmpbe`, `mali_jit`, and (if
 present) `r54p3_lift_libcpp`.
 
 ---
@@ -634,17 +634,17 @@ python3 diff_runner/diff_runner.py --so ddk/libGLES_mali.so --rva 0x2e99cd0 \
 
 ## 6. CI build reference
 
-`.github/workflows/panthor-r54p3-oracle-{bookworm,trixie}.yml` build the
-`panthor_r54p3_oracle` target inside Debian containers with LLVM 21 from
+`.github/workflows/ddk-google-r54p3-compiler-{bookworm,trixie}.yml` build the
+`ddk_google_r54p3_compiler` target inside Debian containers with LLVM 21 from
 `apt.llvm.org`:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
       -DLLVM21_CONFIG=/usr/bin/llvm-config-21
-cmake --build build --target panthor_r54p3_oracle -j "$(nproc)"
+cmake --build build --target ddk_google_r54p3_compiler -j "$(nproc)"
 ```
 
 They then stage two bundles (`jit` = with `libmali_jit.so` + `libLLVM-21.so.1`,
 `nojit` = AOT only), each with a `run.sh` launcher that pins `LD_LIBRARY_PATH`
 to the bundle directory, plus a relinked static library
-`libpanthor_r54p3_oracle-bookworm.a`.
+`libddk_google_r54p3_compiler-bookworm.a`.

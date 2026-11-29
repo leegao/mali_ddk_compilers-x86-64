@@ -1,10 +1,10 @@
-name: Debian Bookworm Optimized Build (panthor_r54p3_oracle)
+name: Debian Bookworm Optimized Build (ddk_google_r54p3_compiler)
 
-# Optimized, AOT-only build of panthor_r54p3_oracle inside a Debian 12
+# Optimized, AOT-only build of ddk_google_r54p3_compiler inside a Debian 12
 # (bookworm) container.
 #
 # This is a workflow_dispatch-only variant of
-# panthor-r54p3-oracle-bookworm.yml. It configures the project in Release mode
+# ddk-google-r54p3-compiler-bookworm.yml. It configures the project in Release mode
 # with:
 #   -DMALI_ORACLE_OPTIMIZED=ON   (no bionic2llvm call/BB tracing or DWARF; -O3)
 #   -DMALI_ORACLE_FULL_CLOSURE=ON (lift the full call-graph closure; also sets
@@ -13,8 +13,8 @@ name: Debian Bookworm Optimized Build (panthor_r54p3_oracle)
 # Because MALI_ORACLE_FULL_CLOSURE strips the runtime JIT, libmali_jit.so is
 # NOT built and there is no jit/nojit split: a single self-contained AOT-only
 # bundle is produced instead:
-#   * panthor_r54p3_oracle + libGLES_mali.so + libc++_shared.so
-#   * A separate static-library artifact (libpanthor_r54p3_oracle.a).
+#   * ddk_google_r54p3_compiler + libGLES_mali.so + libc++_shared.so
+#   * A separate static-library artifact (libddk_google_r54p3_compiler.a).
 #
 # bookworm ships LLVM 14, but the AOT lifter (bionic2llvm) and the CMake glue
 # require LLVM 21, so LLVM 21 is installed from apt.llvm.org.
@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   build:
-    name: Build panthor_r54p3_oracle optimized (debian:bookworm)
+    name: Build ddk_google_r54p3_compiler optimized (debian:bookworm)
     runs-on: ubuntu-latest
     container:
       image: debian:bookworm
@@ -67,21 +67,21 @@ jobs:
           -DMALI_ORACLE_OPTIMIZED=ON \
           -DMALI_ORACLE_FULL_CLOSURE=ON
 
-    - name: Build panthor_r54p3_oracle (AOT only, no libmali_jit.so)
+    - name: Build ddk_google_r54p3_compiler (AOT only, no libmali_jit.so)
       run: |
-        cmake --build build --target panthor_r54p3_oracle -j "$(nproc)"
-        test -x build/panthor_r54p3_oracle
+        cmake --build build --target ddk_google_r54p3_compiler -j "$(nproc)"
+        test -x build/ddk_google_r54p3_compiler
         # Full closure strips the runtime JIT, so libmali_jit.so must NOT exist.
         test ! -e build/libmali_jit.so
 
     - name: Smoke test
       run: |
-        BIN=build/panthor_r54p3_oracle
+        BIN=build/ddk_google_r54p3_compiler
         test -x "$BIN"
 
         # With no arguments the tool must print usage and exit non-zero.
         if "$BIN"; then
-          echo "expected panthor_r54p3_oracle to fail without arguments" >&2
+          echo "expected ddk_google_r54p3_compiler to fail without arguments" >&2
           exit 1
         fi
 
@@ -103,7 +103,7 @@ jobs:
         mkdir -p "$STAGE/optimized" "$OUT"
 
         # Single AOT-only bundle: the oracle binary and the DDK runtime assets.
-        cp build/panthor_r54p3_oracle "$STAGE/optimized/"
+        cp build/ddk_google_r54p3_compiler "$STAGE/optimized/"
         cp ddk/libGLES_mali.so       "$STAGE/optimized/"
         cp ddk/libc++_shared.so      "$STAGE/optimized/"
 
@@ -113,18 +113,18 @@ jobs:
         cat > "$STAGE/optimized/run.sh" <<'EOF'
         #!/bin/sh
         DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-        LD_LIBRARY_PATH="$DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$DIR/panthor_r54p3_oracle" "$@"
+        LD_LIBRARY_PATH="$DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$DIR/ddk_google_r54p3_compiler" "$@"
         EOF
         chmod +x "$STAGE/optimized/run.sh"
 
         cat > "$STAGE/optimized/README.txt" <<'EOF'
-        panthor_r54p3_oracle (Debian bookworm, optimized AOT-only variant)
+        ddk_google_r54p3_compiler (Debian bookworm, optimized AOT-only variant)
         ------------------------------------------------------------------
         Built with -DMALI_ORACLE_OPTIMIZED=ON -DMALI_ORACLE_FULL_CLOSURE=ON
         in Release mode (full closure implies MALI_AOT_NO_JIT, so no JIT).
 
         Contents:
-          panthor_r54p3_oracle   - the oracle executable
+          ddk_google_r54p3_compiler   - the oracle executable
           libGLES_mali.so        - DDK driver (AOT guest image)
           libc++_shared.so       - guest libc++ (PLT/exports)
           run.sh                 - launcher (sets LD_LIBRARY_PATH)
@@ -134,14 +134,14 @@ jobs:
         Usage:
           ./run.sh --spirv shader.spv [--stage vertex|fragment|compute|...]
         or, from this directory:
-          LD_LIBRARY_PATH=. ./panthor_r54p3_oracle --spirv shader.spv
+          LD_LIBRARY_PATH=. ./ddk_google_r54p3_compiler --spirv shader.spv
         EOF
 
-        tar -cJf "$OUT/panthor_r54p3_oracle-bookworm-optimized.tar.xz" -C "$STAGE/optimized" .
+        tar -cJf "$OUT/ddk_google_r54p3_compiler-bookworm-optimized.tar.xz" -C "$STAGE/optimized" .
 
         # Static library: relink the oracle's objects into a single .a that
         # exposes the entry point (mirrors the panfrost static-lib packaging).
-        LINK_CMD="$(cat build/CMakeFiles/panthor_r54p3_oracle.dir/link.txt)"
+        LINK_CMD="$(cat build/CMakeFiles/ddk_google_r54p3_compiler.dir/link.txt)"
         OBJS=""
         for token in $LINK_CMD; do
           case "$token" in
@@ -150,13 +150,13 @@ jobs:
           esac
         done
         mkdir -p "$STAGE/static"
-        ld -r --gc-sections -e main -o "$STAGE/static/panthor_r54p3_oracle.o" \
+        ld -r --gc-sections -e main -o "$STAGE/static/ddk_google_r54p3_compiler.o" \
           --start-group $OBJS --end-group
-        objcopy --keep-global-symbol=main "$STAGE/static/panthor_r54p3_oracle.o"
-        strip --strip-unneeded "$STAGE/static/panthor_r54p3_oracle.o"
-        ar rcs "$OUT/libpanthor_r54p3_oracle-bookworm.a" \
-          "$STAGE/static/panthor_r54p3_oracle.o"
-        rm -f "$STAGE/static/panthor_r54p3_oracle.o"
+        objcopy --keep-global-symbol=main "$STAGE/static/ddk_google_r54p3_compiler.o"
+        strip --strip-unneeded "$STAGE/static/ddk_google_r54p3_compiler.o"
+        ar rcs "$OUT/libddk_google_r54p3_compiler-bookworm.a" \
+          "$STAGE/static/ddk_google_r54p3_compiler.o"
+        rm -f "$STAGE/static/ddk_google_r54p3_compiler.o"
 
         ls -l "$OUT"
 
@@ -164,7 +164,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: panthor_r54p3_oracle-bookworm-optimized-bundle
+        name: ddk_google_r54p3_compiler-bookworm-optimized-bundle
         path: out/*.tar.xz
         retention-days: 5
 
@@ -172,6 +172,6 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: panthor_r54p3_oracle-bookworm-optimized-staticlib
+        name: ddk_google_r54p3_compiler-bookworm-optimized-staticlib
         path: out/*.a
         retention-days: 5
