@@ -100,6 +100,16 @@ int main() {
         check(prof.mempool_init_ok_val == 1, "mtk_r32p1_bifrost mempool_init returns bool 1");
         check(!prof.enable_5th_gen_hw_bits, "mtk_r32p1_bifrost disables 5th-gen HW bits");
         check(prof.pass_hooks != nullptr && prof.pass_hooks_count >= 85, "mtk_r32p1_bifrost pass hooks loaded");
+    } else if (std::strcmp(prof.ddk_tag, "exynos9810_r38p1_bifrost") == 0) {
+        check(prof.ctx_malloc_offset == 0x70U, "exynos9810_r38p1_bifrost ctx_malloc_offset is 0x70");
+        check(prof.ctx_free_offset == 0x78U, "exynos9810_r38p1_bifrost ctx_free_offset is 0x78");
+        check(prof.ctx_gpu_id_offset == 0x88U, "exynos9810_r38p1_bifrost ctx_gpu_id_offset is 0x88");
+        check(prof.ctx_spirv_flag_offset == 0xbfU, "exynos9810_r38p1_bifrost ctx_spirv_flag_offset is 0xbf");
+        check(prof.compile_out_results_stack_offset == 0x08U, "exynos9810_r38p1_bifrost stack offset is 0x08");
+        check(prof.default_gpu_id == 0x0e0001U, "exynos9810_r38p1_bifrost default_gpu_id is 0x0e0001 (Mali-G72)");
+        check(prof.mempool_init_ok_val == 1, "exynos9810_r38p1_bifrost mempool_init returns bool 1");
+        check(!prof.enable_5th_gen_hw_bits, "exynos9810_r38p1_bifrost disables 5th-gen HW bits");
+        check(prof.pass_hooks != nullptr && prof.pass_hooks_count >= 85, "exynos9810_r38p1_bifrost pass hooks loaded");
     } else {
         check(false, "unexpected ddk_tag");
     }

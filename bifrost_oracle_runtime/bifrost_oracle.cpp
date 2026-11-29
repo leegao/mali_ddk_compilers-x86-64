@@ -261,7 +261,7 @@ static void on_watchdog_or_sample(int sig, siginfo_t* /*si*/, void* ucv) {
 static uint32_t core_name_to_gpu_id(const std::string& core) {
     if (core == "Mali-G76" || core == "g76") return 0x120100;
     if (core == "Mali-G52" || core == "g52") return 0x120100;
-    if (core == "Mali-G72" || core == "g72") return 0x062210;
+    if (core == "Mali-G72" || core == "g72") return 0x0e0001;
     if (core == "Mali-G51" || core == "g51") return 0x070900;
     if (core == "Mali-G31" || core == "g31") return 0x070930;
     if (core == "Mali-G71" || core == "g71") return 0x060000;

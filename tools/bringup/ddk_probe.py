@@ -143,6 +143,7 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
     # Step 1: Prologue scan for `mov x_ctx, x0` (0xaa0003e0 | rd) and `ldr w1, [x0, #gpu_id_off]`
     ctx_regs = set()
     frame_sz = 0
+    fp_frame_sz = 0
     sp_loads: Dict[int, int] = {}
     for off in range(0, min(scan_len, 0x240), 4):
         w = elf.read_u32(fn_va + off)
@@ -161,10 +162,30 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
             if (w >> 22) & 1:
                 imm12 <<= 12
             frame_sz += imm12
-        # Track `ldr xt, [sp, #imm]` where imm >= frame_sz (caller stack args)
+        # Record fp_frame_sz when `mov x29, sp` (`add x29, sp, #0` = 0x910003fd) sets up FP
+        if w == 0x910003FD:
+            fp_frame_sz = frame_sz
+        # Track `ldr xt, [sp, #imm]` or `ldr xt, [x29, #imm]` for caller stack args
         ldr64 = decode_ldr_uoff64(w)
         if ldr64 and ldr64[1] == 31 and frame_sz > 0 and ldr64[2] >= frame_sz:
             sp_loads[ldr64[0]] = ldr64[2] - frame_sz
+        elif ldr64 and ldr64[1] == 29 and fp_frame_sz > 0 and ldr64[2] >= fp_frame_sz:
+            sp_loads[ldr64[0]] = ldr64[2] - fp_frame_sz
+        # Track `ldp xt1, xt2, [x29/sp, #imm]` (64-bit signed offset LDP: (w & 0xFFC00000) == 0xA9400000)
+        if (w & 0xFFC00000) == 0xA9400000:
+            rn = (w >> 5) & 0x1F
+            imm7 = (w >> 15) & 0x7F
+            if imm7 & 0x40:
+                imm7 -= 0x80
+            off_b = imm7 * 8
+            rt1 = w & 0x1F
+            rt2 = (w >> 10) & 0x1F
+            if rn == 29 and fp_frame_sz > 0 and off_b >= fp_frame_sz:
+                sp_loads[rt1] = off_b - fp_frame_sz
+                sp_loads[rt2] = off_b + 8 - fp_frame_sz
+            elif rn == 31 and frame_sz > 0 and off_b >= frame_sz:
+                sp_loads[rt1] = off_b - frame_sz
+                sp_loads[rt2] = off_b + 8 - frame_sz
         # `str xzr, [xn]` (0xf900001f mask 0xfffffc1f) zeros *out_results
         if (w & 0xFFFFFC1F) == 0xF900001F:
             rn = (w >> 5) & 0x1F
@@ -274,6 +295,17 @@ def _probe_default_gpu_id(elf: ElfAArch64Binary, init_opt_rva: int, tail_target:
     fn = tail_target if tail_target else init_opt_rva
     if not fn:
         return None
+    if not tail_target:
+        for off in range(0, 24, 4):
+            w = elf.read_u32(fn + off)
+            if w is None:
+                break
+            if (w & 0xFC000000) == 0x94000000:
+                imm26 = w & 0x3FFFFFF
+                if imm26 & 0x2000000:
+                    imm26 -= 0x4000000
+                fn = fn + off + imm26 * 4
+                break
     regs: Dict[int, int] = {}
     saw_cmp_w1_0 = False
     for off in range(0, 0x80, 4):

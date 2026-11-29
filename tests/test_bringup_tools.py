@@ -126,15 +126,18 @@ class TestBifrostBringup(unittest.TestCase):
         self.assertGreaterEqual(res["legacy"], 20)
         self.assertGreaterEqual(res["mfp"], 25)
 
-    def test_exynos9810_elf32_graceful_audit(self):
+    def test_exynos9810_r38p1_bifrost_audit(self):
         so_path = Path(REPO_ROOT) / "ddk" / "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"
         if not so_path.exists():
             self.skipTest("exynos9810 r38p1-bifrost not present")
         from ddk_audit import audit_ddk
         res = audit_ddk(str(so_path))
-        self.assertTrue(res["elf32"])
+        self.assertTrue(res["ok"], f"Audit issues: {res['issues']}")
         self.assertEqual(res["chunks_ver"], 38)
-        self.assertGreaterEqual(res["lir"], 30)
+        self.assertEqual(res["default_gpu_id"], 0x0e0001)
+        self.assertGreaterEqual(res["lir"], 40)
+        self.assertGreaterEqual(res["legacy"], 15)
+        self.assertGreaterEqual(res["mfp"], 25)
 
 
 if __name__ == "__main__":

@@ -439,6 +439,7 @@ if(LLVM21_LINK_LIBS)
     endfunction()
 
     add_mali_bifrost_ddk_oracle(mtk_r32p1_bifrost MALI_AOT_MTK_R32P1_BIFROST_SO "ddk/libGLES_mali-flare-mtk-r32p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost.cpp 32)
+    add_mali_bifrost_ddk_oracle(exynos9810_r38p1_bifrost MALI_AOT_EXYNOS9810_R38P1_BIFROST_SO "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_exynos9810_r38p1_bifrost.cpp 38)
 
 endif()
 
@@ -498,6 +499,22 @@ target_include_directories(test_ddk_profile_mtk_r32p1_bifrost PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
 )
 add_test(NAME test_ddk_profile_mtk_r32p1_bifrost COMMAND test_ddk_profile_mtk_r32p1_bifrost)
+
+add_executable(test_bifrost_disasm_v38
+    tests/test_bifrost_disasm.c
+)
+target_link_libraries(test_bifrost_disasm_v38 PRIVATE bifrost_disasm_v38)
+add_test(NAME test_bifrost_disasm_v38 COMMAND test_bifrost_disasm_v38)
+
+add_executable(test_ddk_profile_exynos9810_r38p1_bifrost
+    tests/test_ddk_profile.cpp
+    bifrost_oracle_runtime/profiles/ddk_profile_exynos9810_r38p1_bifrost.cpp
+)
+target_include_directories(test_ddk_profile_exynos9810_r38p1_bifrost PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
+)
+add_test(NAME test_ddk_profile_exynos9810_r38p1_bifrost COMMAND test_ddk_profile_exynos9810_r38p1_bifrost)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
