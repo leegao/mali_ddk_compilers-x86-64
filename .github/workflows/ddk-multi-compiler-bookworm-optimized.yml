@@ -234,6 +234,8 @@ jobs:
         LINK_CMD="$(cat "build/CMakeFiles/${TARGET}.dir/link.txt")"
         OBJS=""
         for token in $LINK_CMD; do
+          token="${token#\"}"
+          token="${token%\"}"
           case "$token" in
             *.a|*.o)
               if [ -f "build/$token" ]; then OBJS="$OBJS build/$token"; fi ;;
