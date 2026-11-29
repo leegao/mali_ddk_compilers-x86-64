@@ -48,6 +48,13 @@ class ElfAArch64Binary:
             if p_type == 1:  # PT_LOAD
                 self.loads.append((p_vaddr, p_offset, p_filesz))
 
+        sh_end = e_shoff + e_shnum * e_shentsize
+        if sh_end > len(self.data):
+            raise ValueError(
+                f"{path}: truncated/corrupted ELF64 section headers "
+                f"(e_shoff+e_shnum*e_shentsize={sh_end} > file_size={len(self.data)}, "
+                f"missing {sh_end - len(self.data)} bytes)"
+            )
         shstr_off = struct.unpack_from("<Q", self.data, e_shoff + e_shstrndx * e_shentsize + 24)[0]
         self.sections: Dict[str, ElfSection] = {}
         for i in range(e_shnum):

@@ -1,0 +1,104 @@
+# Auto-generated bootstrap closure seeds for mtk_r32p1_bifrost (build-id 9303ab96173de9fb)
+# Includes exported cmpbe_v2_* entry points, host-dispatched internal helpers, and all recovered pass entry points.
+0x00ac2588 # export:cmpbe_v2_compile_single_shader
+0x00ac25f8 # export:cmpbe_v2_compile_multiple_shaders
+0x00ac4158 # export:cmpbe_v2_init_options
+0x00ac0cc0 # export_tail:cmpbe_v2_init_options
+0x00ac43f8 # export:cmpbe_v2_set_option_value
+0x00ac0d60 # export_tail:cmpbe_v2_set_option_value
+0x00ac4360 # export:cmpbe_v2_free_compilation_result
+0x00ac4428 # export:cmpbe_v2_deserialize_MBS2_to_C
+0x00ac23c8 # host_dispatch:rva_mempool_tracker_init
+0x00ac2150 # host_dispatch:rva_mempool_init
+0x00ac22b0 # host_dispatch:rva_mempool_alloc
+0x018b0170 # host_dispatch:rva_chunk_stream_init_for_read
+0x018b01a8 # host_dispatch:rva_chunk_read_MBS2
+0x00aa5010 # lir_pass:gles_addr_alloc
+0x00aa52a0 # lir_pass:fast_external_sampler_transform_variant
+0x00ac01a8 # lir_pass:normalize_before_llvm
+0x00b461d8 # lir_pass:alloca2const
+0x00b48a00 # lir_pass:conditional_select
+0x00b4a240 # lir_pass:constant_fold_blocks
+0x00b58f08 # lir_pass:cse_nodes
+0x00b5a520 # lir_pass:geometry_static_vertex_count
+0x00b5c6d0 # lir_pass:motion_blur_opt
+0x00b5db90 # lir_pass:inline_functions
+0x00b5e280 # lir_pass:legalize_cfg
+0x00b5e3d8 # lir_pass:loop_unroll
+0x00b5fc58 # lir_pass:mem2reg
+0x00b635c0 # lir_pass:mix_fast_path
+0x00b63ea8 # lir_pass:no_index_buffer_variant
+0x00b64158 # lir_pass:optimize_basic_block_sequences
+0x00b645d0 # lir_pass:optimize_basic_block_joins
+0x00b65048 # lir_pass:optimize_precision
+0x00b662c8 # lir_pass:program_metadata_pass
+0x00b66690 # lir_pass:remove_dead_code
+0x00b68cc8 # lir_pass:remove_per_vertex_passthroughs
+0x00b68d20 # lir_pass:remove_redundant_st_tile
+0x00b691d8 # lir_pass:remove_undefs
+0x00b69370 # lir_pass:rewrite_sampler_transform_variant
+0x00b69470 # lir_pass:rewrite_tex_ops
+0x00b69790 # lir_pass:cmpbep_sampler_srgb_workaround
+0x00b699b0 # lir_pass:simplify_nodes
+0x00b7b658 # lir_pass:split_blocks
+0x00b7b660 # lir_pass:tls2alloca
+0x00b7b880 # lir_pass:transform_for_multiview
+0x00b7c900 # lir_pass:split_vector_combine
+0x00b7d960 # lir_pass:varying_precision
+0x00b7e068 # lir_pass:workgroup2alloca
+0x00b85d10 # lir_pass:relaxed_stores
+0x00b85fc8 # lir_pass:spirv_addr_alloc
+0x00bbad60 # lir_pass:spirv_inline_blend_shader
+0x00bc2710 # lir_pass:yuv_conversion
+0x0162d830 # newpm_pass:InstCombinePass
+0x019184f0 # mf_pass:Bifrost Assembly Printer
+0x01924e58 # mf_pass:Mali Constant CSE
+0x01926758 # mf_pass:Bifrost FP Branch Fixup
+0x01927988 # mf_pass:Bifrost Finalize
+0x0192ac38 # mf_pass:Bifrost Global Constant Propagation
+0x01931b28 # mf_pass:Bifrost Propagate Input Modifiers
+0x0193a068 # mf_pass:Mali Split Registers
+0x0193d920 # mf_pass:Bifrost Instruction Patcher
+0x01940878 # mf_pass:Bifrost Late Instruction Patcher
+0x0198d038 # mf_pass:Bifrost Pilot Offset
+0x0199b3b0 # mf_pass:SplitPhiUses
+0x0199b780 # mf_pass:StaticInstrCount
+0x01b4ff30 # mf_pass:Bifrost DAG-to-DAG Pattern Instruction Selection
+0x019c7938 # mf_pass:BifrostUpdateMode
+0x019c8ef8 # mf_pass:Bifrost Custom Post-RA Scheduler
+0x01a0d328 # mf_pass:Mali Remove Kill Flag
+0x01a16538 # mf_pass:Mali Convergence
+0x01a294e0 # mf_pass:Mali Pre-RegAlloc
+0x01cb4c48 # mf_pass:Detect Dead Lanes
+0x01d3e348 # mf_pass:PostRA Machine Sink
+0x01d53c90 # mf_pass:Greedy Register Allocator
+0x01d85338 # mf_pass:Rename Disconnected Subregister Components
+0x01d8f8d8 # mf_pass:Shrink Wrapping analysis
+0x01dc04d0 # mf_pass:Register Usage Information Propagation
+0x01dc08c0 # mf_pass:Register Usage Information Collector Pass
+0x01dd3098 # mf_pass:MIR Printing Pass
+0x01de2bec # mf_pass:MachineFunction Printer
+0x01df2c34 # mf_pass:Fast Register Allocator
+0x009deb80 # legacy_pass:Mali-specific SPIR-V to LLVM IR customization
+0x00a6b258 # legacy_pass:LLVMToSPIRV
+0x01a12240 # legacy_pass:MaliCodeGenPrepare
+0x01a22028 # legacy_pass:Mali ModulePass Manager
+0x01a229b0 # legacy_pass:Mali FunctionPass Manager
+0x01a40270 # legacy_pass:Mali Expand Library Calls
+0x01a40b68 # legacy_pass:Mali Feature Presence
+0x01a48940 # legacy_pass:MaliHWIssuesWarpVariantPass
+0x01a6d0b0 # legacy_pass:Mali Per Fragment
+0x01a77130 # legacy_pass:Mali Promote Precision
+0x01a7a488 # legacy_pass:Mali Scalarizer
+0x01a83ac0 # legacy_pass:Mali Sink Epilogue
+0x01a83cb8 # legacy_pass:Mali Store Load Forwarding
+0x01a94250 # legacy_pass:GPU Load and Store Vectorizer
+0x01c927b8 # legacy_pass:CodeGen Prepare
+0x01cb8510 # legacy_pass:Print Garbage Collector Information
+0x01d225e8 # legacy_pass:Free MachineFunction
+0x01d22768 # legacy_pass:Global Free MachineFunction
+0x01de3164 # legacy_pass:Machine Outliner
+0x01dfe30c # legacy_pass:WebAssembly Exception handling preparation
+0x01e00528 # legacy_pass:Windows exception handling preparation
+0x01e3fd80 # legacy_pass:SROA
+0x022be048 # legacy_pass:Print Module IR

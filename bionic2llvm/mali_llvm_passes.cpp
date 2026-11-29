@@ -1921,20 +1921,35 @@ public:
         if (!found_tbl) return targets;
 
         int max_idx = -1;
+        unsigned cur_idx_reg = idx_reg;
         for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr) && p >= static_cast<int64_t>(ldrb_pc) - 128; p -= 4) {
             uint32_t w = readU32(loader.elf, static_cast<uint64_t>(p));
-            if ((w & 0x7F80001FU) == 0x7100001FU && (((w >> 5) & 31U) == idx_reg)) {
+            if ((w & 0x7F80001FU) == 0x7100001FU && (((w >> 5) & 31U) == cur_idx_reg)) {
                 max_idx = static_cast<int>((w >> 10) & 0xFFFU);
                 break;
             }
             // Match AND W_idx/X_idx, src, #mask (logic immediate with immr == 0 and imms < 8)
-            if ((w & 0xFFC0001FU) == (0x12000000U | idx_reg) || (w & 0xFFC0001FU) == (0x92400000U | idx_reg)) {
+            if ((w & 0xFFC0001FU) == (0x12000000U | cur_idx_reg) || (w & 0xFFC0001FU) == (0x92400000U | cur_idx_reg)) {
                 unsigned immr = (w >> 16) & 0x3FU;
                 unsigned imms = (w >> 10) & 0x3FU;
                 if (immr == 0 && imms < 8) {
                     max_idx = (1 << (imms + 1)) - 1;
                     break;
                 }
+            }
+            // Follow register copy MOV Wd/Xd, Wm/Xm (ORR Wd/Xd, WZR/XZR, Wm/Xm) or ADD Wd/Xd, Wn/Xn, #0
+            if ((w & 0x7FE0FFE0U) == 0x2A0003E0U && (w & 31U) == cur_idx_reg) {
+                cur_idx_reg = (w >> 16) & 31U;
+                continue;
+            }
+            if ((w & 0x7FFFFC1FU) == (0x11000000U | cur_idx_reg)) {
+                cur_idx_reg = (w >> 5) & 31U;
+                continue;
+            }
+            // Stop scanning if cur_idx_reg is overwritten by an unrelated instruction so we
+            // never match an earlier stale CMP on the same register (e.g., SPIR2LIR::on_Variable).
+            if (insnWritesGpr(w, cur_idx_reg)) {
+                break;
             }
         }
         int64_t adr_imm = sext64(((w_adr >> 5) & 0x7FFFFU) << 2 | ((w_adr >> 29) & 3U), 21);

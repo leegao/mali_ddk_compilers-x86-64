@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "bringup"))
@@ -78,6 +79,62 @@ class TestOptionalLiveDdkProbes(unittest.TestCase):
             self.assertEqual(info["abi"]["mempool_init_ok_val"], exp_ok)
             rec = recover_passes(path)
             self.assertGreaterEqual(len(rec["lir_passes"]), 40)
+
+
+
+
+class TestPicJumpTableRecovery(unittest.TestCase):
+    def test_on_variable_pic_jump_table_mov_tracking(self):
+        """Verify bionic2llvm tracks MOV idx_reg, src_reg before CMP in SPIR2LIR::on_Variable."""
+        passes_cpp = (Path(REPO_ROOT) / "bionic2llvm" / "mali_llvm_passes.cpp").read_text()
+        self.assertIn("cur_idx_reg = (w >> 16) & 31U;", passes_cpp)
+        self.assertIn("if (insnWritesGpr(w, cur_idx_reg))", passes_cpp)
+
+        so_path = Path(REPO_ROOT) / "ddk" / "libGLES_mali.so"
+        if not so_path.exists():
+            self.skipTest("ddk/libGLES_mali.so not present")
+        import struct
+        elf = so_path.read_bytes()
+        # 0x01de7b94: CMP w26, #12; 0x01de7bb4: MOV w9, w26; 0x01de7bc4: LDRB w12, [x10, x9]
+        w_cmp = struct.unpack_from("<I", elf, 0x01de7b94)[0]
+        w_mov = struct.unpack_from("<I", elf, 0x01de7bb4)[0]
+        w_ldrb = struct.unpack_from("<I", elf, 0x01de7bc4)[0]
+        self.assertEqual(w_cmp & 0x7F80001F, 0x7100001F)
+        self.assertEqual((w_cmp >> 5) & 31, 26)
+        self.assertEqual((w_cmp >> 10) & 0xFFF, 12)
+        self.assertEqual(w_mov & 0x7FE0FFE0, 0x2A0003E0)
+        self.assertEqual(w_mov & 31, 9)
+        self.assertEqual((w_mov >> 16) & 31, 26)
+        self.assertEqual((w_ldrb >> 16) & 31, 9)
+        # Verify entry idx=2 in .rodata table 0x40ee74 (base 0x1de7bd4) resolves to 0x01de7c50
+        targets = [0x01de7bd4 + (elf[0x40ee74 + i] << 2) for i in range(13)]
+        self.assertEqual(len(targets), 13)
+        self.assertEqual(targets[2], 0x01de7c50)
+
+
+class TestBifrostBringup(unittest.TestCase):
+    def test_flare_r32p1_bifrost_probe_and_passes(self):
+        so_path = Path(REPO_ROOT) / "ddk" / "libGLES_mali-flare-mtk-r32p1-bifrost.so"
+        if not so_path.exists():
+            self.skipTest("flare r32p1-bifrost not present")
+        from ddk_audit import audit_ddk
+        res = audit_ddk(str(so_path))
+        self.assertTrue(res["ok"], f"Audit issues: {res['issues']}")
+        self.assertEqual(res["chunks_ver"], 32)
+        self.assertEqual(res["default_gpu_id"], 0x120100)
+        self.assertGreaterEqual(res["lir"], 37)
+        self.assertGreaterEqual(res["legacy"], 20)
+        self.assertGreaterEqual(res["mfp"], 25)
+
+    def test_exynos9810_elf32_graceful_audit(self):
+        so_path = Path(REPO_ROOT) / "ddk" / "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"
+        if not so_path.exists():
+            self.skipTest("exynos9810 r38p1-bifrost not present")
+        from ddk_audit import audit_ddk
+        res = audit_ddk(str(so_path))
+        self.assertTrue(res["elf32"])
+        self.assertEqual(res["chunks_ver"], 38)
+        self.assertGreaterEqual(res["lir"], 30)
 
 
 if __name__ == "__main__":

@@ -74,7 +74,7 @@ def generate_inc(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag: str) -> str
         "#pragma once",
         "#include <cstddef>",
         "#include <cstdint>",
-        '#include "../ddk_profile.h"',
+        '#include "../../oracle_runtime/ddk_profile.h"',
         "",
         "namespace mali_oracle {",
         "",
@@ -171,7 +171,7 @@ def generate_bootstrap_seeds(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag:
     return "\n".join(lines) + "\n"
 
 
-def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str) -> str:
+def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str, runtime: str = "valhall") -> str:
     abi = info["abi"]
     bid_short = info["build_id"][:8]
     is_google_r54p3 = (ddk_tag == "google_r54p3")
@@ -186,13 +186,14 @@ def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str
     pass_hooks_expr = "nullptr" if is_google_r54p3 else f"kPassHooks_{ddk_tag}"
     pass_hooks_cnt = "0" if is_google_r54p3 else f"kPassHooks_{ddk_tag}_Count"
     chunks_ver = info.get("cmpbe_chunks_version", 54)
-    is_jm = (chunks_ver <= 32) or ("jm" in ddk_tag)
+    is_jm = (chunks_ver <= 32) or ("jm" in ddk_tag) or ("bifrost" in ddk_tag) or (runtime == "bifrost")
     default_gpu_id = info.get("default_gpu_id") if is_jm else 0x1c0000
     if not default_gpu_id:
         default_gpu_id = 0x110001 if is_jm else 0x1c0000
     enable_5th_gen = "false" if is_jm else "true"
 
-    return f"""#include "../ddk_profile.h"
+    inc_prof = "../../oracle_runtime/ddk_profile.h" if runtime == "bifrost" else "../ddk_profile.h"
+    return f"""#include "{inc_prof}"
 #include "pass_hooks_{ddk_tag}.inc"
 
 #include <cstddef>
@@ -240,7 +241,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Generate unified .inc, bootstrap seeds, and profile .cpp for a Mali DDK.")
     ap.add_argument("so_path", help="Path to AArch64 libGLES_mali*.so")
     ap.add_argument("ddk_tag", help="Canonical DDK tag (e.g. google_r54p3, mtk_r49p1, mtk_r54p1)")
-    ap.add_argument("--out-dir", default="oracle_runtime/profiles", help="Output profiles directory")
+    ap.add_argument("--runtime", choices=("valhall", "bifrost"), default="valhall", help="Target runtime (valhall or bifrost)")
+    ap.add_argument("--out-dir", default=None, help="Override output profiles directory")
     args = ap.parse_args()
 
     info = probe_ddk(args.so_path)
@@ -249,6 +251,8 @@ def main() -> int:
             print(f"[WARN] {args.ddk_tag}: {w}", file=sys.stderr)
         return 2
     rec = recover_passes(args.so_path)
+    if args.out_dir is None:
+        args.out_dir = os.path.join("bifrost_oracle_runtime" if args.runtime == "bifrost" else "oracle_runtime", "profiles")
     os.makedirs(args.out_dir, exist_ok=True)
 
     so_rel = os.path.join("ddk", os.path.basename(args.so_path))
@@ -261,7 +265,7 @@ def main() -> int:
     with open(seed_path, "w") as f:
         f.write(generate_bootstrap_seeds(info, rec, args.ddk_tag))
     with open(cpp_path, "w") as f:
-        f.write(generate_profile_cpp(info, args.ddk_tag, so_rel))
+        f.write(generate_profile_cpp(info, args.ddk_tag, so_rel, runtime=args.runtime))
 
     total_hooks = len(rec["lir_passes"]) + len(rec["newpm_passes"]) + len(rec.get("mf_passes", [])) + len(rec.get("legacy_passes", []))
     print(f"[OK] {args.ddk_tag}: wrote {inc_path} ({total_hooks} hooks), {seed_path}, {cpp_path}")

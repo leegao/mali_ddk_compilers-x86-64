@@ -230,18 +230,32 @@ def _probe_compile_multiple(elf: ElfAArch64Binary, fn_va: int, fn_size: int) -> 
             continue
         t0 = elf.read_u32(target_va)
         t1 = elf.read_u32(target_va + 4)
+        t2 = elf.read_u32(target_va + 8)
         if t0 is None or t1 is None:
             continue
         ldr64 = decode_ldr_uoff64(t0)
         str64 = decode_str_uoff64(t1)
-        if (
+        matched = bool(
             ldr64
             and str64
             and ldr64[2] == 120
             and str64[1] == ldr64[0]
             and str64[0] == rn
             and 900 <= str64[2] <= 1200
-        ):
+        )
+        if not matched and ldr64 and ldr64[2] == 120 and t2 is not None:
+            reload64 = decode_ldr_uoff64(t1)
+            str64_2 = decode_str_uoff64(t2)
+            if (
+                reload64
+                and reload64[1] == 31
+                and str64_2
+                and str64_2[1] == ldr64[0]
+                and str64_2[0] == reload64[0]
+                and 900 <= str64_2[2] <= 1200
+            ):
+                matched = True
+        if matched:
             res["ctx_spirv_flag_offset"] = byte_off
             res["ctx_reg"] = rn
             break

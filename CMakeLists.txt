@@ -373,7 +373,87 @@ if(LLVM21_LINK_LIBS)
     add_mali_ddk_oracle(mtk_r49p1          MALI_AOT_MTK_R49P1_SO          "ddk/libGLES_mali-dash-mtk-r49p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r49p1.cpp          49)
     add_mali_ddk_oracle(mtk_r49p1_op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" oracle_runtime/profiles/ddk_profile_mtk_r49p1_op5aa5l1.cpp 49)
     add_mali_ddk_oracle(mtk_r54p1          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r54p1.cpp          54)
+
+    function(add_mali_bifrost_ddk_oracle DDK_TAG SO_CACHE_VAR DEFAULT_SO_REL PROFILE_CPP CHUNKS_VER)
+        set(${SO_CACHE_VAR} "${CMAKE_CURRENT_SOURCE_DIR}/${DEFAULT_SO_REL}" CACHE FILEPATH "Path to ${DDK_TAG} Bifrost libGLES_mali.so")
+        if(EXISTS "${${SO_CACHE_VAR}}")
+            set(AOT_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen_${DDK_TAG}")
+            set(AOT_INC_DIR "${AOT_OUT_DIR}/include")
+            set(AOT_OBJ "${AOT_OUT_DIR}/mali_aot_core.o")
+            set(AOT_SEEDS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/aot_seeds_${DDK_TAG}.txt")
+            set(BOOT_SEEDS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/bootstrap_seeds_${DDK_TAG}.txt")
+            set(LIFT_EXTRA_ARGS "")
+            if(MALI_ORACLE_FULL_CLOSURE)
+                list(APPEND LIFT_EXTRA_ARGS --closure-mode full)
+            else()
+                list(APPEND LIFT_EXTRA_ARGS --closure-mode minimal)
+            endif()
+            if(MALI_ORACLE_OPTIMIZED)
+                list(APPEND LIFT_EXTRA_ARGS --optimized)
+            endif()
+            add_custom_command(
+                OUTPUT "${AOT_OBJ}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${AOT_OUT_DIR}" "${AOT_INC_DIR}"
+                COMMAND $<TARGET_FILE:bionic2llvm> "${${SO_CACHE_VAR}}"
+                    --out-dir "${AOT_OUT_DIR}"
+                    --seeds "${AOT_SEEDS}"
+                    --bootstrap-seeds "${BOOT_SEEDS}"
+                    ${LIFT_EXTRA_ARGS}
+                DEPENDS bionic2llvm "${${SO_CACHE_VAR}}" "${AOT_SEEDS}" "${BOOT_SEEDS}"
+                COMMENT "Lifting Bifrost DDK ${DDK_TAG} via bionic2llvm"
+            )
+            add_executable(ddk_${DDK_TAG}_compiler
+                bifrost_oracle_runtime/bifrost_oracle.cpp
+                oracle_runtime/mali_icd_internal.cpp
+                oracle_runtime/mali_plt_dispatch.cpp
+                oracle_runtime/host_dispatcher.cpp
+                oracle_runtime/r54p3_pass_hooks.cpp
+                ${PROFILE_CPP}
+                "${AOT_OBJ}"
+            )
+            target_compile_definitions(ddk_${DDK_TAG}_compiler PRIVATE
+                CMPBE_CHUNKS_VERSION=${CHUNKS_VER}
+                MALI_BIFROST_ORACLE=1
+            )
+            if(MALI_ORACLE_FULL_CLOSURE)
+                target_compile_definitions(ddk_${DDK_TAG}_compiler PRIVATE MALI_AOT_NO_JIT=1)
+            else()
+                target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE mali_jit)
+            endif()
+            if(MALI_ORACLE_OPTIMIZED)
+                target_compile_options(ddk_${DDK_TAG}_compiler PRIVATE -O3)
+            else()
+                target_compile_options(ddk_${DDK_TAG}_compiler PRIVATE -O2)
+            endif()
+            target_include_directories(ddk_${DDK_TAG}_compiler PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
+                "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+                "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+                "${AOT_INC_DIR}"
+                "${VULKAN_INCLUDE_DIR}"
+            )
+            set_target_properties(ddk_${DDK_TAG}_compiler PROPERTIES ENABLE_EXPORTS ON)
+            target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE mali_trace bifrost_disasm_v${CHUNKS_VER} z atomic ${CMAKE_DL_LIBS} pthread m)
+        endif()
+    endfunction()
+
+    add_mali_bifrost_ddk_oracle(mtk_r32p1_bifrost MALI_AOT_MTK_R32P1_BIFROST_SO "ddk/libGLES_mali-flare-mtk-r32p1-bifrost.so" bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost.cpp 32)
+
 endif()
+
+
+foreach(_BIF_VER 32 38)
+    add_library(bifrost_disasm_v${_BIF_VER} STATIC
+        bifrost_oracle_runtime/bifrost_disasm.c
+    )
+    target_compile_definitions(bifrost_disasm_v${_BIF_VER} PUBLIC CMPBE_CHUNKS_VERSION=${_BIF_VER})
+    target_include_directories(bifrost_disasm_v${_BIF_VER} PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
+    )
+    target_compile_options(bifrost_disasm_v${_BIF_VER} PRIVATE -O2 -Wall)
+endforeach()
 
 add_library(mali_trace STATIC
     oracle_runtime/trace/trace_classifier.cpp
@@ -401,6 +481,23 @@ foreach(_TAG google_r54p3 mtk_r32p1_jm mtk_r38p1 mtk_r44p1 mtk_r44p1_lava mtk_r4
     target_include_directories(test_ddk_profile_${_TAG} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
     add_test(NAME test_ddk_profile_${_TAG} COMMAND test_ddk_profile_${_TAG})
 endforeach()
+
+
+add_executable(test_bifrost_disasm
+    tests/test_bifrost_disasm.c
+)
+target_link_libraries(test_bifrost_disasm PRIVATE bifrost_disasm_v32)
+add_test(NAME test_bifrost_disasm COMMAND test_bifrost_disasm)
+
+add_executable(test_ddk_profile_mtk_r32p1_bifrost
+    tests/test_ddk_profile.cpp
+    bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost.cpp
+)
+target_include_directories(test_ddk_profile_mtk_r32p1_bifrost PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
+)
+add_test(NAME test_ddk_profile_mtk_r32p1_bifrost COMMAND test_ddk_profile_mtk_r32p1_bifrost)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
