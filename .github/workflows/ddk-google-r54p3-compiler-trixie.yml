@@ -84,7 +84,9 @@ jobs:
       run: |
         cmake -S . -B build \
           -DCMAKE_BUILD_TYPE=Release \
-          -DLLVM21_CONFIG=/usr/bin/llvm-config-21
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          -DMALI_AOT_LIFT_JOBS=16 \
+          -DMALI_AOT_COMPILE_JOBS=16
 
     - name: Build ddk_google_r54p3_compiler (and libmali_jit.so)
       run: |

@@ -640,9 +640,16 @@ python3 diff_runner/diff_runner.py --so ddk/libGLES_mali.so --rva 0x2e99cd0 \
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-      -DLLVM21_CONFIG=/usr/bin/llvm-config-21
+      -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+      -DMALI_AOT_LIFT_JOBS=16 -DMALI_AOT_COMPILE_JOBS=16
 cmake --build build --target ddk_google_r54p3_compiler -j "$(nproc)"
 ```
+
+`MALI_AOT_LIFT_JOBS` (default `4`) and `MALI_AOT_COMPILE_JOBS` (default `8`)
+set the parallelism of the bionic2llvm "Lifting r54p3 cmpbe closure" step — the
+former for the RAM-heavy lift (`MALI_AOT_JOBS` env), the latter for the
+`--compile-ll-dir` `-j` flag. CI overrides both with `16` to oversubscribe the
+4-vCPU runner; local builds keep the conservative defaults.
 
 They then stage two bundles (`jit` = with `libmali_jit.so` + `libLLVM-21.so.1`,
 `nojit` = AOT only), each with a `run.sh` launcher that pins `LD_LIBRARY_PATH`

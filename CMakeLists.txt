@@ -13,6 +13,15 @@ option(MALI_ORACLE_FULL_CLOSURE
     "Lift full call-graph closure instead of minimal seed closure and strip runtime JIT"
     OFF)
 
+# Parallelism for the bionic2llvm lift/compile steps. The lift step (MALI_AOT_JOBS
+# env) is RAM-heavy, so it defaults lower than the compile step (-j on
+# --compile-ll-dir). Both are conservative for local builds; CI overrides them
+# with a much higher value (e.g. -DMALI_AOT_LIFT_JOBS=16 -DMALI_AOT_COMPILE_JOBS=16).
+set(MALI_AOT_LIFT_JOBS 4 CACHE STRING
+    "Parallel jobs for the bionic2llvm lift step (MALI_AOT_JOBS env; RAM-heavy)")
+set(MALI_AOT_COMPILE_JOBS 8 CACHE STRING
+    "Parallel jobs (-j) for the bionic2llvm --compile-ll-dir step")
+
 # Common Valhall disassembler
 add_library(valhall_disasm STATIC
     disassemble.c
@@ -179,12 +188,12 @@ if(LLVM21_LINK_LIBS)
                    "${AOT_GEN_DIR}/aot_fde_table.inc"
                    "${AOT_GEN_DIR}/aot_globals.inc"
                    "${AOT_GEN_DIR}/r54p3_plt_imports.inc"
-            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_DDK_SO}" "${AOT_GEN_DIR}"
                 ${_LIFT_CLOSURE_ARGS}
                 ${_LIFT_OPT_ARGS}
                 --hook-Vulkan-calls --emit-ll-only
-            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" -j 2
+            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
             DEPENDS ${_LIFT_DEPS}
             COMMENT "Lifting r54p3 cmpbe closure from ${MALI_DDK_SO} via bionic2llvm (optimized=${MALI_ORACLE_OPTIMIZED}, full_closure=${MALI_ORACLE_FULL_CLOSURE})"
         )
@@ -210,12 +219,12 @@ if(LLVM21_LINK_LIBS)
                 OUTPUT "${AOT_GEN_DIR}/r54p3_libcpp_plt_imports.inc"
                        "${AOT_GEN_DIR}/r54p3_libcpp_exports.inc"
                        "${LIBCPP_LIFTED_OBJ}"
-                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
                     $<TARGET_FILE:bionic2llvm> --lift-libcpp "${MALI_LIBCPP_SO}" "${AOT_GEN_DIR}"
                     --closure-mode minimal --closure-depth 2
                     ${_LIFT_OPT_ARGS}
                     --emit-ll-only
-                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/libcpp_ll_manifest.txt" "${LIBCPP_LIFTED_OBJ}" -j 4
+                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/libcpp_ll_manifest.txt" "${LIBCPP_LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
                 DEPENDS bionic2llvm "${MALI_LIBCPP_SO}"
                 COMMENT "Lifting libc++_shared.so PLT/exports from ${MALI_LIBCPP_SO} via bionic2llvm"
             )
@@ -297,13 +306,13 @@ if(LLVM21_LINK_LIBS)
             endif()
             add_custom_command(
                 OUTPUT "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc"
-                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
                     $<TARGET_FILE:bionic2llvm> --lift-so "${_SO_PATH}" "${_GEN_DIR}"
                     --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime/profiles/bootstrap_seeds_${DDK_TAG}.txt"
                     ${_SEED_ARGS}
                     ${_LIFT_OPT_ARGS}
                     --hook-Vulkan-calls --emit-ll-only
-                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" -j 4
+                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
                 DEPENDS ${_DEPS}
                 COMMENT "Lifting ${DDK_TAG} cmpbe closure from ${_SO_PATH} via bionic2llvm"
             )
