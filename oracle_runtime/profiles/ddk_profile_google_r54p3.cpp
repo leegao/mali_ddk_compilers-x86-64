@@ -1,20 +1,23 @@
 #include "../ddk_profile.h"
+#include "pass_hooks_google_r54p3.inc"
+
+#include <cstddef>
 
 namespace mali_oracle {
 
 const MaliDdkProfile& get_ddk_profile() {
     static const MaliDdkProfile kProfile = {
-        /*ddk_tag=*/"r54p3",
+        /*ddk_tag=*/"google_r54p3",
         /*build_id_short=*/"6eda0781",
-        /*oracle_name=*/"panthor_r54p3_oracle",
+        /*oracle_name=*/"ddk_google_r54p3_compiler",
         /*default_so_path=*/"ddk/libGLES_mali.so",
         /*image_base=*/0x400000000ULL,
         /*default_gpu_id=*/0x1c0000U,
-        /*ctx_malloc_offset=*/0x78U,
-        /*ctx_free_offset=*/0x80U,
-        /*ctx_gpu_id_offset=*/0x98U,
-        /*ctx_spirv_flag_offset=*/0xd6U,
-        /*compile_out_results_stack_offset=*/0x10U,
+        /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, malloc_fn)),
+        /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, free_fn)),
+        /*ctx_gpu_id_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, gpu_id)),
+        /*ctx_spirv_flag_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, is_spirv)),
+        /*compile_out_results_stack_offset=*/static_cast<uint32_t>(offsetof(CmpbeCompileStackArgs_google_r54p3, out_results_ptr)),
         /*rva_ctx_malloc=*/0x01adf470ULL,
         /*rva_ctx_free=*/0x01adf480ULL,
         /*rva_mempool_tracker_init=*/0x01e09ea0ULL,
@@ -29,7 +32,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*enable_5th_gen_hw_bits=*/true,
         /*aot_seeds_path=*/"aot_seeds.txt",
         /*unhandled_jit_path=*/"unhandled_jit.txt",
-        /*pass_hooks=*/nullptr, // Uses built-in 91-slot symbolicated r54p3 catalog
+        /*pass_hooks=*/nullptr,
         /*pass_hooks_count=*/0,
     };
     return kProfile;

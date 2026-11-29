@@ -59,6 +59,8 @@ class TestOptionalLiveDdkProbes(unittest.TestCase):
             ("ddk/libGLES_mali.so", 0x78, 0x98, 0xD6, 0),
             ("ddk/libGLES_mali.r44p1.so", 0x78, 0x98, 0xD8, 1),
             ("ddk/libGLES_mali-corat-mtk-r38p1.so", 0x70, 0x88, 0xBF, 1),
+            ("ddk/libGLES_mali-dash-mtk-r49p1.so", 0x80, 0xA0, 0xE0, 1),
+            ("ddk/libGLES_mali-X6871-mtk-r54p1.so", 0x78, 0x98, 0xD6, 0),
         ]
         for rel, exp_malloc, exp_gpu, exp_spv, exp_ok in cases:
             path = os.path.join(REPO_ROOT, rel)

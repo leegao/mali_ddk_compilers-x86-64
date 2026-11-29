@@ -1,24 +1,25 @@
 #include "../ddk_profile.h"
 #include "pass_hooks_mtk_r38p1.inc"
 
+#include <cstddef>
+
 namespace mali_oracle {
 
 const MaliDdkProfile& get_ddk_profile() {
     static const MaliDdkProfile kProfile = {
         /*ddk_tag=*/"mtk_r38p1",
         /*build_id_short=*/"2d49c1ca",
-        /*oracle_name=*/"panthor_mtk_r38p1_oracle",
+        /*oracle_name=*/"ddk_mtk_r38p1_compiler",
         /*default_so_path=*/"ddk/libGLES_mali-corat-mtk-r38p1.so",
         /*image_base=*/0x400000000ULL,
         /*default_gpu_id=*/0x1c0000U,
-        /*ctx_malloc_offset=*/0x70U,
-        /*ctx_free_offset=*/0x78U,
-        /*ctx_gpu_id_offset=*/0x88U,
-        /*ctx_spirv_flag_offset=*/0xbfU,
-        /*compile_out_results_stack_offset=*/0x08U,
-        /*rva_ctx_malloc=*/0ULL, // Routed via kSynthCtxMallocVA -> guest_heap_alloc
-        /*rva_ctx_free=*/0ULL,   // Routed via kSynthCtxFreeVA   -> guest_heap_free
-        // Auto-recovered by tools/bringup/ddk_probe.py from cmpbe_v2_deserialize_MBS2_to_C (0x017fe8c0)
+        /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r38p1, malloc_fn)),
+        /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r38p1, free_fn)),
+        /*ctx_gpu_id_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r38p1, gpu_id)),
+        /*ctx_spirv_flag_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r38p1, is_spirv)),
+        /*compile_out_results_stack_offset=*/static_cast<uint32_t>(offsetof(CmpbeCompileStackArgs_mtk_r38p1, out_results_ptr)),
+        /*rva_ctx_malloc=*/0ULL,
+        /*rva_ctx_free=*/0ULL,
         /*rva_mempool_tracker_init=*/0x01652c40ULL,
         /*rva_mempool_init=*/0x01652830ULL,
         /*rva_mempool_alloc=*/0x016529b0ULL,
