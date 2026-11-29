@@ -1549,6 +1549,31 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
             return;
         }
     }
+    if (target_va >= IMAGE_BASE && target_va < IMAGE_BASE + 0x04000000ULL) {
+        // Cross-DSO callbacks (e.g. libc++_shared.so std::__call_once -> libGLES_mali.so) and
+        // address-taken lifted functions outside the primary indirect switch table: resolve
+        // directly against exported aot_sub_<rva> symbols in the AOT binary (O(1) cached).
+        using AotFn = void (*)(AOTCPUState*);
+        static std::mutex s_dlsym_mu;
+        static std::unordered_map<uint64_t, AotFn> s_dlsym_cache;
+        AotFn fn = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(s_dlsym_mu);
+            auto it = s_dlsym_cache.find(target_va);
+            if (it != s_dlsym_cache.end()) {
+                fn = it->second;
+            } else {
+                char sym[40];
+                std::snprintf(sym, sizeof(sym), "aot_sub_%08" PRIx64, target_va - IMAGE_BASE);
+                fn = reinterpret_cast<AotFn>(::dlsym(RTLD_DEFAULT, sym));
+                s_dlsym_cache.emplace(target_va, fn);
+            }
+        }
+        if (fn) {
+            fn(cpu);
+            return;
+        }
+    }
 #ifndef MALI_AOT_NO_JIT
     if (mali_jit_try_dispatch(cpu, target_va)) {
         return;

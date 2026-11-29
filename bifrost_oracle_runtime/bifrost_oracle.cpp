@@ -27,6 +27,7 @@
 #include "trace/trace_model.h"
 #include "trace/trace_recorder.h"
 #include "cmpbe_chunks.h"
+#include "bifrost_disasm.h"
 
 extern "C" {
 void disassemble_valhall(FILE *fp, const void *code, size_t size, bool verbose, const cmpbe_chunk_CMMN *ctx);
@@ -587,7 +588,7 @@ int main(int argc, char** argv) {
                 for (uint32_t ei = 0; ei < cmmn->nof_ebin; ++ei) {
                     const auto& ob = cmmn->ebin[ei].bytecode;
                     if (ob.byte_code && ob.size >= 8) {
-                        std::cout << "=== [Valhall ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
+                        std::cout << "=== [Bifrost ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
                         bifrost_disassemble_shader(stdout, static_cast<const uint8_t*>(ob.byte_code), ob.size, cmmn, (cmmn && cmmn->nof_ebin > 0) ? &cmmn->ebin[0] : nullptr);
                     }
                 }

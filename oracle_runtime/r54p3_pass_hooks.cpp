@@ -18,9 +18,13 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#ifdef MALI_BIFROST_ORACLE
+#include "bifrost_disasm.h"
+#else
 extern "C" {
 void disassemble_valhall(FILE* fp, const void* code, size_t size, bool verbose, const cmpbe_chunk_CMMN* ctx);
 }
+#endif
 
 namespace r54p3_oracle {
 
@@ -809,7 +813,11 @@ std::string build_equiv_bundle_json(const std::string& spv_path,
             if (ob.byte_code && ob.size >= 8) {
                 FILE* mf = ::open_memstream(&dis_buf, &dis_sz);
                 if (mf) {
+#ifdef MALI_BIFROST_ORACLE
+                    bifrost_disassemble_shader(mf, static_cast<const uint8_t*>(ob.byte_code), ob.size, cmmn, (cmmn && cmmn->nof_ebin > 0) ? &cmmn->ebin[0] : nullptr);
+#else
                     disassemble_valhall(mf, ob.byte_code, ob.size, false, cmmn);
+#endif
                     std::fclose(mf);
                 }
             }

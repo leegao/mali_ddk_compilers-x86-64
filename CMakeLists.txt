@@ -374,51 +374,71 @@ if(LLVM21_LINK_LIBS)
     add_mali_ddk_oracle(mtk_r49p1_op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" oracle_runtime/profiles/ddk_profile_mtk_r49p1_op5aa5l1.cpp 49)
     add_mali_ddk_oracle(mtk_r54p1          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r54p1.cpp          54)
 
-    function(add_mali_bifrost_ddk_oracle DDK_TAG SO_CACHE_VAR DEFAULT_SO_REL PROFILE_CPP CHUNKS_VER)
-        set(${SO_CACHE_VAR} "${CMAKE_CURRENT_SOURCE_DIR}/${DEFAULT_SO_REL}" CACHE FILEPATH "Path to ${DDK_TAG} Bifrost libGLES_mali.so")
-        if(EXISTS "${${SO_CACHE_VAR}}")
-            set(AOT_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen_${DDK_TAG}")
-            set(AOT_INC_DIR "${AOT_OUT_DIR}/include")
-            set(AOT_OBJ "${AOT_OUT_DIR}/mali_aot_core.o")
-            set(AOT_SEEDS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/aot_seeds_${DDK_TAG}.txt")
-            set(BOOT_SEEDS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/bootstrap_seeds_${DDK_TAG}.txt")
-            set(LIFT_EXTRA_ARGS "")
-            if(MALI_ORACLE_FULL_CLOSURE)
-                list(APPEND LIFT_EXTRA_ARGS --closure-mode full)
-            else()
-                list(APPEND LIFT_EXTRA_ARGS --closure-mode minimal)
+    function(add_mali_bifrost_ddk_oracle DDK_TAG SO_ENV_VAR SO_DEFAULT_REL PROFILE_SRC CHUNKS_VER)
+        set(_SO_VAR "MALI_${DDK_TAG}_SO")
+        if(NOT DEFINED ${_SO_VAR})
+            if(DEFINED ENV{${SO_ENV_VAR}} AND EXISTS "$ENV{${SO_ENV_VAR}}")
+                set(${_SO_VAR} "$ENV{${SO_ENV_VAR}}")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SO_DEFAULT_REL}")
+                set(${_SO_VAR} "${CMAKE_CURRENT_SOURCE_DIR}/${SO_DEFAULT_REL}")
             endif()
-            if(MALI_ORACLE_OPTIMIZED)
-                list(APPEND LIFT_EXTRA_ARGS --optimized)
+        endif()
+        if(DEFINED ${_SO_VAR} AND EXISTS "${${_SO_VAR}}")
+            set(_SO_PATH "${${_SO_VAR}}")
+            message(STATUS "Using ${DDK_TAG} Bifrost DDK binary: ${_SO_PATH} (cmpbe_chunks v${CHUNKS_VER})")
+            set(_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen_${DDK_TAG}")
+            file(MAKE_DIRECTORY "${_GEN_DIR}")
+            set(_LIFTED_OBJ "${_GEN_DIR}/r54p3_lifted.o")
+            set(_DEPS bionic2llvm "${_SO_PATH}")
+            if(MALI_ORACLE_FULL_CLOSURE)
+                set(_CLOSURE_ARGS --closure-mode full)
+            else()
+                set(_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/bootstrap_seeds_${DDK_TAG}.txt")
+                if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/aot_seeds_${DDK_TAG}.txt")
+                    list(APPEND _CLOSURE_ARGS --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/aot_seeds_${DDK_TAG}.txt")
+                    list(APPEND _DEPS "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime/profiles/aot_seeds_${DDK_TAG}.txt")
+                endif()
             endif()
             add_custom_command(
-                OUTPUT "${AOT_OBJ}"
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${AOT_OUT_DIR}" "${AOT_INC_DIR}"
-                COMMAND $<TARGET_FILE:bionic2llvm> "${${SO_CACHE_VAR}}"
-                    --out-dir "${AOT_OUT_DIR}"
-                    --seeds "${AOT_SEEDS}"
-                    --bootstrap-seeds "${BOOT_SEEDS}"
-                    ${LIFT_EXTRA_ARGS}
-                DEPENDS bionic2llvm "${${SO_CACHE_VAR}}" "${AOT_SEEDS}" "${BOOT_SEEDS}"
-                COMMENT "Lifting Bifrost DDK ${DDK_TAG} via bionic2llvm"
+                OUTPUT "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc"
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
+                    $<TARGET_FILE:bionic2llvm> --lift-so "${_SO_PATH}" "${_GEN_DIR}"
+                    ${_CLOSURE_ARGS}
+                    ${_LIFT_OPT_ARGS}
+                    --hook-Vulkan-calls --emit-ll-only
+                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
+                DEPENDS ${_DEPS}
+                COMMENT "Lifting ${DDK_TAG} Bifrost cmpbe closure from ${_SO_PATH} via bionic2llvm (optimized=${MALI_ORACLE_OPTIMIZED}, full_closure=${MALI_ORACLE_FULL_CLOSURE})"
             )
+            add_custom_target(${DDK_TAG}_lift_cmpbe DEPENDS "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc")
+
             add_executable(ddk_${DDK_TAG}_compiler
                 bifrost_oracle_runtime/bifrost_oracle.cpp
+                "${PROFILE_SRC}"
+                oracle_runtime/r54p3_pass_hooks.cpp
                 oracle_runtime/mali_icd_internal.cpp
                 oracle_runtime/mali_plt_dispatch.cpp
                 oracle_runtime/host_dispatcher.cpp
-                oracle_runtime/r54p3_pass_hooks.cpp
-                ${PROFILE_CPP}
-                "${AOT_OBJ}"
+                oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
+                oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+                "${_LIFTED_OBJ}"
+                ${PANTHOR_LIBCPP_OBJ}
             )
+            if(MALI_ORACLE_FULL_CLOSURE)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe)
+            else()
+                add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe mali_jit)
+            endif()
+            if(DEFINED PANTHOR_LIBCPP_DEP)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${PANTHOR_LIBCPP_DEP})
+            endif()
             target_compile_definitions(ddk_${DDK_TAG}_compiler PRIVATE
+                MALI_NO_VK_WSI=1
                 CMPBE_CHUNKS_VERSION=${CHUNKS_VER}
                 MALI_BIFROST_ORACLE=1
             )
             if(MALI_ORACLE_FULL_CLOSURE)
                 target_compile_definitions(ddk_${DDK_TAG}_compiler PRIVATE MALI_AOT_NO_JIT=1)
-            else()
-                target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE mali_jit)
             endif()
             if(MALI_ORACLE_OPTIMIZED)
                 target_compile_options(ddk_${DDK_TAG}_compiler PRIVATE -O3)
@@ -426,6 +446,7 @@ if(LLVM21_LINK_LIBS)
                 target_compile_options(ddk_${DDK_TAG}_compiler PRIVATE -O2)
             endif()
             target_include_directories(ddk_${DDK_TAG}_compiler PRIVATE
+                "${_GEN_DIR}"
                 "${CMAKE_CURRENT_SOURCE_DIR}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
                 "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
