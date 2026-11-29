@@ -781,7 +781,11 @@ std::string build_equiv_bundle_json(const std::string& spv_path,
     os << "  \"mbs2_context\": {\n";
     if (cmmn) {
         os << "    \"nof_ebin\": " << cmmn->nof_ebin << ",\n";
+#if CMPBE_CHUNKS_VERSION >= 38
         os << "    \"nof_fcst\": " << cmmn->nof_fcst << ",\n";
+#else
+        os << "    \"nof_fcst\": 0,\n";
+#endif
         os << "    \"nof_suni\": " << cmmn->suni.count << ",\n";
         os << "    \"nof_s3bo\": " << cmmn->s3bo.count << ",\n";
         os << "    \"nof_simg\": " << cmmn->simg.count << ",\n";
