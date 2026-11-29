@@ -88,6 +88,8 @@ struct LifterConfig {
     std::string closure_mode = "minimal";
     int closure_depth = 2;
     std::string seed_file = "";
+    std::string bootstrap_seeds_file = "";
+    bool cmpbe_only = false;
     bool is_jit_module = false;
     bool emit_debug_info = true;
     std::set<uint64_t> aot_known_funcs;
@@ -224,6 +226,8 @@ public:
     std::string closure_mode = "minimal";
     int closure_depth = 2;
     std::string seed_file = "";
+    std::string bootstrap_seeds_file = "";
+    bool cmpbe_only = false;
     size_t seed_file_loaded_count = 0;
     size_t core_seed_count = 0;
 
@@ -960,10 +964,12 @@ private:
                 q.push_back(cand);
             }
         }
-        for (const auto &vk_ent : vk_dispatch_entries) {
-            uint64_t faddr = findFuncStart(vk_ent.second);
-            if (faddr == 0) faddr = vk_ent.second;
-            if (isExecAddr(faddr)) q.push_back(faddr);
+        if (!cmpbe_only) {
+            for (const auto &vk_ent : vk_dispatch_entries) {
+                uint64_t faddr = findFuncStart(vk_ent.second);
+                if (faddr == 0) faddr = vk_ent.second;
+                if (isExecAddr(faddr)) q.push_back(faddr);
+            }
         }
 
         // Check environment overrides for closure_mode, closure_depth, and seed_file
@@ -1026,6 +1032,25 @@ private:
                 }
             }
             core_seed_count = visited.size() + dq.size();
+
+            // 2b. Load bootstrap seeds (recovered passes + host-dispatched RVAs) and close them transitively.
+            if (!bootstrap_seeds_file.empty()) {
+                std::ifstream bf(bootstrap_seeds_file);
+                std::string line;
+                while (std::getline(bf, line)) {
+                    size_t p = 0;
+                    while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) p++;
+                    if (p >= line.size() || line[p] == '#') continue;
+                    char *endp = nullptr;
+                    uint64_t val = std::strtoull(line.c_str() + p, &endp, 0);
+                    if (endp == line.c_str() + p || val == 0) continue;
+                    if (val >= image_base) val -= image_base;
+                    if (!isExecAddr(val)) continue;
+                    dq.push_back({val, 0});
+                    uint64_t fst = findFuncStart(val);
+                    if (fst != 0 && fst != val) dq.push_back({fst, 0});
+                }
+            }
 
             // 3. Load incremental seed profile (unhandled_jit.txt / aot_seeds.txt) if provided
             int seed_extra_depth = 0;
@@ -2775,7 +2800,7 @@ public:
                                 storeVec((rd + ri) & 31, vec, false);
                             }
                             if (post_idx) {
-                                IRValue delta = (rm == 31) ? IRValue::imm_u64(nregs * esz) : loadGprOrSp(rm, false);
+                                IRValue delta = (rm == 31) ? IRValue::imm_u64(nregs * esz) : loadGpr(rm, true);
                                 storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
                             }
                             continue;
@@ -2789,7 +2814,7 @@ public:
                         IRValue new_v = B->CreateInsertElement(vty_t, cur_v, elem, lane, "ld1_v");
                         storeVec(rd, new_v, false);
                         if (post_idx) {
-                            IRValue delta = (rm == 31) ? IRValue::imm_u64(esz) : loadGprOrSp(rm, false);
+                            IRValue delta = (rm == 31) ? IRValue::imm_u64(esz) : loadGpr(rm, true);
                             storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
                         }
                         continue;
@@ -5567,6 +5592,12 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 cfg.seed_file = argv[++i];
             } else if (std::strncmp(argv[i], "--seed-file=", 12) == 0) {
                 cfg.seed_file = argv[i] + 12;
+            } else if (std::strcmp(argv[i], "--bootstrap-seeds") == 0 && i + 1 < argc) {
+                cfg.bootstrap_seeds_file = argv[++i];
+            } else if (std::strncmp(argv[i], "--bootstrap-seeds=", 18) == 0) {
+                cfg.bootstrap_seeds_file = argv[i] + 18;
+            } else if (std::strcmp(argv[i], "--cmpbe-only") == 0) {
+                cfg.cmpbe_only = true;
             }
         }
 
@@ -5575,6 +5606,8 @@ int mali_llvm_passes_main(int argc, char **argv) {
         loader.closure_mode = cfg.closure_mode;
         loader.closure_depth = cfg.closure_depth;
         loader.seed_file = cfg.seed_file;
+        loader.bootstrap_seeds_file = cfg.bootstrap_seeds_file;
+        loader.cmpbe_only = cfg.cmpbe_only;
         if (!loader.run(soPath, cfg.image_base, cfg.seed_all_dynsyms)) {
             fprintf(stderr, "Failed to load 64-bit ELF64 AArch64 binary: %s\n", soPath.c_str());
             return 1;
