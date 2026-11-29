@@ -1171,11 +1171,14 @@ static bool mali_jit_ensure_loaded_locked() {
     const char* so_path = !g_aot_rt.mapper.so_path_loaded.empty()
                               ? g_aot_rt.mapper.so_path_loaded.c_str()
                               : mali_oracle::get_ddk_profile().default_so_path;
-    const char* cache_dir = std::getenv("MALI_AOT_JIT_CACHE");
-    if (!cache_dir || !cache_dir[0]) cache_dir = ".mali_jit_cache";
-    mkdir(cache_dir, 0755);
+    const auto& prof = mali_oracle::get_ddk_profile();
+    const char* cache_root = std::getenv("MALI_AOT_JIT_CACHE");
+    if (!cache_root || !cache_root[0]) cache_root = ".mali_jit_cache";
+    mkdir(cache_root, 0755);
+    std::string isolated_cache = std::string(cache_root) + "/" + prof.ddk_tag + "_" + prof.build_id_short;
+    mkdir(isolated_cache.c_str(), 0755);
 
-    if (g_pfn_jit_init(so_path, cache_dir) != 0) {
+    if (g_pfn_jit_init(so_path, isolated_cache.c_str()) != 0) {
         g_pfn_jit_compile_subgraph = nullptr;
         return false;
     }
@@ -1351,8 +1354,9 @@ static void mali_jit_dump_profile_impl(bool print_summary) {
         return a->rva < b->rva;
     });
 
+    const auto& prof = mali_oracle::get_ddk_profile();
     const char* prof_env = std::getenv("MALI_AOT_JIT_PROFILE");
-    const char* prof_path = (prof_env && prof_env[0]) ? prof_env : "unhandled_jit.txt";
+    const char* prof_path = (prof_env && prof_env[0]) ? prof_env : prof.unhandled_jit_path;
 
     auto write_profile_file = [&](const char* path) {
         // Merge with any existing entries on disk so unhandled_jit.txt is idempotent & cumulative
@@ -1418,14 +1422,18 @@ static void mali_jit_dump_profile_impl(bool print_summary) {
         }
     };
 
-    write_profile_file(prof_path);
-    if (std::strcmp(prof_path, "build-x86-64/unhandled_jit.txt") != 0) {
+    if (prof_path && prof_path[0]) {
+        write_profile_file(prof_path);
+    }
+    if (prof.has_r54p3_icd_bss_init && prof_path && std::strcmp(prof_path, "build-x86-64/unhandled_jit.txt") != 0) {
         write_profile_file("build-x86-64/unhandled_jit.txt");
     }
 
     const char* auto_seed = std::getenv("MALI_AOT_AUTO_UPDATE_SEEDS");
     if (!auto_seed || std::strcmp(auto_seed, "0") != 0) {
-        write_merged_seed_file("aot_seeds.txt", executed);
+        if (prof.aot_seeds_path && prof.aot_seeds_path[0]) {
+            write_merged_seed_file(prof.aot_seeds_path, executed);
+        }
     }
 
     if (print_summary && (mali_icd_log_enabled() || std::getenv("MALI_AOT_JIT_LOG"))) {
@@ -1491,17 +1499,22 @@ static void mali_jit_auto_dump_on_exit() {
     mali_jit_dump_profile();
 }
 
-extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
+static bool mali_jit_try_dispatch(AOTCPUState* cpu, uint64_t target_va) {
     if (target_va >= IMAGE_BASE && target_va < IMAGE_BASE + 0x04000000ULL) {
         if (MaliJitFn fn = mali_jit_lookup_fast(target_va)) {
             fn(cpu);
-            return;
+            return true;
         }
         if (MaliJitFn fn = mali_jit_get_or_compile(cpu, target_va)) {
             fn(cpu);
-            return;
+            return true;
         }
     }
+    return false;
+}
+
+extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
+    if (mali_jit_try_dispatch(cpu, target_va)) return;
     aot_unhandled_plt(cpu, target_va);
 }
 
@@ -1536,14 +1549,11 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
             return;
         }
     }
-    if (target_va >= IMAGE_BASE && target_va < IMAGE_BASE + 0x04000000ULL) {
-        static thread_local int s_aot_depth = 0;
-        if (s_aot_depth == 0) {
-            struct Guard { int& d; Guard(int& x) : d(x) { ++d; } ~Guard() { --d; } } g(s_aot_depth);
-            aot_indirect_dispatch(cpu, target_va);
-            return;
-        }
+#ifndef MALI_AOT_NO_JIT
+    if (mali_jit_try_dispatch(cpu, target_va)) {
+        return;
     }
+#endif
     if (mali_dispatch_synth_plt_va(cpu, target_va)) {
         return;
     }

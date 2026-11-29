@@ -1,5 +1,6 @@
 #define CMPBE_LAYOUT_R54P3 1
 #include "r54p3_pass_hooks.h"
+#include "ddk_profile.h"
 #include "trace/trace_recorder.h"
 #include "mali_icd_internal.h"
 #include "cmpbe_chunks.h"
@@ -101,6 +102,14 @@ PassHookState& hook_state() {
 
 void init_default_slots(std::vector<PassHookSlot>& out) {
     out.clear();
+    const auto& prof = mali_oracle::get_ddk_profile();
+    if (prof.pass_hooks && prof.pass_hooks_count > 0) {
+        for (size_t i = 0; i < prof.pass_hooks_count; ++i) {
+            const auto& sp = prof.pass_hooks[i];
+            out.push_back({sp.name, static_cast<HookKind>(sp.kind), sp.patch_rva, sp.lir_kind, 0, false});
+        }
+        return;
+    }
 
     // 40 CMPBE LIR pass descriptors (fn pointer at desc_rva + 16)
     struct LirSpec { const char* name; uint64_t desc_rva; uint32_t kind; };

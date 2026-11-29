@@ -1810,7 +1810,7 @@ public:
             queue.push_back({start_blk, ldrb_pc - 4, tbl_reg, 0});
             visited.insert({start_blk, tbl_reg, 0});
 
-            for (size_t qi = 0; qi < queue.size() && qi < 256; ++qi) {
+            for (size_t qi = 0; qi < queue.size() && qi < 2048; ++qi) {
                 BaseSearchState st = queue[qi];
                 bool clobbered = false;
                 for (int64_t p = static_cast<int64_t>(st.scan_pc); p >= static_cast<int64_t>(st.blk_start); p -= 4) {
@@ -1857,6 +1857,39 @@ public:
                             }
                         }
                     }
+                }
+            }
+        }
+        if (!found_tbl && ldrb_pc > faddr) {
+            // Linear intra-function fallback for loop-hoisted table base registers
+            // whose predecessor chain crosses an earlier switch block.
+            uint32_t lin_add = 0;
+            unsigned lin_reg = tbl_reg;
+            for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr); p -= 4) {
+                uint64_t up = static_cast<uint64_t>(p);
+                uint32_t w = readU32(loader.elf, up);
+                if (lin_add == 0 && (w & 0xFF80001FU) == (0x91000000U | lin_reg)) {
+                    lin_add = w;
+                    lin_reg = (w >> 5) & 0x1FU;
+                    continue;
+                }
+                if ((w & 0x9F00001FU) == (0x90000000U | lin_reg)) {
+                    int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
+                    uint64_t page = (up & ~0xFFFULL) + static_cast<uint64_t>(imm21 << 12);
+                    uint64_t off12 = 0;
+                    if (lin_add != 0) {
+                        off12 = (lin_add >> 10) & 0xFFFULL;
+                        if (((lin_add >> 22) & 1U) != 0U) off12 <<= 12;
+                    }
+                    tbl_addr = page + off12;
+                    found_tbl = true;
+                    break;
+                }
+                if (lin_add == 0 && (w & 0x9F00001FU) == (0x10000000U | lin_reg)) {
+                    int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
+                    tbl_addr = static_cast<uint64_t>(static_cast<int64_t>(up) + imm21);
+                    found_tbl = true;
+                    break;
                 }
             }
         }

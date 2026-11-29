@@ -118,10 +118,13 @@ int host_dispatch_compile_and_deserialize_ex(
     uint64_t out_error_logs = 0;
     uint64_t out_results = 0;
 
+    const auto& stk_prof = mali_oracle::get_ddk_profile();
     cpu->sp -= 0x40;
     *reinterpret_cast<uint64_t*>(cpu->sp + 0x00) = reinterpret_cast<uint64_t>(&out_error_logs);
     *reinterpret_cast<uint64_t*>(cpu->sp + 0x08) = 0;
-    *reinterpret_cast<uint64_t*>(cpu->sp + 0x10) = reinterpret_cast<uint64_t>(&out_results);
+    *reinterpret_cast<uint64_t*>(cpu->sp + 0x10) = 0;
+    *reinterpret_cast<uint64_t*>(cpu->sp + stk_prof.compile_out_results_stack_offset) =
+        reinterpret_cast<uint64_t>(&out_results);
 
     cpu->x[0] = ctx;
     cpu->x[1] = 1;
@@ -211,7 +214,8 @@ int host_dispatch_compile_and_deserialize(
     uint64_t* c_str_out,
     const cmpbe_chunk_MBS2** mbs2_out)
 {
-    uint32_t gpu_id = *reinterpret_cast<const uint32_t*>(ctx + 0x98);
+    const auto& prof = mali_oracle::get_ddk_profile();
+    uint32_t gpu_id = *reinterpret_cast<const uint32_t*>(ctx + prof.ctx_gpu_id_offset);
     if (gpu_id == 0) gpu_id = 0x1c0000;
     return host_dispatch_compile_and_deserialize_ex(
         cpu, ctx, opts, gpu_id, spv, spv_len, stage, "main", c_str_out, mbs2_out);

@@ -5,6 +5,7 @@ namespace mali_oracle {
 const MaliDdkProfile& get_ddk_profile() {
     static const MaliDdkProfile kProfile = {
         /*ddk_tag=*/"r54p3",
+        /*build_id_short=*/"6eda0781",
         /*oracle_name=*/"panthor_r54p3_oracle",
         /*default_so_path=*/"ddk/libGLES_mali.so",
         /*image_base=*/0x400000000ULL,
@@ -13,6 +14,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*ctx_free_offset=*/0x80U,
         /*ctx_gpu_id_offset=*/0x98U,
         /*ctx_spirv_flag_offset=*/0xd6U,
+        /*compile_out_results_stack_offset=*/0x10U,
         /*rva_ctx_malloc=*/0x01adf470ULL,
         /*rva_ctx_free=*/0x01adf480ULL,
         /*rva_mempool_tracker_init=*/0x01e09ea0ULL,
@@ -25,6 +27,10 @@ const MaliDdkProfile& get_ddk_profile() {
         /*has_pass_hooks=*/true,
         /*has_r54p3_icd_bss_init=*/true,
         /*enable_5th_gen_hw_bits=*/true,
+        /*aot_seeds_path=*/"aot_seeds.txt",
+        /*unhandled_jit_path=*/"unhandled_jit.txt",
+        /*pass_hooks=*/nullptr, // Uses built-in 91-slot symbolicated r54p3 catalog
+        /*pass_hooks_count=*/0,
     };
     return kProfile;
 }
