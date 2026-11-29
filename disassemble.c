@@ -688,6 +688,12 @@ va_print_live_set_ranges(FILE *fp, const char *prefix, uint64_t mask)
    fprintf(fp, " (%u vregs)\n", total_vregs);
 }
 
+static inline bool va_plausible_ptr(const void *p) {
+   uintptr_t u = (uintptr_t)p;
+   return u >= 0x100000000ULL && u < 0x0000800000000000ULL && (u & 3ULL) == 0;
+}
+
+
 const char *
 va_get_resource_name(const cmpbe_chunk_CMMN *ctx, unsigned type, unsigned value, unsigned fau_page)
 {
@@ -695,7 +701,7 @@ va_get_resource_name(const cmpbe_chunk_CMMN *ctx, unsigned type, unsigned value,
         return NULL;
     }
     unsigned pair_index = (value >> 1) | (fau_page << 5);
-    if (ctx->s3bo.symb && ctx->s3bo.symb[pair_index].name.data) {
+    if (va_plausible_ptr(ctx->s3bo.symb) && ctx->s3bo.count < 4096 && pair_index < ctx->s3bo.count && va_plausible_ptr(ctx->s3bo.symb[pair_index].name.data)) {
         return (const char *)ctx->s3bo.symb[pair_index].name.data;
     }
 
@@ -732,7 +738,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
          unsigned word_index = (pair_index * 2) + (value & 1);
          uint32_t byte_offset = word_index * 4;
 
-         for (uint32_t c = 0; c < ctx->nof_fcst; c++) {
+         for (uint32_t c = 0; va_plausible_ptr(ctx->fcst) && ctx->nof_fcst < 4096 && c < ctx->nof_fcst; c++) {
             if (ctx->fcst[c].reg_offset == byte_offset) {
                uint32_t raw_val = ctx->fcst[c].value;
                float float_val;
@@ -747,10 +753,10 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                break;
             }
          }
-         if (!matched_meta && ctx->suni.symb && ctx->suni.count < 4096) {
+         if (!matched_meta && va_plausible_ptr(ctx->suni.symb) && ctx->suni.count < 4096) {
             for (uint32_t i = 0; i < ctx->suni.count; i++) {
                uintptr_t rloc_u = (uintptr_t)ctx->suni.symb[i].rloc;
-               if (!rloc_u || rloc_u < 0x100000000ULL || (rloc_u & 3ULL) != 0 ||
+               if (!va_plausible_ptr((const void *)rloc_u) ||
                    ctx->suni.symb[i].nof_rloc > 1024)
                   continue;
                for (uint32_t r = 0; r < ctx->suni.symb[i].nof_rloc; r++) {
@@ -760,7 +766,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                      uint32_t internal_offset = byte_offset - start;
                      const char *member_name = NULL;
                      uint32_t member_base = 0;
-                     const cmpbe_chunk_TPIB *tpib = ctx->suni.symb[i].type.tpib;
+                     const cmpbe_chunk_TPIB *tpib = va_plausible_ptr(ctx->suni.symb[i].type.tpib) ? ctx->suni.symb[i].type.tpib : NULL;
                      uintptr_t tpib_u = (uintptr_t)tpib;
                      if (tpib && tpib_u >= 0x100000000ULL && (tpib_u & 7ULL) == 0 &&
                          tpib->nof_members > 0 && tpib->nof_members < 1024 &&
@@ -779,7 +785,7 @@ va_print_src(FILE *fp, unsigned type, unsigned value, unsigned size, unsigned fa
                            fprintf(fp, " /* pushConstants_0.%s + %uB */", member_name, internal_offset - member_base);
                         }
                      } else {
-                        fprintf(fp, " /* %s + %uB */", ctx->suni.symb[i].name.data, internal_offset);
+                        if (va_plausible_ptr(ctx->suni.symb[i].name.data)) fprintf(fp, " /* %s + %uB */", (const char *)ctx->suni.symb[i].name.data, internal_offset);
                      }
                      matched_meta = true;
                      break;

@@ -375,6 +375,7 @@ endforeach()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME test_bringup_tools COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bringup_tools.py")
+    add_test(NAME test_seeds_tool COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_seeds_tool.py")
 endif()
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
