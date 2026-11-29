@@ -92,7 +92,7 @@ jobs:
         # libGLES_mali.so and runs the AOT compile path; it may require a GPU /
         # driver on some hosts, so a non-zero exit here is reported but not
         # fatal. The no-args contract above is the hard gate.
-        timeout 180 "$BIN" --spirv nop.spv --stage compute \
+        timeout 180 "$BIN" --spirv nop.spv \
           && echo "oracle compiled nop.spv OK" \
           || echo "note: oracle run on nop.spv returned non-zero (may require a GPU/driver)"
 

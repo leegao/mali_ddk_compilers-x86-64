@@ -185,7 +185,7 @@ jobs:
           echo "expected ${{ matrix.target }} to fail without arguments" >&2
           exit 1
         fi
-        timeout 180 "$BIN" --spirv nop.spv --stage compute \
+        timeout 180 "$BIN" --spirv nop.spv \
           && echo "${{ matrix.target }} compiled nop.spv OK" \
           || echo "note: ${{ matrix.target }} run on nop.spv returned non-zero"
 
