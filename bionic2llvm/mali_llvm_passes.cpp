@@ -2974,6 +2974,23 @@ public:
                         } else {
                             storeGpr(rd, res, is64);
                         }
+                    } else if (op1 == 1 && op2 == 0) {
+                        // Add/subtract (with carry): ADC, ADCS, SBC, SBCS
+                        unsigned op = (insn >> 30) & 1;
+                        unsigned S = (insn >> 29) & 1;
+                        IRValue a = loadGpr(rn, is64);
+                        IRValue b = loadGpr(rm, is64);
+                        if (op) {
+                            b = B->binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "sbc_nb");
+                        }
+                        IRValue fc = B->CreateLoad(IRType::Int1, flag_c_alloca, 1, IROpTag::CpuRegRead, "adc_c", {}, 0, 32);
+                        IRValue cin = B->cast("zext", fc, ty_t, "adc_cin");
+                        IRValue ab = B->binop("add", ty_t, a, b, "adc_ab");
+                        IRValue res = B->binop("add", ty_t, ab, cin, "adc_r");
+                        if (S) {
+                            emitFlagsAdd(a, b, cin, res, is64);
+                        }
+                        storeGpr(rd, res, is64);
                     } else if (op1 == 1 && op2 == 2) {
                         unsigned op = (insn >> 30) & 1;
                         unsigned cond = (insn >> 12) & 0xF;
