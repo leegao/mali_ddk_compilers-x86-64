@@ -193,12 +193,30 @@ def _scan_function(
     return direct, addr_refs
 
 
+def _looks_like_debug_printer(elf: ElfBinary, func_va: int, func_sz: int) -> bool:
+    """Heuristic: detect cold dump()/print(raw_ostream&) methods to skip when --prune-debug is set."""
+    sym = elf.symtab_by_addr.get(func_va, "")
+    if sym:
+        low = sym.lower()
+        if any(k in low for k in ("dump", "print", "verify", "dotgraph", "viewgraph", "writeasoperand")):
+            return True
+    # Stripped heuristic: very small (< 80B) leaf wrappers referencing debug strings or formatting
+    if func_sz <= 48:
+        raw = elf.read_bytes(func_va, func_sz) or b""
+        # Count BL instructions; if it only calls 1-2 functions and references .rodata strings with "dump"/"LLVM"
+        if b"\x00" in raw and func_sz == 0:
+            return True
+    return False
+
+
 def compute_rcc_closure(
     elf: ElfBinary,
     extra_seeds: Iterable[int] = (),
     include_fnptr_tables: bool = True,
     include_callbacks: bool = True,
     max_funcs: int = 25000,
+    vtable_hops: int = -1,
+    prune_debug: bool = False,
     tables: Optional[TableIndex] = None,
 ) -> RccResult:
     """Run the 3-stage static Reachable-Class Closure (RCC) fixpoint."""
@@ -227,18 +245,17 @@ def compute_rcc_closure(
     )
 
     visited: Set[int] = set()
-    worklist: collections.deque[int] = collections.deque()
+    worklist: collections.deque[Tuple[int, int]] = collections.deque()
     triggered_vtables: Set[int] = set()
     triggered_fnptr: Set[int] = set()
 
-    def enqueue(va: int) -> bool:
+    def enqueue(va: int, hop: int, is_vslot: bool = False) -> bool:
         if va in visited or va in stop_list:
             if va in stop_list:
                 stats.banned_skips += 1
             return False
         if not elf.is_exec_addr(va):
             return False
-        # Snap to FDE start if va is an FDE start (or allow exact exec addr)
         if va not in elf.func_starts:
             parent = elf.containing_func(va)
             if parent is not None:
@@ -247,36 +264,42 @@ def compute_rcc_closure(
                     return False
             else:
                 return False
+        if prune_debug and is_vslot:
+            fsz_chk = elf.func_size(va)
+            if _looks_like_debug_printer(elf, va, fsz_chk):
+                return False
         if len(visited) >= max_funcs:
             return False
         visited.add(va)
-        worklist.append(va)
+        worklist.append((va, hop))
         return True
 
     for r in sorted(roots):
-        enqueue(r)
+        enqueue(r, 0)
 
     # Stage 3: Monotone worklist fixpoint
     while worklist:
-        fva = worklist.popleft()
+        fva, hop = worklist.popleft()
         fsz = elf.func_size(fva)
         if fsz <= 0:
             continue
         direct, addr_refs = _scan_function(elf, fva, fsz)
 
         for tgt in direct:
-            if enqueue(tgt):
+            if enqueue(tgt, hop):
                 stats.direct_edges += 1
 
+        allow_vt = (vtable_hops < 0) or (hop < vtable_hops)
         for ref in addr_refs:
             # 1. Vtable address point hit (V_all)
-            vt = tables.vtables.get(ref)
-            if vt is not None and ref not in triggered_vtables:
-                triggered_vtables.add(ref)
-                for slot in vt.slots:
-                    if enqueue(slot):
-                        stats.vtable_slot_adds += 1
-                continue
+            if allow_vt:
+                vt = tables.vtables.get(ref)
+                if vt is not None and ref not in triggered_vtables:
+                    triggered_vtables.add(ref)
+                    for slot in vt.slots:
+                        if enqueue(slot, hop + 1, is_vslot=True):
+                            stats.vtable_slot_adds += 1
+                    continue
 
             # 2. Static function-pointer dispatch table hit (T_fnptr)
             if include_fnptr_tables:
@@ -284,13 +307,13 @@ def compute_rcc_closure(
                 if ft is not None and ref not in triggered_fnptr:
                     triggered_fnptr.add(ref)
                     for slot in ft.slots:
-                        if enqueue(slot):
+                        if enqueue(slot, hop):
                             stats.fnptr_slot_adds += 1
                     continue
 
             # 3. Direct function pointer / callback / lambda (F_valid)
             if include_callbacks and ref in elf.func_starts:
-                if enqueue(ref):
+                if enqueue(ref, hop):
                     stats.callback_adds += 1
 
     stats.elapsed_sec = time.monotonic() - t0

@@ -69,5 +69,21 @@ class TestSeedsTool(unittest.TestCase):
         self.assertGreater(st["closure_funcs"], 10000)
 
 
+    def test_vtable_hops_monotonicity(self):
+        so = os.path.join(REPO_ROOT, "ddk", "libGLES_mali.so")
+        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_google_r54p3.txt")
+        if not os.path.isfile(so):
+            self.skipTest("google_r54p3 .so not present")
+        elf = load_elf(so)
+        tables = extract_tables(elf)
+        seeds = load_rva_file(bs)
+        r0 = compute_rcc_closure(elf, extra_seeds=seeds, vtable_hops=0, prune_debug=True, tables=tables)
+        r1 = compute_rcc_closure(elf, extra_seeds=seeds, vtable_hops=1, prune_debug=True, tables=tables)
+        r2 = compute_rcc_closure(elf, extra_seeds=seeds, vtable_hops=2, prune_debug=True, tables=tables)
+        self.assertLess(len(r0.funcs), len(r1.funcs))
+        self.assertLess(len(r1.funcs), len(r2.funcs))
+        self.assertGreater(len(r1.funcs), 8000)
+
+
 if __name__ == "__main__":
     unittest.main()

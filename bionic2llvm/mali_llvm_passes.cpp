@@ -2079,6 +2079,34 @@ public:
         return findings;
     }
 
+    // Inline 2-instruction AArch64 Cortex-A53 Erratum 843419 linker veneers:
+    //   pc:     B target
+    //   target: <single non-PC-rel load/store insn>
+    //   target+4: B (pc + 4)
+    // Without inlining, B target is treated as an out-of-function tail call that
+    // loses SIMD/V-register state (e.g., D0 in SmallPtrSet init on mtk_r49p1).
+    uint32_t readInsnResolveVeneer(uint64_t pc) const {
+        uint32_t insn = readU32(loader.elf, pc);
+        if (((insn >> 26) & 0x3FU) == 0x05U) {
+            uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
+            if (tgt != pc && tgt + 8 <= loader.elf.size()) {
+                uint32_t v1 = readU32(loader.elf, tgt + 4);
+                if (((v1 >> 26) & 0x3FU) == 0x05U) {
+                    uint64_t ret_pc = static_cast<uint64_t>(static_cast<int64_t>(tgt + 4) + (sext64(v1 & 0x3FFFFFFU, 26) << 2));
+                    if (ret_pc == pc + 4) {
+                        uint32_t v0 = readU32(loader.elf, tgt);
+                        // Ensure v0 is not PC-relative (ADR/ADRP/LDR-lit/B/BL)
+                        unsigned v0_op = (v0 >> 24) & 0x1FU;
+                        if (v0_op != 0x10U && v0_op != 0x11U && ((v0 >> 26) & 0x3FU) != 0x05U && ((v0 >> 26) & 0x3FU) != 0x25U) {
+                            return v0;
+                        }
+                    }
+                }
+            }
+        }
+        return insn;
+    }
+
     void liftFunction(uint64_t faddr, IRModule &M, IRFunction *fn) {
         uint64_t fsize = loader.getFuncExtent(faddr);
         if (fsize == 0) fsize = 4;
@@ -2088,7 +2116,7 @@ public:
         std::set<uint64_t> leaders = {faddr};
         std::vector<uint64_t> br_pcs;
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
-            uint32_t insn = readU32(loader.elf, pc);
+            uint32_t insn = readInsnResolveVeneer(pc);
             unsigned top6 = (insn >> 26) & 0x3F;
             if (top6 == 0x05) {
                 uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
@@ -2120,7 +2148,7 @@ public:
                 uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
                 if (bend <= bstart) continue;
                 uint64_t last_pc = bend - 4;
-                uint32_t insn = readU32(loader.elf, last_pc);
+                uint32_t insn = readInsnResolveVeneer(last_pc);
                 unsigned top6 = (insn >> 26) & 0x3F;
                 bool falls_through = true;
                 if (top6 == 0x05) {
@@ -2153,7 +2181,7 @@ public:
         bool uses_vec = false;
         uint32_t used_gpr_mask = (1U << 0) | (1U << 30);
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
-            uint32_t insn = readU32(loader.elf, pc);
+            uint32_t insn = readInsnResolveVeneer(pc);
             unsigned op0 = (insn >> 25) & 0xF;
             if ((op0 & 0x7) == 0x7 || (((op0 & 0x5) == 0x4) && (((insn >> 26) & 1) == 1) && (((insn >> 24) & 0x3FU) != 0x08U))) {
                 uses_vec = true;
@@ -2283,7 +2311,7 @@ public:
             bool terminated = false;
 
             for (uint64_t pc = b_start; pc < b_stop; pc += 4) {
-                uint32_t insn = readU32(loader.elf, pc);
+                uint32_t insn = readInsnResolveVeneer(pc);
                 B->emit_guest_marker(pc, insn);
                 stats.total_instructions++;
                 if (insn == 0) {

@@ -301,7 +301,7 @@ if(LLVM21_LINK_LIBS)
             set(_SEED_ARGS "")
             set(_DEPS bionic2llvm "${_SO_PATH}")
             if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
-                set(_SEED_ARGS --seeds "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
+                set(_SEED_ARGS --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
                 list(APPEND _DEPS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
             endif()
             add_custom_command(

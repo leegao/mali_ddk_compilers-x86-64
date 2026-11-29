@@ -33,7 +33,7 @@ from tools.seeds.rcc_closure import (
 def _cmd_analyze(args: argparse.Namespace) -> int:
     elf = load_elf(args.so)
     extra = load_rva_file(args.bootstrap_seeds) if args.bootstrap_seeds else []
-    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs)
+    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs, vtable_hops=args.vtable_hops, prune_debug=args.prune_debug)
     st = res.stats
     if args.json:
         print(json.dumps(st.__dict__, indent=2))
@@ -55,7 +55,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 def _cmd_emit(args: argparse.Namespace) -> int:
     elf = load_elf(args.so)
     extra = load_rva_file(args.bootstrap_seeds) if args.bootstrap_seeds else []
-    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs)
+    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs, vtable_hops=args.vtable_hops, prune_debug=args.prune_debug)
     n = write_seed_file(args.out, res.funcs, build_id=elf.build_id[:12], tag=args.tag or "")
     print(f"Wrote {n} RCC seed RVAs -> {args.out} ({res.stats.elapsed_sec:.2f}s)")
     return 0
@@ -65,7 +65,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     elf = load_elf(args.so)
     extra = load_rva_file(args.bootstrap_seeds) if args.bootstrap_seeds else []
     gt = load_rva_file(args.ground_truth)
-    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs)
+    res = compute_rcc_closure(elf, extra_seeds=extra, max_funcs=args.max_funcs, vtable_hops=args.vtable_hops, prune_debug=args.prune_debug)
     ev = evaluate_against_ground_truth(elf, res, gt)
     payload = {"stats": res.stats.__dict__, "eval": ev}
     if args.json:
@@ -84,7 +84,7 @@ def _cmd_harvest(args: argparse.Namespace) -> int:
     elf = load_elf(args.so)
     base = load_rva_file(args.base_seeds) if args.base_seeds else []
     jit_rvas = harvest_jit_cache_rvas(args.jit_cache_dir)
-    res = compute_rcc_closure(elf, extra_seeds=base + jit_rvas, max_funcs=args.max_funcs)
+    res = compute_rcc_closure(elf, extra_seeds=base + jit_rvas, max_funcs=args.max_funcs, vtable_hops=args.vtable_hops, prune_debug=args.prune_debug)
     n = write_seed_file(
         args.out,
         res.funcs,
@@ -104,6 +104,8 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--so", required=True, help="Path to libGLES_mali*.so")
         p.add_argument("--max-funcs", type=int, default=25000, help="Safety cap on closure size")
+        p.add_argument("--vtable-hops", type=int, default=-1, help="Max vtable expansion hops (-1 = unbounded)")
+        p.add_argument("--prune-debug", action="store_true", help="Prune virtual dump()/print()/verify() methods")
         if name in ("analyze", "emit-seeds", "eval"):
             p.add_argument("--bootstrap-seeds", default="", help="Optional pass/host seed RVA file")
         if name in ("analyze", "eval"):
