@@ -1,9 +1,9 @@
 name: Build ddk.tar.xz Bundle
 
-# Manual workflow_dispatch builder that downloads every DDK shared library
+# Manual workflow_dispatch builder that downloads DDK shared libraries
 # from:
 #   https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump/$LIBRARY
-# and packages them into a maximum-compression (-9) ddk.tar.xz bundle.
+# and packages each matrix variant into a maximum-compression (-9) .tar.xz bundle.
 
 on:
   workflow_dispatch:
@@ -16,43 +16,73 @@ env:
 
 jobs:
   bundle:
-    name: Build ddk.tar.xz
+    name: Build ddk-${{ matrix.variant }}.tar.xz
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: full
+            libs: >-
+              libc++_shared.so
+              libGLES_mali.so
+              libGLES_mali-X6871-mtk-r54p1.so
+              libGLES_mali-dash-mtk-r49p1.so
+              libGLES_mali-OP5AA5L1-mtk-r49p1.so
+              libGLES_mali.r44p1.so
+              libGLES_mali-lava-mtk-r44p1.so
+              libGLES_mali-rothko-mtk-r44p1.so
+              libGLES_mali-corat-mtk-r38p1.so
+              libGLES_mali-ares-mtk-r32p1-jm.so
+              libGLES_mali-flare-mtk-r32p1-bifrost.so
+              libGLES_mali-exynos9810-exynose-r38p1-bifrost.so
+          - variant: tiny
+            libs: >-
+              libc++_shared.so
+              libGLES_mali.so
+              libGLES_mali.r44p1.so
+          - variant: small
+            libs: >-
+              libc++_shared.so
+              libGLES_mali.so
+              libGLES_mali.r44p1.so
+              libGLES_mali-dash-mtk-r49p1.so
+              libGLES_mali-ares-mtk-r32p1-jm.so
+          - variant: medium
+            libs: >-
+              libc++_shared.so
+              libGLES_mali.so
+              libGLES_mali-X6871-mtk-r54p1.so
+              libGLES_mali.r44p1.so
+              libGLES_mali-dash-mtk-r49p1.so
+              libGLES_mali-ares-mtk-r32p1-jm.so
+              libGLES_mali-flare-mtk-r32p1-bifrost.so
+          - variant: bifrost
+            libs: >-
+              libc++_shared.so
+              libGLES_mali-flare-mtk-r32p1-bifrost.so
+              libGLES_mali-exynos9810-exynose-r38p1-bifrost.so
     steps:
-    - name: Download all DDK libraries
+    - name: Download DDK libraries (${{ matrix.variant }})
       run: |
         set -euo pipefail
         mkdir -p ddk
-        LIBS=(
-          "libc++_shared.so"
-          "libGLES_mali.so"
-          "libGLES_mali-X6871-mtk-r54p1.so"
-          "libGLES_mali-dash-mtk-r49p1.so"
-          "libGLES_mali-OP5AA5L1-mtk-r49p1.so"
-          "libGLES_mali.r44p1.so"
-          "libGLES_mali-lava-mtk-r44p1.so"
-          "libGLES_mali-rothko-mtk-r44p1.so"
-          "libGLES_mali-corat-mtk-r38p1.so"
-          "libGLES_mali-ares-mtk-r32p1-jm.so"
-          "libGLES_mali-flare-mtk-r32p1-bifrost.so"
-          "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"
-        )
-        for lib in "${LIBS[@]}"; do
+        for lib in ${{ matrix.libs }}; do
           echo "Downloading $lib..."
           curl -fsSL -L -o "ddk/$lib" "$DDK_BASE_URL/$lib"
           test -s "ddk/$lib"
         done
         ls -lh ddk/
 
-    - name: Create ddk.tar.xz (-9)
+    - name: Create ddk-${{ matrix.variant }}.tar.xz (-9)
       run: |
         set -euo pipefail
-        tar -cf - ddk/ | xz -9 -T0 -c > ddk.tar.xz
-        ls -lh ddk.tar.xz
+        tar -cf - ddk/ | xz -9 -T0 -c > "ddk-${{ matrix.variant }}.tar.xz"
+        ls -lh "ddk-${{ matrix.variant }}.tar.xz"
 
-    - name: Upload ddk.tar.xz
+    - name: Upload ddk-${{ matrix.variant }}.tar.xz
       uses: actions/upload-artifact@v4
       with:
-        name: ddk-bundle
-        path: ddk.tar.xz
+        name: ddk-${{ matrix.variant }}-bundle
+        path: ddk-${{ matrix.variant }}.tar.xz
         retention-days: 5
