@@ -584,7 +584,7 @@ int main(int argc, char** argv) {
                     const auto& ob = cmmn->ebin[ei].bytecode;
                     if (ob.byte_code && ob.size >= 8) {
                         std::cout << "=== [Valhall ISA (OBJC " << ob.size << " bytes / " << (ob.size / 8) << " instructions)] ===\n";
-                        disassemble_valhall(stdout, ob.byte_code, ob.size, true, cmmn);
+                        disassemble_valhall(stdout, ob.byte_code, ob.size, true, (mbs2_struct && mbs2_struct->version >= 44) ? cmmn : nullptr);
                     }
                 }
             }
