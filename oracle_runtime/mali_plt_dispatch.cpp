@@ -1177,3 +1177,14 @@ bool mali_dispatch_synth_plt_va(AOTCPUState* cpu, uint64_t target_va) {
 }
 
 } // extern "C"
+
+extern "C" bool aot_patch_plt_by_name(const char* sym_name, MaliPltFn fn) {
+    if (!sym_name || !fn) return false;
+    for (size_t i = 0; i < MALI_PLT_TABLE_COUNT; ++i) {
+        if (kMaliPltNames[i] && std::strcmp(kMaliPltNames[i], sym_name) == 0) {
+            g_aot_plt_table[i] = fn;
+            return true;
+        }
+    }
+    return false;
+}

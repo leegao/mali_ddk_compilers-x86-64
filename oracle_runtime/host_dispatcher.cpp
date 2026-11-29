@@ -154,23 +154,43 @@ int host_dispatch_compile_and_deserialize_ex(
     }
 
     if (mbs2_out) {
+        const auto& prof = mali_oracle::get_ddk_profile();
         uint64_t mbs2_ptr = *reinterpret_cast<const uint64_t*>(out_results + 0x10);
         uint32_t mbs2_len = *reinterpret_cast<const uint32_t*>(out_results + 0x18);
-        if (mbs2_ptr && mbs2_len) {
-            uint64_t alloc_fn = *reinterpret_cast<const uint64_t*>(ctx + 0x78);
-            uint64_t free_fn  = *reinterpret_cast<const uint64_t*>(ctx + 0x80);
+        if (mbs2_ptr && mbs2_len &&
+            prof.rva_mempool_tracker_init && prof.rva_mempool_init &&
+            prof.rva_mempool_alloc && prof.rva_chunk_stream_init_for_read &&
+            prof.rva_chunk_read_MBS2) {
+            uint64_t alloc_fn = *reinterpret_cast<const uint64_t*>(ctx + prof.ctx_malloc_offset);
+            uint64_t free_fn  = *reinterpret_cast<const uint64_t*>(ctx + prof.ctx_free_offset);
             alignas(16) uint8_t tracker[24]{};
             alignas(16) uint8_t mempool[24]{};
             alignas(16) uint8_t stream[64]{};
             uint64_t parsed_mbs2 = 0;
 
-            aot_forward__essl_mempool_tracker_init(cpu, tracker, alloc_fn, free_fn);
-            if (aot_forward__essl_mempool_init(cpu, mempool, 0, tracker) == 0) {
-                static const uint64_t mempool_alloc_rva = r54p3_rva_by_name("_essl_mempool_alloc");
-                aot_forward_cmpbe_chunk_stream_init_for_read(
-                    cpu, stream, IMAGE_BASE + mempool_alloc_rva, 0, 0, mbs2_ptr, mbs2_len);
+            cpu->x[0] = reinterpret_cast<uint64_t>(tracker);
+            cpu->x[1] = alloc_fn;
+            cpu->x[2] = free_fn;
+            aot_indirect_dispatch(cpu, prof.image_base + prof.rva_mempool_tracker_init);
+
+            cpu->x[0] = reinterpret_cast<uint64_t>(mempool);
+            cpu->x[1] = 0;
+            cpu->x[2] = reinterpret_cast<uint64_t>(tracker);
+            aot_indirect_dispatch(cpu, prof.image_base + prof.rva_mempool_init);
+            if (static_cast<int>(cpu->x[0]) == prof.mempool_init_ok_val) {
+                cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+                cpu->x[1] = prof.image_base + prof.rva_mempool_alloc;
+                cpu->x[2] = 0;
+                cpu->x[3] = 0;
+                cpu->x[4] = mbs2_ptr;
+                cpu->x[5] = mbs2_len;
+                aot_indirect_dispatch(cpu, prof.image_base + prof.rva_chunk_stream_init_for_read);
                 *reinterpret_cast<uint64_t*>(stream + 0x20) = reinterpret_cast<uint64_t>(mempool);
-                if (aot_forward_cmpbe_chunk_read_MBS2(cpu, stream, &parsed_mbs2) == 0) {
+
+                cpu->x[0] = reinterpret_cast<uint64_t>(stream);
+                cpu->x[1] = reinterpret_cast<uint64_t>(&parsed_mbs2);
+                aot_indirect_dispatch(cpu, prof.image_base + prof.rva_chunk_read_MBS2);
+                if (static_cast<int>(cpu->x[0]) == 0) {
                     *mbs2_out = reinterpret_cast<const cmpbe_chunk_MBS2*>(parsed_mbs2);
                 }
             }

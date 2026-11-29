@@ -236,6 +236,7 @@ if(LLVM21_LINK_LIBS)
     # 4. panthor_r54p3_oracle (embedded AOT cmpbe + MBS2 oracle)
     add_executable(panthor_r54p3_oracle
         oracle_runtime/panthor_r54p3_oracle.cpp
+        oracle_runtime/profiles/ddk_profile_r54p3.cpp
         oracle_runtime/r54p3_pass_hooks.cpp
         oracle_runtime/mali_icd_internal.cpp
         oracle_runtime/mali_plt_dispatch.cpp
@@ -270,6 +271,68 @@ if(LLVM21_LINK_LIBS)
     )
     set_target_properties(panthor_r54p3_oracle PROPERTIES ENABLE_EXPORTS ON)
     target_link_libraries(panthor_r54p3_oracle PRIVATE mali_trace valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
+
+    # 5. panthor_r44p1_oracle (MediaTek Avalon r44p1 stripped DDK target)
+    if(NOT DEFINED MALI_R44P1_SO)
+        if(DEFINED ENV{MALI_AOT_R44P1_SO} AND EXISTS "$ENV{MALI_AOT_R44P1_SO}")
+            set(MALI_R44P1_SO "$ENV{MALI_AOT_R44P1_SO}")
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libGLES_mali.r44p1.so")
+            set(MALI_R44P1_SO "${CMAKE_CURRENT_SOURCE_DIR}/ddk/libGLES_mali.r44p1.so")
+        endif()
+    endif()
+    if(DEFINED MALI_R44P1_SO AND EXISTS "${MALI_R44P1_SO}")
+        message(STATUS "Using r44p1 libGLES_mali.r44p1.so: ${MALI_R44P1_SO}")
+        set(AOT_GEN_R44_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen_r44p1")
+        file(MAKE_DIRECTORY "${AOT_GEN_R44_DIR}")
+        set(R44_LIFTED_OBJ "${AOT_GEN_R44_DIR}/r54p3_lifted.o")
+        set(_R44_SEED_ARGS "")
+        set(_R44_DEPS bionic2llvm "${MALI_R44P1_SO}")
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_r44p1.txt")
+            set(_R44_SEED_ARGS --seeds "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_r44p1.txt")
+            list(APPEND _R44_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_r44p1.txt")
+        endif()
+        add_custom_command(
+            OUTPUT "${R44_LIFTED_OBJ}" "${AOT_GEN_R44_DIR}/r54p3_plt_imports.inc"
+            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
+                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_R44P1_SO}" "${AOT_GEN_R44_DIR}"
+                --closure-mode minimal --closure-depth 2
+                ${_R44_SEED_ARGS}
+                ${_LIFT_OPT_ARGS}
+                --hook-Vulkan-calls --emit-ll-only
+            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_R44_DIR}/aot_ll_manifest.txt" "${R44_LIFTED_OBJ}" -j 16
+            DEPENDS ${_R44_DEPS}
+            COMMENT "Lifting r44p1 cmpbe closure from ${MALI_R44P1_SO} via bionic2llvm"
+        )
+        add_custom_target(r44p1_lift_cmpbe DEPENDS "${R44_LIFTED_OBJ}" "${AOT_GEN_R44_DIR}/r54p3_plt_imports.inc")
+
+        add_executable(panthor_r44p1_oracle
+            oracle_runtime/panthor_r54p3_oracle.cpp
+            oracle_runtime/profiles/ddk_profile_r44p1.cpp
+            oracle_runtime/r54p3_pass_hooks.cpp
+            oracle_runtime/mali_icd_internal.cpp
+            oracle_runtime/mali_plt_dispatch.cpp
+            oracle_runtime/host_dispatcher.cpp
+            oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
+            oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+            "${R44_LIFTED_OBJ}"
+            ${PANTHOR_LIBCPP_OBJ}
+        )
+        add_dependencies(panthor_r44p1_oracle r44p1_lift_cmpbe mali_jit)
+        if(DEFINED PANTHOR_LIBCPP_DEP)
+            add_dependencies(panthor_r44p1_oracle ${PANTHOR_LIBCPP_DEP})
+        endif()
+        target_compile_definitions(panthor_r44p1_oracle PRIVATE MALI_NO_VK_WSI=1)
+        target_compile_options(panthor_r44p1_oracle PRIVATE -O2)
+        target_include_directories(panthor_r44p1_oracle PRIVATE
+            "${AOT_GEN_R44_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+            "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+            "${AOT_INC_DIR}"
+            "${VULKAN_INCLUDE_DIR}"
+        )
+        set_target_properties(panthor_r44p1_oracle PROPERTIES ENABLE_EXPORTS ON)
+        target_link_libraries(panthor_r44p1_oracle PRIVATE mali_trace valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
+    endif()
 endif()
 
 add_library(mali_trace STATIC
@@ -289,5 +352,19 @@ add_executable(test_mali_trace
 )
 target_link_libraries(test_mali_trace PRIVATE mali_trace pthread)
 add_test(NAME test_mali_trace COMMAND test_mali_trace)
+
+add_executable(test_ddk_profile_r54p3
+    tests/test_ddk_profile.cpp
+    oracle_runtime/profiles/ddk_profile_r54p3.cpp
+)
+target_include_directories(test_ddk_profile_r54p3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+add_test(NAME test_ddk_profile_r54p3 COMMAND test_ddk_profile_r54p3)
+
+add_executable(test_ddk_profile_r44p1
+    tests/test_ddk_profile.cpp
+    oracle_runtime/profiles/ddk_profile_r44p1.cpp
+)
+target_include_directories(test_ddk_profile_r44p1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+add_test(NAME test_ddk_profile_r44p1 COMMAND test_ddk_profile_r44p1)
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)

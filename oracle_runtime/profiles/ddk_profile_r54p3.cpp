@@ -1,0 +1,32 @@
+#include "../ddk_profile.h"
+
+namespace mali_oracle {
+
+const MaliDdkProfile& get_ddk_profile() {
+    static const MaliDdkProfile kProfile = {
+        /*ddk_tag=*/"r54p3",
+        /*oracle_name=*/"panthor_r54p3_oracle",
+        /*default_so_path=*/"ddk/libGLES_mali.so",
+        /*image_base=*/0x400000000ULL,
+        /*default_gpu_id=*/0x1c0000U,
+        /*ctx_malloc_offset=*/0x78U,
+        /*ctx_free_offset=*/0x80U,
+        /*ctx_gpu_id_offset=*/0x98U,
+        /*ctx_spirv_flag_offset=*/0xd6U,
+        /*rva_ctx_malloc=*/0x01adf470ULL,
+        /*rva_ctx_free=*/0x01adf480ULL,
+        /*rva_mempool_tracker_init=*/0x01e09ea0ULL,
+        /*rva_mempool_init=*/0x01e09b80ULL,
+        /*rva_mempool_alloc=*/0x01e09d10ULL,
+        /*rva_chunk_stream_init_for_read=*/0x02f0bf40ULL,
+        /*rva_chunk_read_MBS2=*/0x02f0bf80ULL,
+        /*mempool_init_ok_val=*/0,
+        /*has_debug_symbols=*/true,
+        /*has_pass_hooks=*/true,
+        /*has_r54p3_icd_bss_init=*/true,
+        /*enable_5th_gen_hw_bits=*/true,
+    };
+    return kProfile;
+}
+
+} // namespace mali_oracle

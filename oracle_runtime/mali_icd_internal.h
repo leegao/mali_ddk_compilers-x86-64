@@ -51,6 +51,7 @@
 #include "../emulator/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "aot_so_profiler.hpp"
+#include "ddk_profile.h"
 #include "guest_heap_allocator.hpp"
 #include "../emulator/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
@@ -1142,13 +1143,18 @@ struct MaliAotGlobalRuntime {
 
         const char* env_ddk = getenv("MALI_DDK_LIB");
         const char* env_so = getenv("MALI_AOT_DRIVER_SO");
+        const auto& ddk_prof = mali_oracle::get_ddk_profile();
+        std::string prof_rel = ddk_prof.default_so_path ? ddk_prof.default_so_path : "ddk/libGLES_mali.so";
         std::string icd_dir_so, icd_aot_so, icd_repo_so, icd_repo_up_so, icd_root_r44_so;
+        std::string exe_prof_so, exe_up_prof_so;
         Dl_info dli{};
         if (dladdr(reinterpret_cast<void*>(&mali_aot_icd_onload), &dli) && dli.dli_fname) {
             std::string p(dli.dli_fname);
             size_t sl = p.find_last_of('/');
             if (sl != std::string::npos) {
                 std::string d = p.substr(0, sl);
+                exe_prof_so     = d + "/" + prof_rel;
+                exe_up_prof_so  = d + "/../" + prof_rel;
                 icd_dir_so      = d + "/ddk/libGLES_mali.so";
                 icd_aot_so      = d + "/../ddk/libGLES_mali.so";
                 icd_repo_so     = d + "/../../ddk/libGLES_mali.so";
@@ -1157,10 +1163,13 @@ struct MaliAotGlobalRuntime {
             }
         }
         const char* candidates[] = {
-            "./libGLES_mali.so",
-            "./ddk/libGLES_mali.so",
             (env_ddk && env_ddk[0]) ? env_ddk : nullptr,
             (env_so && env_so[0]) ? env_so : nullptr,
+            prof_rel.c_str(),
+            exe_prof_so.empty() ? nullptr : exe_prof_so.c_str(),
+            exe_up_prof_so.empty() ? nullptr : exe_up_prof_so.c_str(),
+            "./libGLES_mali.so",
+            "./ddk/libGLES_mali.so",
             "ddk/libGLES_mali.so",
             "libGLES_mali.so",
             "libGLES_mali.r44p1.so",
@@ -1409,7 +1418,7 @@ struct MaliAotGlobalRuntime {
         // 3b. Initialize libGLES_mali.so .bss global format table at IMAGE_BASE + 0x31462a0
         // (matching 0x1b7aec0: copy 0x3b48 bytes = 271 formats * 56B from .rodata + 0x3ff0e0,
         //  resolve negative sample-count bytes, and publish table pointer at 0x031462a0).
-        if (mapper.base) {
+        if (mapper.base && mali_oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
             uint8_t* cfg_blob = mapper.base + 0x03fd0000ULL;
             constexpr size_t kFormatTableBytes = 0x3b48ULL;
             constexpr size_t kFormatStride = 56ULL;

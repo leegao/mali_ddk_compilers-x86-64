@@ -1170,7 +1170,7 @@ static bool mali_jit_ensure_loaded_locked() {
 
     const char* so_path = !g_aot_rt.mapper.so_path_loaded.empty()
                               ? g_aot_rt.mapper.so_path_loaded.c_str()
-                              : "ddk/libGLES_mali.so";
+                              : mali_oracle::get_ddk_profile().default_so_path;
     const char* cache_dir = std::getenv("MALI_AOT_JIT_CACHE");
     if (!cache_dir || !cache_dir[0]) cache_dir = ".mali_jit_cache";
     mkdir(cache_dir, 0755);
@@ -1191,7 +1191,7 @@ static MaliJitProfileEntry* mali_jit_get_or_create_profile_entry(uint64_t rva, c
     auto ent = std::make_unique<MaliJitProfileEntry>();
     ent->rva = rva;
     ent->fn_size = fn_size;
-    const char* dbg = r54p3_lookup_debug_symbol_by_va(IMAGE_BASE + rva);
+    const char* dbg = mali_oracle::get_ddk_profile().has_debug_symbols ? r54p3_lookup_debug_symbol_by_va(IMAGE_BASE + rva) : nullptr;
     if (dbg && dbg[0] && std::strncmp(dbg, "sub_", 4) != 0) {
         ent->name = dbg;
     } else if (fn_name && fn_name[0]) {
@@ -1515,6 +1515,15 @@ extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
 #endif // MALI_AOT_NO_JIT
 
 extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
+    if (target_va == mali_oracle::kSynthCtxMallocVA) {
+        cpu->x[0] = guest_heap_alloc(static_cast<size_t>(cpu->x[0]), 16);
+        return;
+    }
+    if (target_va == mali_oracle::kSynthCtxFreeVA) {
+        guest_heap_free(cpu->x[0]);
+        cpu->x[0] = 0;
+        return;
+    }
     if (target_va >= 0x7FFE0000ULL && target_va < 0x7FFE2000ULL &&
         r54p3_try_dispatch_pass_hook && r54p3_try_dispatch_pass_hook(cpu, target_va)) {
         return;

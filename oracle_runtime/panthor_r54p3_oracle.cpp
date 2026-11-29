@@ -39,6 +39,7 @@ int host_dispatch_compile_and_deserialize_ex(AOTCPUState* cpu, uint64_t ctx, uin
 
 using MaliPltFn = void (*)(AOTCPUState*);
 extern "C" MaliPltFn g_aot_plt_table[];
+extern "C" bool aot_patch_plt_by_name(const char* sym_name, MaliPltFn fn);
 
 extern "C" {
 int mali_kbase_emu_open_direct(const char*, int) { return -1; }
@@ -431,10 +432,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Patch missing libc++ PLT entries in g_aot_plt_table
-    g_aot_plt_table[49]  = shim_str_append_n;
-    g_aot_plt_table[63]  = shim_str_assign_str;
-    g_aot_plt_table[159] = shim_new_aligned;
+    // Patch libc++ PLT entries by symbol name (works across r54p3, r44p1, and future DDKs)
+    aot_patch_plt_by_name("_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm", shim_str_append_n);
+    aot_patch_plt_by_name("_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignERKS5_", shim_str_assign_str);
+    aot_patch_plt_by_name("_ZnwmSt11align_val_t", shim_new_aligned);
 
     mali_trace::TraceClassifier trace_classifier;
     if (trace_cfg.enabled) {
@@ -454,15 +455,20 @@ int main(int argc, char** argv) {
         hook_cfg.enable_trace = true;
     }
 
-    r54p3_oracle::install_pass_hooks(hook_cfg, rt.mapper.base);
+    const auto& ddk_prof = mali_oracle::get_ddk_profile();
+    if (ddk_prof.has_pass_hooks) {
+        r54p3_oracle::install_pass_hooks(hook_cfg, rt.mapper.base);
+    }
 
     alignas(16) uint8_t opts[256]{};
     alignas(16) uint8_t ctx[512]{};
-    *reinterpret_cast<uint64_t*>(ctx + 0x78) = IMAGE_BASE + 0x01adf470ULL;
-    *reinterpret_cast<uint64_t*>(ctx + 0x80) = IMAGE_BASE + 0x01adf480ULL;
-    *reinterpret_cast<uint32_t*>(ctx + 0x98) = gpu_id;
+    *reinterpret_cast<uint64_t*>(ctx + ddk_prof.ctx_malloc_offset) =
+        ddk_prof.rva_ctx_malloc ? (ddk_prof.image_base + ddk_prof.rva_ctx_malloc) : mali_oracle::kSynthCtxMallocVA;
+    *reinterpret_cast<uint64_t*>(ctx + ddk_prof.ctx_free_offset) =
+        ddk_prof.rva_ctx_free ? (ddk_prof.image_base + ddk_prof.rva_ctx_free) : mali_oracle::kSynthCtxFreeVA;
+    *reinterpret_cast<uint32_t*>(ctx + ddk_prof.ctx_gpu_id_offset) = gpu_id;
     ctx[0x64] = 1;
-    ctx[0xd6] = 1;
+    ctx[ddk_prof.ctx_spirv_flag_offset] = 1;
 
     uint64_t c_str_ptr = 0;
     const cmpbe_chunk_MBS2* mbs2_struct = nullptr;
@@ -478,7 +484,7 @@ int main(int argc, char** argv) {
         &c_str_ptr,
         &mbs2_struct);
 
-    r54p3_oracle::uninstall_pass_hooks(rt.mapper.base);
+    if (ddk_prof.has_pass_hooks) r54p3_oracle::uninstall_pass_hooks(rt.mapper.base);
 
     auto finalize_and_emit_trace = [&](uint32_t isa_insns) {
         if (!trace_cfg.enabled) return;
@@ -516,7 +522,7 @@ int main(int argc, char** argv) {
     const bool emit_equiv = (mode == "equiv-bundle" || !dump_equiv_path.empty());
 
     if (emit_isa_text || mode == "isa-bin") {
-        std::cout << "=== [panthor2kbase AOT+JIT r54p3 Oracle] rc=" << rc
+        std::cout << "=== [panthor2kbase AOT+JIT " << ddk_prof.ddk_tag << " Oracle] rc=" << rc
                   << " stage=" << stage_str
                   << " c_str=0x" << std::hex << c_str_ptr
                   << " mbs2=0x" << reinterpret_cast<uint64_t>(mbs2_struct) << std::dec << " ===\n";

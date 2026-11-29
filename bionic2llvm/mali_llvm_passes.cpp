@@ -1865,12 +1865,12 @@ public:
         int max_idx = -1;
         for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr) && p >= static_cast<int64_t>(ldrb_pc) - 128; p -= 4) {
             uint32_t w = readU32(loader.elf, static_cast<uint64_t>(p));
-            if ((w & 0x7F80001FU) == 0x7100001FU) {
+            if ((w & 0x7F80001FU) == 0x7100001FU && (((w >> 5) & 31U) == idx_reg)) {
                 max_idx = static_cast<int>((w >> 10) & 0xFFFU);
                 break;
             }
-            // Also match AND W_idx, W_src, #mask (32-bit logic immediate with immr == 0 and imms < 8)
-            if ((w & 0xFFC0001FU) == (0x12000000U | idx_reg)) {
+            // Match AND W_idx/X_idx, src, #mask (logic immediate with immr == 0 and imms < 8)
+            if ((w & 0xFFC0001FU) == (0x12000000U | idx_reg) || (w & 0xFFC0001FU) == (0x92400000U | idx_reg)) {
                 unsigned immr = (w >> 16) & 0x3FU;
                 unsigned imms = (w >> 10) & 0x3FU;
                 if (immr == 0 && imms < 8) {
@@ -1879,9 +1879,30 @@ public:
                 }
             }
         }
-        if (max_idx < 0 || max_idx > 4096) return targets;
         int64_t adr_imm = sext64(((w_adr >> 5) & 0x7FFFFU) << 2 | ((w_adr >> 29) & 3U), 21);
         uint64_t base_addr = static_cast<uint64_t>(static_cast<int64_t>(adr_pc) + adr_imm);
+        if (max_idx < 0) {
+            // Bounds check was in an earlier BB or implicit via enum/struct field:
+            // scan consecutive valid in-function entries in the .rodata jump table.
+            int scanned = -1;
+            for (int idx = 0; idx < 512; ++idx) {
+                uint64_t eoff = tbl_addr + static_cast<uint64_t>(idx) * elem_sz;
+                if (eoff + elem_sz > loader.elf.size()) break;
+                int64_t sval = 0;
+                if (elem_sz == 1) sval = static_cast<int64_t>(loader.elf[eoff]);
+                else if (elem_sz == 2) sval = static_cast<int64_t>(static_cast<uint16_t>(loader.elf[eoff]) | (static_cast<uint16_t>(loader.elf[eoff + 1]) << 8));
+                else {
+                    uint32_t v = readU32(loader.elf, eoff);
+                    sval = ((w_ldrb & 0xFFE00C00U) == 0xB8A00800U) ? static_cast<int64_t>(static_cast<int32_t>(v)) : static_cast<int64_t>(v);
+                }
+                uint64_t t_rva = static_cast<uint64_t>(static_cast<int64_t>(base_addr) + (sval << 2));
+                if (t_rva < faddr || t_rva >= end_addr || (t_rva & 3ULL) != 0) break;
+                scanned = idx;
+            }
+            max_idx = scanned;
+        }
+        if (max_idx < 0 || max_idx > 4096) return targets;
+
         for (int idx = 0; idx <= max_idx; ++idx) {
             uint64_t eoff = tbl_addr + static_cast<uint64_t>(idx) * elem_sz;
             if (eoff + elem_sz > loader.elf.size()) break;
@@ -2695,18 +2716,49 @@ public:
                     if (((insn >> 24) & 0xBF) == 0x0D) {
                         stats.simd_ops_lifted++;
                         unsigned Q = (insn >> 30) & 1;
+                        unsigned post_idx = (insn >> 23) & 1;
+                        unsigned L = (insn >> 22) & 1;
+                        unsigned R = (insn >> 21) & 1;
+                        unsigned rm = (insn >> 16) & 31;
                         unsigned opcode = (insn >> 13) & 7;
                         unsigned S = (insn >> 12) & 1;
                         unsigned sz_bits = (insn >> 10) & 3;
+                        IRValue addr_val = loadGprOrSp(rn, true);
+                        if (L == 1 && opcode == 6) {
+                            // LD1R / LD2R / LD3R / LD4R: load single element per structure and replicate to all lanes.
+                            unsigned esz = 1U << sz_bits;
+                            unsigned nregs = ((S << 1) | R) + 1U;
+                            unsigned active_lanes = (Q ? 16U : 8U) / esz;
+                            unsigned total_lanes = 16U / esz;
+                            IRType vty_t = vecIntTypeFor(total_lanes, esz * 8);
+                            IRType ety_t = intTypeForBytes(esz);
+                            for (unsigned ri = 0; ri < nregs; ++ri) {
+                                IRValue cur_addr = (ri == 0) ? addr_val : B->CreateAdd(IRType::Int64, addr_val, IRValue::imm_u64(ri * esz));
+                                IRValue elem = emitGuestLoad(ety_t, cur_addr, pc, 1);
+                                IRValue vec = IRValue::zero_vec(vty_t);
+                                for (unsigned li = 0; li < active_lanes; ++li) {
+                                    vec = B->CreateInsertElement(vty_t, vec, elem, li, "ld1r_v");
+                                }
+                                storeVec((rd + ri) & 31, vec, false);
+                            }
+                            if (post_idx) {
+                                IRValue delta = (rm == 31) ? IRValue::imm_u64(nregs * esz) : loadGprOrSp(rm, false);
+                                storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
+                            }
+                            continue;
+                        }
                         unsigned esz = (opcode == 4 || opcode == 5) ? ((sz_bits & 1) ? 8 : 4) : (1U << (opcode >> 1));
                         unsigned lane = (esz == 8) ? Q : ((esz == 4) ? ((Q << 1) | S) : ((Q << 2) | (S << 1) | (sz_bits >> 1)));
                         IRType vty_t = vecIntTypeFor(16 / esz, esz * 8);
                         IRType ety_t = intTypeForBytes(esz);
-                        IRValue addr_val = loadGprOrSp(rn, true);
                         IRValue elem = emitGuestLoad(ety_t, addr_val, pc, 1);
                         IRValue cur_v = loadVec(rd, vty_t);
                         IRValue new_v = B->CreateInsertElement(vty_t, cur_v, elem, lane, "ld1_v");
                         storeVec(rd, new_v, false);
+                        if (post_idx) {
+                            IRValue delta = (rm == 31) ? IRValue::imm_u64(esz) : loadGprOrSp(rm, false);
+                            storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
+                        }
                         continue;
                     }
 
