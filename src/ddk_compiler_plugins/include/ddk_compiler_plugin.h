@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+#include <set>
+#include <string>
+
+#include "lifting/foreign_function_registry.h"
+#include "lifting/lifter_plugin.h"
+
+namespace mali_bionic {
+
+/**
+ * Lifting policy plugin for DDK offline shader compilers (`cmpbe` slice of
+ * `libGLES_mali.so`). Isolates compiler-specific closure filtering, pass-hook
+ * instrumentation, and no-op kbase FFI policy away from generic `bionic2llvm`.
+ */
+class DdkCompilerLifterPlugin final : public AArch64LifterPlugin {
+public:
+    struct Options {
+        bool stub_kbase_uapi = true;
+        bool enable_cmpbe_pass_hooks = false;
+        std::string profile_name = "google_r54p3";
+    };
+
+    explicit DdkCompilerLifterPlugin(Options opts);
+
+    const Options &options() const { return opts_; }
+
+    /**
+     * Populates `reg` with compiler-only foreign symbol policies (routing
+     * Bionic libc helpers to shared `bionic_runtime` while stubbing `/dev/mali0`
+     * kernel ioctls so the offline compiler never requires a live GPU backend).
+     */
+    void registerForeignSymbols(ForeignFunctionRegistry &reg) const;
+
+    /** Returns true when `symbol_name` belongs to the `cmpbe` compiler root set. */
+    static bool isCompilerRootSymbol(const std::string &symbol_name);
+
+private:
+    Options opts_;
+};
+
+} // namespace mali_bionic

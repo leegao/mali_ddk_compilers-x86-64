@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "lifting/elf_ko_loader.h"
+#include "mali_kbase_plugins/elf_ko_loader.h"
 #include "lifting/foreign_function_registry.h"
-#include "lifting/ko_lifter.hpp"
-#include "lifting/ko_lifter_plugin.h"
+#include "mali_kbase_plugins/ko_lifter.hpp"
+#include "mali_kbase_plugins/ko_lifter_plugin.h"
 #include "lifted_kbase_cpu.h"
 
 namespace {

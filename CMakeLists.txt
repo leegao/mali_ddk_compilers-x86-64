@@ -220,21 +220,22 @@ if(LLVM21_LINK_LIBS)
         bionic2llvm/lifting/wrapper_emitter.cpp
         bionic2llvm/lifting/aarch64_ir_lifter.cpp
         bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
-        bionic2llvm/lifting/elf_ko_loader.cpp
-        bionic2llvm/lifting/ko_lifter_plugin.cpp
-        bionic2llvm/lifting/ko_lifter.cpp
+        src/mali_kbase_plugins/elf_ko_loader.cpp
+        src/mali_kbase_plugins/ko_lifter_plugin.cpp
+        src/mali_kbase_plugins/ko_lifter.cpp
         bionic2llvm/lowering/passes.cpp
         bionic2llvm/lowering/pass_guest_stack_alignment.cpp
         bionic2llvm/llvm_backend.cpp
     )
     add_executable(bionic2llvm_ko
-        bionic2llvm/ko_main.cpp
+        src/mali_kbase_plugins/ko_main.cpp
         ${BIONIC2LLVM_KO_SRCS}
     )
     set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm_ko PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
         "${LLVM21_INC_DIR}"
     )
@@ -267,6 +268,7 @@ if(LLVM21_LINK_LIBS)
     target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
     target_include_directories(test_ko_lifter PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
         "${LLVM21_INC_DIR}"
     )
@@ -847,9 +849,8 @@ endif()
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
 
-# Standalone `libmali_kbase_emu` and decoupled full-Vulkan ICD subprojects (Checkpoint v20).
-# Registered after `enable_testing()` so `test_kbase_emu` and `test_vulkan_icd_e2e` join CTest.
-if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase_husky_r54p1_ko_archive)
-    add_subdirectory(kbase_emu)
-    add_subdirectory(vulkan_icd)
-endif()
+# Decoupled `src/` subproject hierarchy (Checkpoint v21):
+#   bionic_runtime, ddk_compiler_plugins, ddk_vulkan_icd_plugins,
+#   ddk_vulkan_icd (dual-mode UAPI + KBASE_EMU_DIRECT + minimal CSF test stub),
+#   and testing/lifting_conformance (qemu-aarch64-static vs bionic2llvm diff harness).
+add_subdirectory(src)
