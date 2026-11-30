@@ -1,4 +1,4 @@
-name: Spark gVisor Bookworm Build Environment Bundle
+name: gVisor Bookworm Build Environment Bundle
 
 # Packages a self-contained Debian 12 (bookworm) x86-64 build and test
 # environment into a maximum-compression (-9) `.tar.xz` bundle for an offline
@@ -50,6 +50,7 @@ jobs:
 
     steps:
     - name: Install Bookworm base packages & LLVM 21
+      shell: bash
       run: |
         set -euo pipefail
         apt-get update
@@ -65,6 +66,7 @@ jobs:
         llvm-config-21 --version
 
     - name: Download CMake and Ninja
+      shell: bash
       run: |
         set -euo pipefail
         mkdir -p stage/tools/cmake stage/tools/ninja dl
@@ -85,6 +87,7 @@ jobs:
         test -x stage/tools/ninja/ninja
 
     - name: Stage LLVM 21 prebuilt tree (native Bookworm GLIBC 2.36)
+      shell: bash
       run: |
         set -euo pipefail
         LLVM_STAGE="stage/third_party/prebuilts/llvm-21"
@@ -104,6 +107,7 @@ jobs:
         cp -L /usr/lib/llvm-21/bin/llvm-config "${LLVM_STAGE}/bin/llvm-config-21" || true
 
     - name: Stage SPIRV-Tools and Vulkan headers
+      shell: bash
       run: |
         set -euo pipefail
         mkdir -p stage/tools/spirv-tools/bin stage/tools/vulkan-headers/include
@@ -121,6 +125,7 @@ jobs:
 
     - name: Optionally download r54p3 DDK shared libraries
       if: ${{ inputs.include_r54p3_ddk }}
+      shell: bash
       run: |
         set -euo pipefail
         mkdir -p stage/ddk
@@ -131,6 +136,7 @@ jobs:
         done
 
     - name: Generate sandbox env.sh and README
+      shell: bash
       run: |
         set -euo pipefail
         cat > stage/env.sh <<'EOF'
@@ -177,6 +183,7 @@ jobs:
         EOF
 
     - name: Package -9 .tar.xz bundle
+      shell: bash
       run: |
         set -euo pipefail
         # Stamp uniform current mtime before archiving
@@ -185,6 +192,7 @@ jobs:
         ls -lh spark-bookworm-build-env.tar.xz
 
     - name: Verify extracted bundle & Bookworm GLIBC compatibility
+      shell: bash
       run: |
         set -euo pipefail
         mkdir -p verify_extract
