@@ -274,6 +274,50 @@ if(LLVM21_LINK_LIBS)
     endif()
     add_test(NAME test_ko_lifter COMMAND test_ko_lifter)
 
+    # 1c. Auto-lift every kernel/*.ko module into a native x86-64 object and
+    # archive it. For each kernel/mali_kbase_<NAME>.ko this produces:
+    #   lifted_mali_kbase_<NAME>_ko.o   (native object)
+    #   liblifted_mali_kbase_<NAME>_ko.a (static archive)
+    # The umbrella target `lifted_ko_kernels` builds all discovered modules and
+    # is what CI workflows depend on to package the lifted kernels.
+    set(KO_LIFT_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/lifted_ko")
+    file(MAKE_DIRECTORY "${KO_LIFT_OUT_DIR}")
+    file(GLOB MALI_KO_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.ko")
+    set(MALI_LIFTED_KO_OBJECTS "")
+    set(MALI_LIFTED_KO_TARGETS "")
+    foreach(_ko_src IN LISTS MALI_KO_SOURCES)
+        get_filename_component(_ko_name "${_ko_src}" NAME_WE)
+        # _ko_name is e.g. "mali_kbase_husky_r54p1"; strip the prefix for the label.
+        string(REGEX REPLACE "^mali_kbase_" "" _ko_label "${_ko_name}")
+        set(_ko_ll  "${KO_LIFT_OUT_DIR}/lifted_${_ko_name}.ll")
+        set(_ko_obj "${KO_LIFT_OUT_DIR}/lifted_${_ko_name}_ko.o")
+        set(_ko_a   "${KO_LIFT_OUT_DIR}/liblifted_${_ko_name}_ko.a")
+        add_custom_command(
+            OUTPUT "${_ko_ll}" "${_ko_obj}"
+            COMMAND $<TARGET_FILE:bionic2llvm_ko> --lift-ko-single
+                    "${_ko_src}" "${_ko_label}" "${_ko_ll}" --out-obj "${_ko_obj}"
+            DEPENDS bionic2llvm_ko "${_ko_src}"
+            COMMENT "Lifting kernel module ${_ko_name}.ko -> ${_ko_obj}"
+        )
+        add_custom_target(lifted_${_ko_name}_ko DEPENDS "${_ko_obj}")
+        add_custom_command(
+            OUTPUT "${_ko_a}"
+            COMMAND ${CMAKE_AR} rcs "${_ko_a}" "${_ko_obj}"
+            DEPENDS "${_ko_obj}"
+            COMMENT "Archiving ${_ko_obj} -> ${_ko_a}"
+        )
+        add_custom_target(lifted_${_ko_name}_ko_archive DEPENDS "${_ko_a}")
+        list(APPEND MALI_LIFTED_KO_OBJECTS "${_ko_obj}")
+        list(APPEND MALI_LIFTED_KO_TARGETS lifted_${_ko_name}_ko lifted_${_ko_name}_ko_archive)
+    endforeach()
+    if(MALI_LIFTED_KO_TARGETS)
+        add_custom_target(lifted_ko_kernels DEPENDS ${MALI_LIFTED_KO_TARGETS})
+        message(STATUS "Lifted kernel modules: ${MALI_KO_SOURCES}")
+    else()
+        add_custom_target(lifted_ko_kernels)
+        message(STATUS "No kernel/*.ko modules found; lifted_ko_kernels will be empty")
+    endif()
+
     add_executable(test_aarch64_mc_decoder
         tests/test_aarch64_mc_decoder.cpp
         bionic2llvm/lifting/aarch64_mc_decoder.cpp

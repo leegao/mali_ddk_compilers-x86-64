@@ -266,3 +266,67 @@ jobs:
         name: ${{ matrix.target }}-bookworm-optimized-staticlib
         path: out/*.a
         retention-days: 5
+
+  lift-kernels:
+    name: Lift kernel modules (kernel/*.ko -> lifted_ko/*.a)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+    steps:
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg git
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install build dependencies (LLVM 21)
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential cmake pkg-config \
+          zlib1g-dev libzstd-dev libvulkan-dev \
+          xz-utils binutils
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev
+        llvm-config-21 --version
+
+    - name: Configure
+      env:
+        LLVM_CONFIG: /usr/bin/llvm-config-21
+      run: |
+        cmake -S . -B build \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          -DMALI_AOT_LIFT_JOBS=16 \
+          -DMALI_AOT_COMPILE_JOBS=16
+
+    - name: Lift kernel modules
+      run: |
+        cmake --build build --target lifted_ko_kernels -j "$(nproc)"
+        test -d build/lifted_ko
+        ls -l build/lifted_ko/*.a
+
+    - name: Package lifted kernel archives
+      if: always()
+      run: |
+        set -e
+        OUT=out
+        rm -rf "$OUT"
+        mkdir -p "$OUT"
+        tar -cJf "$OUT/lifted_ko_kernels-bookworm.tar.xz" -C build/lifted_ko .
+        ls -l "$OUT"
+
+    - name: Upload lifted kernel archives
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: lifted_ko_kernels-bookworm
+        path: out/lifted_ko_kernels-*.tar.xz
+        retention-days: 5

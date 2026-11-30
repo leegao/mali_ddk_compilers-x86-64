@@ -24,6 +24,7 @@ on:
       - 'bionic2llvm/**'
       - 'emulator/**'
       - 'ddk/**'
+      - 'kernel/**'
       - 'CMakeLists.txt'
       - 'aot_seeds.txt'
       - 'disassemble.*'
@@ -35,6 +36,7 @@ on:
       - 'bionic2llvm/**'
       - 'emulator/**'
       - 'ddk/**'
+      - 'kernel/**'
       - 'CMakeLists.txt'
       - 'aot_seeds.txt'
       - 'disassemble.*'
@@ -92,6 +94,12 @@ jobs:
         cmake --build build --target ddk_google_r54p3_compiler -j "$(nproc)"
         test -x build/ddk_google_r54p3_compiler
         test -f build/libmali_jit.so
+
+    - name: Lift kernel modules (kernel/*.ko -> lifted_ko/*.a)
+      run: |
+        cmake --build build --target lifted_ko_kernels -j "$(nproc)"
+        test -d build/lifted_ko
+        ls -l build/lifted_ko/*.a
 
     - name: Smoke test
       run: |
@@ -187,6 +195,11 @@ jobs:
         tar -cJf "$OUT/ddk_google_r54p3_compiler-bookworm-jit.tar.xz"   -C "$STAGE/jit" .
         tar -cJf "$OUT/ddk_google_r54p3_compiler-bookworm-nojit.tar.xz" -C "$STAGE/nojit" .
 
+        # Lifted kernel modules: one static archive per kernel/*.ko.
+        mkdir -p "$STAGE/lifted_ko"
+        cp build/lifted_ko/*.a "$STAGE/lifted_ko/"
+        tar -cJf "$OUT/lifted_ko_kernels-bookworm.tar.xz" -C "$STAGE/lifted_ko" .
+
         # Static library: relink the oracle's objects into a single .a that
         # exposes the entry point (mirrors the panfrost static-lib packaging).
         LINK_CMD="$(cat build/CMakeFiles/ddk_google_r54p3_compiler.dir/link.txt)"
@@ -214,6 +227,14 @@ jobs:
       with:
         name: ddk_google_r54p3_compiler-bookworm-bundles
         path: out/*.tar.xz
+        retention-days: 5
+
+    - name: Upload lifted kernel archives
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: lifted_ko_kernels-bookworm
+        path: out/lifted_ko_kernels-*.tar.xz
         retention-days: 5
 
     - name: Upload static library
