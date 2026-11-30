@@ -652,7 +652,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.bitfield_r = static_cast<uint8_t>(immr);
             out.bitfield_s = static_cast<uint8_t>(imms);
             uint64_t wmask = 0, tmask = 0;
-            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, true, sf ? 64U : 32U, wmask, tmask);
+            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, true, wmask, tmask);
             out.bitmask = wmask;
             out.wmask = wmask;
             out.tmask = tmask;
@@ -670,7 +670,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.bitfield_r = static_cast<uint8_t>(immr);
             out.bitfield_s = static_cast<uint8_t>(imms);
             uint64_t wmask = 0, tmask = 0;
-            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, false, sf ? 64U : 32U, wmask, tmask);
+            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, false, wmask, tmask);
             out.wmask = wmask;
             out.tmask = tmask;
             return;

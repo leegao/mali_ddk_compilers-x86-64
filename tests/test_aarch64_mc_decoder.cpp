@@ -192,6 +192,28 @@ int main() {
         assert(d_rax1.sub_op == 2U && d_rax1.rd == 4U && d_rax1.rn == 5U && d_rax1.rm == 6U);
     }
 
+
+    // LogicalImm & Bitfield mask decoding (regression test for size/immediate arg order)
+    {
+        // and x0, x1, #0xff => N=1, immr=0, imms=7 => 0x92401c20
+        const auto d_and = dec.decode(0x3050ULL, 0x92401c20U);
+        assert(d_and.valid && d_and.kind == mali_bionic::AArch64OpcodeKind::LogicalImm);
+        assert(d_and.is_64bit && d_and.bitmask == 0xFFULL);
+
+        // ubfx x0, x1, #3, #8 => immr=3, imms=10 => 0xd3432820
+        const auto d_ubfx = dec.decode(0x3054ULL, 0xd3432820U);
+        assert(d_ubfx.valid && d_ubfx.kind == mali_bionic::AArch64OpcodeKind::Bitfield);
+        assert(d_ubfx.is_64bit && d_ubfx.sub_op == 2U);
+        assert(d_ubfx.bitfield_r == 3U && d_ubfx.bitfield_s == 10U);
+        assert(d_ubfx.wmask == 0xFFFFFFFFFFFFFFFFULL && d_ubfx.tmask == 0xFFULL);
+
+        // bfi x0, x1, #8, #8 => immr=56, imms=7 => 0xb3781c20
+        const auto d_bfi = dec.decode(0x3058ULL, 0xb3781c20U);
+        assert(d_bfi.valid && d_bfi.kind == mali_bionic::AArch64OpcodeKind::Bitfield);
+        assert(d_bfi.is_64bit && d_bfi.sub_op == 1U);
+        assert(d_bfi.wmask == 0xFF00ULL && d_bfi.tmask == 0xFFFFFFFFFFFFFFFFULL);
+    }
+
     std::printf("[PASS] test_aarch64_mc_decoder\n");
     return 0;
 }
