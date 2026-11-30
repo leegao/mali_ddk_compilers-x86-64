@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "aarch64/abi_aapcs64.hpp"
 #include "aarch64_mc_decoder.h"
 #include "elf_callgraph.h"
 #include "lifter_config.h"
@@ -20,6 +21,11 @@ namespace mali_bionic {
 /// Lifts AArch64 functions discovered by ELF64LoaderAndCallGraphPass into Horizon
 /// LLVM IR using LLVM's AArch64 MCDisassembler frontend for CFG recovery, PIC jump
 /// table analysis, register-usage tracking, and instruction decoding.
+///
+/// Instruction lifting is structured as a decoupled per-category visitor
+/// (`lift_*` methods consuming `const DecodedAArch64Insn &`) so the IR lifter
+/// never inspects raw instruction bitfields, and all calling-convention register
+/// masks come from `bionic2llvm/aarch64/abi_aapcs64.hpp`.
 class AArch64ToLLVMIRLiftingPass {
 public:
     using IRValue = ultrs::llvm_ir::Value;
@@ -45,6 +51,16 @@ public:
         bool resolved = false;
         bool looks_like_pic_jt = false;
         size_t target_count = 0;
+    };
+
+    /// Per-function lifting state passed to control-flow visitor methods.
+    struct FunctionLiftContext {
+        IRFunction *fn = nullptr;
+        uint64_t faddr = 0;
+        uint64_t end_addr = 0;
+        uint64_t b_stop = 0;
+        uint32_t used_gpr_mask = 0;
+        const std::map<uint64_t, std::vector<uint64_t>> *jtables = nullptr;
     };
 
     const ELF64LoaderAndCallGraphPass &loader;
@@ -109,6 +125,11 @@ public:
     void generateChunkedModules(size_t chunk_limit_bytes, const ChunkCallback &on_chunk);
 
 private:
+    // Register-file & AAPCS64 state-sync helpers
+    void flushState(IRBuilder &builder, uint32_t gpr_mask, bool include_sp,
+                    unsigned vec_count, uint32_t used_gpr_mask);
+    void reloadState(IRBuilder &builder, uint32_t gpr_mask, bool include_sp,
+                     unsigned vec_count, uint32_t used_gpr_mask);
     IRValue loadGpr(unsigned r, bool is64 = true);
     IRValue loadGprOrSp(unsigned r, bool is64 = true);
     void storeGpr(unsigned r, const IRValue &val, bool is64 = true);
@@ -125,9 +146,36 @@ private:
     void emitBionicPltCall(const std::string &sym);
     void emitCallToTarget(uint64_t target_rva, uint64_t pc = 0);
 
-    /// Lifts Group 5 (Scalar FP, AdvSIMD Vector, and ARMv8 Crypto) instructions.
-    /// Implemented in aarch64_ir_lifter_simd.cpp to keep scalar and vector lifting modular.
-    void liftFpOrSimdInsn(const DecodedAArch64Insn &d);
+    // Targeted instruction-category visitor methods (zero raw bit-twiddling)
+    bool lift_instruction(IRBuilder &builder, const DecodedAArch64Insn &inst,
+                          const FunctionLiftContext &ctx, bool &terminated);
+    bool lift_dp_imm(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_branch_sys(IRBuilder &builder, const DecodedAArch64Insn &inst,
+                         const FunctionLiftContext &ctx, bool &terminated);
+    bool lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_ldst(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_ldst_atomic(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_ldst_pair(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_ldst_reg(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_ldst_simd(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_dp_reg(IRBuilder &builder, const DecodedAArch64Insn &inst);
+
+    // Scalar FP, AdvSIMD & Crypto visitors (implemented in aarch64_ir_lifter_simd.cpp)
+    bool lift_fp_simd(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_fp_scalar(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_crypto_sha1(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_crypto_sha3(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_modimm(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_copy(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_shift_imm(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_logical(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_three_same(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_three_same_sat(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_indexed(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_permute(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_misc2(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_across(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_simd_tbl(IRBuilder &builder, const DecodedAArch64Insn &inst);
 };
 
 } // namespace mali_bionic

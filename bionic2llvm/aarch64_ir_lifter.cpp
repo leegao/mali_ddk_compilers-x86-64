@@ -415,9 +415,8 @@ std::vector<uint64_t> AArch64ToLLVMIRLiftingPass::detectPicJumpTable(
                         found_tbl = true;
                         break;
                     }
-                    if (st.w_add == 0 && (w & 0x9F00001FU) == (0x10000000U | st.cur_reg)) {
-                        int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
-                        tbl_addr = static_cast<uint64_t>(static_cast<int64_t>(up) + imm21);
+                    if (st.w_add == 0 && d_up.kind == AArch64OpcodeKind::Adr && d_up.rd == st.cur_reg) {
+                        tbl_addr = d_up.adrTargetRva();
                         found_tbl = true;
                         break;
                     }
@@ -445,31 +444,26 @@ std::vector<uint64_t> AArch64ToLLVMIRLiftingPass::detectPicJumpTable(
         if (!found_tbl && ldrb_pc > faddr) {
             // Linear intra-function fallback for loop-hoisted table base registers
             // whose predecessor chain crosses an earlier switch block.
-            uint32_t lin_add = 0;
+            bool has_lin_add = false;
+            uint64_t lin_add_off = 0;
             unsigned lin_reg = tbl_reg;
             for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr); p -= 4) {
-                uint64_t up = static_cast<uint64_t>(p);
-                uint32_t w = readU32(loader.elf, up);
-                if (lin_add == 0 && (w & 0xFF80001FU) == (0x91000000U | lin_reg)) {
-                    lin_add = w;
-                    lin_reg = (w >> 5) & 0x1FU;
+                const uint64_t up = static_cast<uint64_t>(p);
+                const auto d_up = mc_dec.decode(up, readU32(loader.elf, up));
+                if (!has_lin_add && d_up.kind == AArch64OpcodeKind::AddSubImm &&
+                    d_up.is_64bit && !d_up.is_sub && !d_up.sets_flags && d_up.rd == lin_reg) {
+                    has_lin_add = true;
+                    lin_add_off = d_up.addSubImmValue();
+                    lin_reg = d_up.rn;
                     continue;
                 }
-                if ((w & 0x9F00001FU) == (0x90000000U | lin_reg)) {
-                    int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
-                    uint64_t page = (up & ~0xFFFULL) + static_cast<uint64_t>(imm21 << 12);
-                    uint64_t off12 = 0;
-                    if (lin_add != 0) {
-                        off12 = (lin_add >> 10) & 0xFFFULL;
-                        if (((lin_add >> 22) & 1U) != 0U) off12 <<= 12;
-                    }
-                    tbl_addr = page + off12;
+                if (d_up.kind == AArch64OpcodeKind::Adrp && d_up.rd == lin_reg) {
+                    tbl_addr = d_up.adrpTargetRva() + (has_lin_add ? lin_add_off : 0ULL);
                     found_tbl = true;
                     break;
                 }
-                if (lin_add == 0 && (w & 0x9F00001FU) == (0x10000000U | lin_reg)) {
-                    int64_t imm21 = sext64(((w >> 5) & 0x7FFFFU) << 2 | ((w >> 29) & 3U), 21);
-                    tbl_addr = static_cast<uint64_t>(static_cast<int64_t>(up) + imm21);
+                if (!has_lin_add && d_up.kind == AArch64OpcodeKind::Adr && d_up.rd == lin_reg) {
+                    tbl_addr = d_up.adrTargetRva();
                     found_tbl = true;
                     break;
                 }
@@ -480,37 +474,37 @@ std::vector<uint64_t> AArch64ToLLVMIRLiftingPass::detectPicJumpTable(
         int max_idx = -1;
         unsigned cur_idx_reg = idx_reg;
         for (int64_t p = static_cast<int64_t>(ldrb_pc) - 4; p >= static_cast<int64_t>(faddr) && p >= static_cast<int64_t>(ldrb_pc) - 128; p -= 4) {
-            uint32_t w = readU32(loader.elf, static_cast<uint64_t>(p));
-            if ((w & 0x7F80001FU) == 0x7100001FU && (((w >> 5) & 31U) == cur_idx_reg)) {
-                max_idx = static_cast<int>((w >> 10) & 0xFFFU);
+            const uint64_t up = static_cast<uint64_t>(p);
+            const auto d_up = mc_dec.decode(up, readU32(loader.elf, up));
+            // Match CMP W_idx/X_idx, #imm (SUBS WZR/XZR, Rn, #imm)
+            if (d_up.kind == AArch64OpcodeKind::AddSubImm && d_up.is_sub && d_up.sets_flags &&
+                d_up.rd == 31U && d_up.rn == cur_idx_reg) {
+                max_idx = static_cast<int>(d_up.addSubImmValue());
                 break;
             }
-            // Match AND W_idx/X_idx, src, #mask (logic immediate with immr == 0 and imms < 8)
-            if ((w & 0xFFC0001FU) == (0x12000000U | cur_idx_reg) || (w & 0xFFC0001FU) == (0x92400000U | cur_idx_reg)) {
-                unsigned immr = (w >> 16) & 0x3FU;
-                unsigned imms = (w >> 10) & 0x3FU;
-                if (immr == 0 && imms < 8) {
-                    max_idx = (1 << (imms + 1)) - 1;
-                    break;
-                }
+            // Match AND W_idx/X_idx, src, #mask (logical immediate with immr == 0 and imms < 8)
+            if (d_up.kind == AArch64OpcodeKind::LogicalImm && d_up.sub_op == 0U &&
+                d_up.rd == cur_idx_reg && d_up.bitfield_r == 0U && d_up.bitfield_s < 8U) {
+                max_idx = (1 << (d_up.bitfield_s + 1U)) - 1;
+                break;
             }
             // Follow register copy MOV Wd/Xd, Wm/Xm (ORR Wd/Xd, WZR/XZR, Wm/Xm) or ADD Wd/Xd, Wn/Xn, #0
-            if ((w & 0x7FE0FFE0U) == 0x2A0003E0U && (w & 31U) == cur_idx_reg) {
-                cur_idx_reg = (w >> 16) & 31U;
+            if (d_up.kind == AArch64OpcodeKind::LogicalShift && d_up.sub_op == 1U && !d_up.invert_rhs &&
+                d_up.rn == 31U && d_up.shift_type == 0U && d_up.shift_amount == 0U && d_up.rd == cur_idx_reg) {
+                cur_idx_reg = d_up.rm;
                 continue;
             }
-            if ((w & 0x7FFFFC1FU) == (0x11000000U | cur_idx_reg)) {
-                cur_idx_reg = (w >> 5) & 31U;
+            if (d_up.kind == AArch64OpcodeKind::AddSubImm && !d_up.is_sub && !d_up.sets_flags &&
+                d_up.addSubImmValue() == 0ULL && d_up.rd == cur_idx_reg) {
+                cur_idx_reg = d_up.rn;
                 continue;
             }
-            // Stop scanning if cur_idx_reg is overwritten by an unrelated instruction so we
-            // never match an earlier stale CMP on the same register (e.g., SPIR2LIR::on_Variable).
-            if (insnWritesGpr(w, cur_idx_reg)) {
+            // Stop scanning if cur_idx_reg is overwritten by an unrelated instruction.
+            if (d_up.writesGpr(cur_idx_reg)) {
                 break;
             }
         }
-        int64_t adr_imm = sext64(((w_adr >> 5) & 0x7FFFFU) << 2 | ((w_adr >> 29) & 3U), 21);
-        uint64_t base_addr = static_cast<uint64_t>(static_cast<int64_t>(adr_pc) + adr_imm);
+        const uint64_t base_addr = d_adr.adrTargetRva();
         if (max_idx < 0) {
             // Bounds check was in an earlier BB or implicit via enum/struct field:
             // scan consecutive valid in-function entries in the .rodata jump table.
@@ -568,27 +562,18 @@ std::vector<AArch64ToLLVMIRLiftingPass::JtVerifyFinding> AArch64ToLLVMIRLiftingP
         uint64_t end_addr = faddr + fsize;
         std::set<uint64_t> leaders = {faddr};
         std::vector<uint64_t> br_pcs;
+        const auto &mc_dec = AArch64MCDecoder::instance();
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
-            uint32_t insn = readU32(loader.elf, pc);
-            unsigned top6 = (insn >> 26) & 0x3F;
-            if (top6 == 0x05) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
-                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+            const auto d = mc_dec.decode(pc, readU32(loader.elf, pc));
+            if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) leaders.insert(d.branch_target);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
-            } else if (((insn >> 24) & 0xFF) == 0x54 || ((insn >> 25) & 0x3F) == 0x1A) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64((insn >> 5) & 0x7FFFFU, 19) << 2));
-                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+            } else if (d.is_conditional_branch && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) leaders.insert(d.branch_target);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
-            } else if (((insn >> 25) & 0x3F) == 0x1B) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext64((insn >> 5) & 0x3FFFU, 14) << 2));
-                if (tgt >= faddr && tgt < end_addr) leaders.insert(tgt);
+            } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return) {
+                if (d.kind == AArch64OpcodeKind::IndirectBranch) br_pcs.push_back(pc);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
-            } else if ((insn & 0xFE000000U) == 0xD6000000U) {
-                unsigned opc = (insn >> 21) & 0xF;
-                if (opc == 0 || opc == 2 || opc == 4) {
-                    if (opc == 0) br_pcs.push_back(pc);
-                    if (pc + 4 < end_addr) leaders.insert(pc + 4);
-                }
             }
         }
         if (br_pcs.empty()) return findings;
@@ -599,22 +584,15 @@ std::vector<AArch64ToLLVMIRLiftingPass::JtVerifyFinding> AArch64ToLLVMIRLiftingP
             uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
             if (bend <= bstart) continue;
             uint64_t last_pc = bend - 4;
-            uint32_t insn = readU32(loader.elf, last_pc);
-            unsigned top6 = (insn >> 26) & 0x3F;
+            const auto d = mc_dec.decode(last_pc, readU32(loader.elf, last_pc));
             bool falls_through = true;
-            if (top6 == 0x05) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64(insn & 0x3FFFFFFU, 26) << 2));
-                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
+            if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) preds[d.branch_target].push_back(bstart);
                 falls_through = false;
-            } else if (((insn >> 24) & 0xFF) == 0x54 || ((insn >> 25) & 0x3F) == 0x1A) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x7FFFFU, 19) << 2));
-                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
-            } else if (((insn >> 25) & 0x3F) == 0x1B) {
-                uint64_t tgt = static_cast<uint64_t>(static_cast<int64_t>(last_pc) + (sext64((insn >> 5) & 0x3FFFU, 14) << 2));
-                if (tgt >= faddr && tgt < end_addr) preds[tgt].push_back(bstart);
-            } else if ((insn & 0xFE000000U) == 0xD6000000U) {
-                unsigned opc = (insn >> 21) & 0xF;
-                if (opc == 0 || opc == 4) falls_through = false;
+            } else if (d.is_conditional_branch && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) preds[d.branch_target].push_back(bstart);
+            } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return) {
+                falls_through = false;
             }
             if (falls_through && bend < end_addr) preds[bend].push_back(bstart);
         }
@@ -629,13 +607,15 @@ std::vector<AArch64ToLLVMIRLiftingPass::JtVerifyFinding> AArch64ToLLVMIRLiftingP
                 f.target_count = jt.size();
             } else {
                 // Check if nearby instructions contain both ADR <br_reg> and LDRB/LDRH/LDRSW (indicating a PIC JT whose base resolution failed).
-                unsigned br_reg = (readU32(loader.elf, pc) >> 5) & 0x1FU;
+                const unsigned br_reg = mc_dec.decode(pc, readU32(loader.elf, pc)).rn;
                 bool saw_ldr = false, saw_adr = false;
                 for (uint64_t back = 4; back <= 128 && pc >= faddr + back; back += 4) {
-                    uint32_t w = readU32(loader.elf, pc - back);
-                    if ((w & 0xFFE00C00U) == 0x38600800U || (w & 0xFFE00C00U) == 0x78600800U ||
-                        (w & 0xFFE00C00U) == 0xB8600800U || (w & 0xFFE00C00U) == 0xB8A00800U) saw_ldr = true;
-                    if ((w & 0x9F00001FU) == (0x10000000U | br_reg)) saw_adr = true;
+                    const auto d_back = mc_dec.decode(pc - back, readU32(loader.elf, pc - back));
+                    if (d_back.kind == AArch64OpcodeKind::LoadRegOffset &&
+                        (d_back.mem_access_bytes == 1U || d_back.mem_access_bytes == 2U || d_back.mem_access_bytes == 4U)) {
+                        saw_ldr = true;
+                    }
+                    if (d_back.kind == AArch64OpcodeKind::Adr && d_back.rd == br_reg) saw_adr = true;
                 }
                 f.looks_like_pic_jt = (saw_ldr && saw_adr);
             }
@@ -675,12 +655,822 @@ uint32_t AArch64ToLLVMIRLiftingPass::readInsnResolveVeneer(uint64_t pc) const {
     return insn;
 }
 
+void AArch64ToLLVMIRLiftingPass::flushState(IRBuilder &builder, uint32_t gpr_mask,
+                                            bool include_sp, unsigned vec_count,
+                                            uint32_t used_gpr_mask) {
+    const IRValue cpu = IRValue::cpu_ptr();
+    for (int i = 0; i < 31; ++i) {
+        if ((used_gpr_mask & (1U << i)) && (gpr_mask & (1U << i))) {
+            const IRValue v = builder.CreateLoad(IRType::Int64, reg_x_alloca[i], 8, IROpTag::RawIR, "fv_x");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(i * 8), "fl_x");
+            builder.CreateStore(v, p, 8, IROpTag::CpuRegWrite, {}, 0, i);
+        }
+    }
+    if (include_sp) {
+        const IRValue v = builder.CreateLoad(IRType::Int64, reg_sp_alloca, 8, IROpTag::RawIR, "fv_sp");
+        const IRValue p = builder.CreateGEP_i8(cpu, 248, "fl_sp");
+        builder.CreateStore(v, p, 8, IROpTag::CpuRegWrite, {}, 0, 31);
+    }
+    if (cur_uses_vec) {
+        for (unsigned i = 0; i < vec_count; ++i) {
+            const IRValue v = builder.CreateLoad(IRType::Int128, reg_v_alloca[i], 16, IROpTag::RawIR, "fv_v");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(272 + i * 16), "fl_v");
+            builder.CreateStore(v, p, 16, IROpTag::CpuRegWrite, {}, 0, 64 + static_cast<int>(i));
+        }
+    }
+}
+
+void AArch64ToLLVMIRLiftingPass::reloadState(IRBuilder &builder, uint32_t gpr_mask,
+                                             bool include_sp, unsigned vec_count,
+                                             uint32_t used_gpr_mask) {
+    const IRValue cpu = IRValue::cpu_ptr();
+    for (int i = 0; i < 31; ++i) {
+        if ((used_gpr_mask & (1U << i)) && (gpr_mask & (1U << i))) {
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(i * 8), "rl_x");
+            const IRValue v = builder.CreateLoad(IRType::Int64, p, 8, IROpTag::CpuRegRead, "rv_x", {}, 0, i);
+            builder.CreateStore(v, reg_x_alloca[i], 8);
+        }
+    }
+    if (include_sp) {
+        const IRValue p = builder.CreateGEP_i8(cpu, 248, "rl_sp");
+        const IRValue v = builder.CreateLoad(IRType::Int64, p, 8, IROpTag::CpuRegRead, "rv_sp", {}, 0, 31);
+        builder.CreateStore(v, reg_sp_alloca, 8);
+    }
+    if (cur_uses_vec) {
+        for (unsigned i = 0; i < vec_count; ++i) {
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(272 + i * 16), "rl_v");
+            const IRValue v = builder.CreateLoad(IRType::Int128, p, 16, IROpTag::CpuRegRead, "rv_v", {}, 0, 64 + static_cast<int>(i));
+            builder.CreateStore(v, reg_v_alloca[i], 16);
+        }
+    }
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_instruction(IRBuilder &builder, const DecodedAArch64Insn &inst,
+                                                  const FunctionLiftContext &ctx, bool &terminated) {
+    switch (inst.group) {
+        case AArch64InsnGroup::DataProcImm:
+            return lift_dp_imm(builder, inst);
+        case AArch64InsnGroup::BranchSystem:
+            return lift_branch_sys(builder, inst, ctx, terminated);
+        case AArch64InsnGroup::LoadStoreAtomic:
+            return lift_ldst(builder, inst);
+        case AArch64InsnGroup::DataProcReg:
+            return lift_dp_reg(builder, inst);
+        case AArch64InsnGroup::FpSimd:
+            return lift_fp_simd(builder, inst);
+        default:
+            return false;
+    }
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_dp_imm(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    const unsigned rd = inst.rd;
+    const unsigned rn = inst.rn;
+    const unsigned rm = inst.rm;
+    const bool is64 = inst.is_64bit;
+    const IRType ty_t = intType(is64);
+    const std::string ty = intTyStr(is64);
+
+    switch (inst.kind) {
+        case AArch64OpcodeKind::Adrp:
+        case AArch64OpcodeKind::Adr: {
+            const uint64_t val = cfg.image_base + static_cast<uint64_t>(inst.imm);
+            storeGpr(rd, IRValue::imm_u64(val), true);
+            return true;
+        }
+        case AArch64OpcodeKind::AddSubImm: {
+            const uint64_t imm12 = static_cast<uint64_t>(inst.imm);
+            const IRValue a = loadGprOrSp(rn, is64);
+            const IRValue res = builder.binop(inst.is_sub ? "sub" : "add", ty_t, a, IRValue::imm(ty_t, imm12), "alu");
+            if (inst.sets_flags) {
+                const uint64_t rhs_v = inst.is_sub ? (is64 ? ~imm12 : static_cast<uint32_t>(~imm12)) : imm12;
+                emitFlagsAdd(a, IRValue::imm(ty_t, rhs_v), IRValue::imm(ty_t, inst.is_sub ? 1ULL : 0ULL), res, is64);
+                storeGpr(rd, res, is64);
+            } else {
+                storeGprOrSp(rd, res, is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::LogicalImm: {
+            const uint64_t mval = is64 ? inst.bitmask : static_cast<uint32_t>(inst.bitmask);
+            const IRValue a = loadGpr(rn, is64);
+            const char *op_str = (inst.sub_op == 0U || inst.sub_op == 3U) ? "and" : (inst.sub_op == 1U ? "or" : "xor");
+            const IRValue res = builder.binop(op_str, ty_t, a, IRValue::imm(ty_t, mval), "log");
+            if (inst.sets_flags) {
+                emitFlagsLogic(res, is64);
+                storeGpr(rd, res, is64);
+            } else {
+                storeGprOrSp(rd, res, is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::MoveWide: {
+            const uint64_t imm16 = static_cast<uint64_t>(inst.imm) & 0xFFFFULL;
+            const unsigned hw = inst.shift_amount;
+            if (inst.sub_op == 0U) { // MOVN
+                const uint64_t v = is64 ? ~(imm16 << hw) : static_cast<uint32_t>(~(imm16 << hw));
+                storeGpr(rd, IRValue::imm(ty_t, v), is64);
+            } else if (inst.sub_op == 2U) { // MOVZ
+                const uint64_t v = is64 ? (imm16 << hw) : static_cast<uint32_t>(imm16 << hw);
+                storeGpr(rd, IRValue::imm(ty_t, v), is64);
+            } else if (inst.sub_op == 3U) { // MOVK
+                const IRValue cur = loadGpr(rd, is64);
+                const uint64_t cm = is64 ? ~(0xFFFFULL << hw) : static_cast<uint32_t>(~(0xFFFFULL << hw));
+                const uint64_t iv = is64 ? (imm16 << hw) : static_cast<uint32_t>(imm16 << hw);
+                const IRValue c1 = builder.binop("and", ty_t, cur, IRValue::imm(ty_t, cm), "movk1");
+                const IRValue c2 = builder.binop("or", ty_t, c1, IRValue::imm(ty_t, iv), "movk2");
+                storeGpr(rd, c2, is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::Bitfield: {
+            const uint64_t wmask = is64 ? inst.wmask : static_cast<uint32_t>(inst.wmask);
+            const uint64_t tmask = is64 ? inst.tmask : static_cast<uint32_t>(inst.tmask);
+            const IRValue src = loadGpr(rn, is64);
+            const IRValue rot = emitShiftReg(src, 3U, inst.bitfield_r, is64);
+            const IRValue bot = builder.binop("and", ty_t, rot, IRValue::imm(ty_t, wmask), "bf_bot");
+            if (inst.sub_op == 2U) { // UBFM
+                storeGpr(rd, builder.binop("and", ty_t, bot, IRValue::imm(ty_t, tmask), "ubfm"), is64);
+            } else if (inst.sub_op == 1U) { // BFM
+                const IRValue dst = loadGpr(rd, is64);
+                const uint64_t bmask = wmask & tmask;
+                const uint64_t nbmask = is64 ? ~bmask : static_cast<uint32_t>(~bmask);
+                const IRValue d1 = builder.binop("and", ty_t, dst, IRValue::imm(ty_t, nbmask), "bfm1");
+                const IRValue b1 = builder.binop("and", ty_t, bot, IRValue::imm(ty_t, bmask), "bfm2");
+                storeGpr(rd, builder.binop("or", ty_t, d1, b1, "bfm"), is64);
+            } else { // SBFM
+                const uint64_t ntmask = is64 ? ~tmask : static_cast<uint32_t>(~tmask);
+                const IRValue sh_s = builder.binop("lshr", ty_t, src, IRValue::imm(ty_t, inst.bitfield_s), "sbfm_sh");
+                const IRValue bit_s = builder.binop("and", ty_t, sh_s, IRValue::imm(ty_t, 1), "sbfm_b");
+                const IRValue sext_s = builder.binop("sub", ty_t, IRValue::imm(ty_t, 0), bit_s, "sbfm_sx");
+                const IRValue top = builder.binop("and", ty_t, sext_s, IRValue::imm(ty_t, ntmask), "sbfm_top");
+                const IRValue b1 = builder.binop("and", ty_t, bot, IRValue::imm(ty_t, tmask), "sbfm_bot");
+                storeGpr(rd, builder.binop("or", ty_t, top, b1, "sbfm"), is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::Extract: {
+            const IRValue n_val = loadGpr(rn, is64);
+            const IRValue m_val = loadGpr(rm, is64);
+            if (inst.shift_amount == 0U) {
+                storeGpr(rd, m_val, is64);
+            } else {
+                const IRValue res = builder.CreateCall(
+                    ty_t, "llvm.fshr." + ty, {n_val, m_val, IRValue::imm(ty_t, inst.shift_amount)}, "extr", IROpTag::RawIR);
+                storeGpr(rd, res, is64);
+            }
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    const IRValue cpu = IRValue::cpu_ptr();
+    switch (inst.kind) {
+        case AArch64OpcodeKind::Hint:
+            if (inst.is_pac_bti_hint) {
+                builder.CreateVoidCall("llvm.mali.arm64.hint", {IRValue::imm_i32(inst.imm)});
+            }
+            return true;
+        case AArch64OpcodeKind::Mrs: {
+            const IRValue tp = builder.CreateCall(
+                IRType::Int64, "llvm.mali.arm64.mrs",
+                {cpu, IRValue::imm_i32(static_cast<int64_t>(inst.sys_reg))},
+                "mrs_val", IROpTag::RawIR);
+            storeGpr(inst.rd, tp, true);
+            return true;
+        }
+        case AArch64OpcodeKind::DcZva:
+            builder.CreateVoidCall("llvm.mali.arm64.dc_zva", {loadGpr(inst.rd, true)});
+            return true;
+        case AArch64OpcodeKind::Barrier:
+        case AArch64OpcodeKind::Msr:
+        case AArch64OpcodeKind::Svc:
+        case AArch64OpcodeKind::Brk:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const DecodedAArch64Insn &inst,
+                                                 const FunctionLiftContext &ctx, bool &terminated) {
+    namespace abi = ultrs::aarch64::abi;
+    const uint64_t pc = inst.pc;
+    const IRValue cpu = IRValue::cpu_ptr();
+
+    if ((inst.kind == AArch64OpcodeKind::BranchUncond || inst.kind == AArch64OpcodeKind::BranchLink) &&
+        inst.has_branch_target) {
+        const uint64_t target = inst.branch_target;
+        if (inst.kind == AArch64OpcodeKind::BranchLink) {
+            storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
+            if (loader.closure_plts.count(target)) {
+                emitCallToTarget(target, pc);
+            } else {
+                flushState(builder, abi::kCallFlushGprMask, true, abi::kArgFprCount, ctx.used_gpr_mask);
+                emitCallToTarget(target, pc);
+                reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            }
+            return true;
+        }
+        if (target >= ctx.faddr && target < ctx.end_addr) {
+            builder.CreateBr("bb_" + hex8(target), target);
+        } else {
+            if (loader.closure_plts.count(target)) {
+                emitCallToTarget(target, pc);
+            } else {
+                flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+                emitCallToTarget(target, pc);
+                reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            }
+            builder.CreateBr("exit_ret", ctx.end_addr);
+        }
+        terminated = true;
+        return true;
+    }
+
+    if (inst.is_conditional_branch && inst.has_branch_target) {
+        const uint64_t target = inst.branch_target;
+        IRValue cval;
+        if (inst.kind == AArch64OpcodeKind::BranchCond) {
+            cval = evalCond(inst.cond);
+        } else if (inst.kind == AArch64OpcodeKind::CompareBranch) {
+            const IRType cb_ty = intType(inst.is_64bit);
+            const IRValue v = loadGpr(inst.rd, inst.is_64bit);
+            cval = builder.icmp(inst.is_non_zero_branch ? "ne" : "eq", cb_ty, v, IRValue::imm(cb_ty, 0), "cbz");
+        } else {
+            const IRValue v = loadGpr(inst.rd, true);
+            const IRValue masked = builder.binop("and", IRType::Int64, v, IRValue::imm(IRType::Int64, 1ULL << inst.shift_amount), "tbz_m");
+            cval = builder.icmp(inst.is_non_zero_branch ? "ne" : "eq", IRType::Int64, masked, IRValue::imm(IRType::Int64, 0), "tbz_c");
+        }
+        const std::string fallthrough_lbl = (pc + 4 < ctx.end_addr) ? ("bb_" + hex8(pc + 4)) : "exit_ret";
+        if (target >= ctx.faddr && target < ctx.end_addr) {
+            builder.CreateCondBr(cval, "bb_" + hex8(target), fallthrough_lbl, target, pc + 4);
+        } else {
+            const std::string tc_lbl = "tailcall_" + hex8(pc) + "_" + std::to_string(++tmp_id);
+            builder.CreateCondBr(cval, tc_lbl, fallthrough_lbl, target, pc + 4);
+            IRBasicBlock *tc_bb = ctx.fn->create_block(tc_lbl, pc);
+            builder.set_insert_point(tc_bb);
+            if (loader.closure_plts.count(target)) {
+                emitCallToTarget(target, pc);
+            } else {
+                flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+                emitCallToTarget(target, pc);
+                reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            }
+            builder.CreateBr("exit_ret", ctx.end_addr);
+        }
+        terminated = true;
+        return true;
+    }
+
+    if (inst.kind == AArch64OpcodeKind::Return) {
+        if (inst.is_retaa) {
+            builder.CreateVoidCall("llvm.mali.arm64.retaa", {});
+        }
+        builder.CreateBr("exit_ret", ctx.end_addr);
+        terminated = true;
+        return true;
+    }
+
+    if (inst.kind == AArch64OpcodeKind::IndirectCall) {
+        const IRValue tgt = loadGpr(inst.rn, true);
+        storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
+        flushState(builder, abi::kCallFlushGprMask, true, abi::kArgFprCount, ctx.used_gpr_mask);
+        builder.CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
+        reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+        return true;
+    }
+
+    if (inst.kind == AArch64OpcodeKind::IndirectBranch) {
+        const auto jtit = ctx.jtables ? ctx.jtables->find(pc) : std::map<uint64_t, std::vector<uint64_t>>::const_iterator{};
+        if (ctx.jtables && jtit != ctx.jtables->end()) {
+            stats.jump_tables_lowered++;
+            const IRValue tgt = loadGpr(inst.rn, true);
+            std::vector<std::pair<uint64_t, std::string>> cases;
+            std::set<uint64_t> seen;
+            for (uint64_t t_rva : jtit->second) {
+                if (seen.insert(t_rva).second) {
+                    cases.emplace_back(cfg.image_base + t_rva, "bb_" + hex8(t_rva));
+                }
+            }
+            const std::string def_lbl = "jt_def_" + hex8(pc);
+            builder.CreateSwitch(tgt, def_lbl, cases);
+            IRBasicBlock *def_bb = ctx.fn->create_block(def_lbl, pc);
+            builder.set_insert_point(def_bb);
+            builder.CreateVoidCall("aot_so_warn_jt_miss",
+                                   {IRValue::imm_u64(cfg.image_base + ctx.faddr),
+                                    IRValue::imm_u64(cfg.image_base + pc),
+                                    tgt});
+            flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+            builder.CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
+            reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            builder.CreateBr("exit_ret", ctx.end_addr);
+        } else {
+            const IRValue tgt = loadGpr(inst.rn, true);
+            flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+            builder.CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
+            reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            builder.CreateBr("exit_ret", ctx.end_addr);
+        }
+        terminated = true;
+        return true;
+    }
+
+    return lift_system(builder, inst);
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_ldst(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    switch (inst.kind) {
+        case AArch64OpcodeKind::AtomicCas:
+        case AArch64OpcodeKind::AtomicLse:
+        case AArch64OpcodeKind::AtomicRcpc:
+        case AArch64OpcodeKind::AtomicExcl:
+            return lift_ldst_atomic(builder, inst);
+        case AArch64OpcodeKind::LoadStorePair:
+            return lift_ldst_pair(builder, inst);
+        case AArch64OpcodeKind::LoadImmUnsigned:
+        case AArch64OpcodeKind::StoreImmUnsigned:
+        case AArch64OpcodeKind::LoadRegOffset:
+        case AArch64OpcodeKind::LoadStoreReg:
+            return lift_ldst_reg(builder, inst);
+        case AArch64OpcodeKind::SimdLoadStoreSingle:
+        case AArch64OpcodeKind::SimdLoadStoreMulti:
+            return lift_ldst_simd(builder, inst);
+        default:
+            return false;
+    }
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    stats.atomic_ops_lifted++;
+    const unsigned bytes = inst.mem_access_bytes;
+    const IRType mty_t = intTypeForBytes(bytes);
+
+    if (inst.kind == AArch64OpcodeKind::AtomicCas) {
+        const IRValue addr_val = loadGprOrSp(inst.rn, true);
+        const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "cas_ptr");
+        IRValue cmp_v = loadGpr(inst.rm, bytes == 8U);
+        IRValue new_v = loadGpr(inst.rd, bytes == 8U);
+        if (bytes < 4U) {
+            cmp_v = builder.cast("trunc", cmp_v, mty_t, "cas_ctr");
+            new_v = builder.cast("trunc", new_v, mty_t, "cas_ntr");
+        }
+        IRValue old_v = builder.CreateAtomicCmpXchgVal(mty_t, ptr_v, cmp_v, new_v, bytes);
+        if (inst.rm != 31U) {
+            if (bytes < 4U) old_v = builder.cast("zext", old_v, IRType::Int32, "cas_zx");
+            storeGpr(inst.rm, old_v, bytes == 8U);
+        }
+        return true;
+    }
+
+    if (inst.kind == AArch64OpcodeKind::AtomicLse) {
+        static const char *const kLseRmwOps[] = {
+            "add", "and", "xor", "or", "max", "min", "umax", "umin", "xchg"
+        };
+        const char *rmw_op = (inst.sub_op < 9U) ? kLseRmwOps[inst.sub_op] : "add";
+        const IRValue addr_val = loadGprOrSp(inst.rn, true);
+        const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "lse_ptr");
+        IRValue val = loadGpr(inst.rm, bytes == 8U);
+        if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "lse_tr");
+        if (inst.invert_rhs) val = builder.binop("xor", mty_t, val, IRValue::imm(mty_t, ~0ULL), "lse_inv");
+        IRValue old_v = builder.CreateAtomicRMW(rmw_op, mty_t, ptr_v, val, bytes);
+        if (bytes < 4U) old_v = builder.cast("zext", old_v, IRType::Int32, "lse_zx");
+        storeGpr(inst.rd, old_v, bytes == 8U);
+        return true;
+    }
+
+    if (inst.kind == AArch64OpcodeKind::AtomicRcpc) {
+        const IRValue base_val = loadGprOrSp(inst.rn, true);
+        const IRValue addr_val = builder.binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(inst.imm)), "rcpc_a");
+        const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "rcpc_p");
+        if (inst.sub_op == 0U) {
+            IRValue val = loadGpr(inst.rd, bytes == 8U);
+            if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stlur_tr");
+            builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Release);
+        } else if (inst.sub_op == 1U) {
+            IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            if (bytes < 4U) lv = builder.cast("zext", lv, IRType::Int32, "ldapur_zx");
+            storeGpr(inst.rd, lv, bytes == 8U);
+        } else if (inst.sub_op == 2U && bytes < 8U) {
+            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int64, "ldapurs_sx"), true);
+        } else if (inst.sub_op == 3U && bytes < 4U) {
+            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int32, "ldapursw_sx"), false);
+        }
+        return true;
+    }
+
+    // AtomicExcl: LDAR / STLR / LDAXR / STLXR / LDXR / STXR / LDAPR
+    const IRValue addr_val = loadGprOrSp(inst.rn, true);
+    const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "at_ptr");
+    if (inst.is_load) {
+        IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+        if (bytes < 4U) lv = builder.cast("zext", lv, IRType::Int32, "ldar_zx");
+        storeGpr(inst.rd, lv, bytes == 8U);
+    } else {
+        IRValue val = loadGpr(inst.rd, bytes == 8U);
+        if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stlr_tr");
+        builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Release);
+        if (inst.sub_op == 0U) { // exclusive store status register = 0 (success)
+            storeGpr(inst.rm, IRValue::imm(IRType::Int32, 0), false);
+        }
+    }
+    return true;
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_ldst_pair(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    const IRValue base_val = loadGprOrSp(inst.rn, true);
+    IRValue addr_val = base_val;
+    if (!inst.is_post_index && inst.imm != 0) {
+        addr_val = builder.binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(inst.imm)), "ldp_a");
+    }
+    const unsigned esz = inst.mem_access_bytes;
+    const IRValue addr2_val = builder.binop("add", IRType::Int64, addr_val, IRValue::imm_u64(esz), "ldp_a2");
+    if (!inst.is_vec_mem) {
+        const IRType mty_t = (esz == 4U) ? IRType::Int32 : IRType::Int64;
+        if (inst.is_store) {
+            emitGuestStore(loadGpr(inst.rd, esz == 8U), addr_val, inst.pc, 1);
+            emitGuestStore(loadGpr(inst.rt2, esz == 8U), addr2_val, inst.pc, 1);
+        } else {
+            IRValue v1 = emitGuestLoad(mty_t, addr_val, inst.pc, 1);
+            IRValue v2 = emitGuestLoad(mty_t, addr2_val, inst.pc, 1);
+            if (inst.is_signed_load) { // LDPSW
+                v1 = builder.cast("sext", v1, IRType::Int64, "ldpsw1");
+                v2 = builder.cast("sext", v2, IRType::Int64, "ldpsw2");
+                storeGpr(inst.rd, v1, true);
+                storeGpr(inst.rt2, v2, true);
+            } else {
+                storeGpr(inst.rd, v1, esz == 8U);
+                storeGpr(inst.rt2, v2, esz == 8U);
+            }
+        }
+    } else {
+        const IRType vty_t = intTypeForBytes(esz);
+        if (inst.is_store) {
+            emitGuestStore(loadVec(inst.rd, vty_t), addr_val, inst.pc, 1);
+            emitGuestStore(loadVec(inst.rt2, vty_t), addr2_val, inst.pc, 1);
+        } else {
+            storeVec(inst.rd, emitGuestLoad(vty_t, addr_val, inst.pc, 1));
+            storeVec(inst.rt2, emitGuestLoad(vty_t, addr2_val, inst.pc, 1));
+        }
+    }
+    if (inst.is_writeback) {
+        const IRValue wb = builder.binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(inst.imm)), "wb");
+        storeGprOrSp(inst.rn, wb, true);
+    }
+    return true;
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_ldst_reg(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    const IRValue base_val = loadGprOrSp(inst.rn, true);
+    IRValue addr_val = base_val;
+    IRValue wb_val = base_val;
+    if (inst.addr_mode == AArch64MemAddrMode::UnsignedOffset) {
+        if (inst.imm != 0) {
+            addr_val = builder.binop("add", IRType::Int64, base_val, IRValue::imm_u64(static_cast<uint64_t>(inst.imm)), "addr");
+        }
+    } else if (inst.addr_mode == AArch64MemAddrMode::RegOffset) {
+        const IRValue ext_rm = emitExtendReg(inst.rm, inst.extend_type, inst.shift_amount);
+        addr_val = builder.binop("add", IRType::Int64, base_val, ext_rm, "addr_reg");
+    } else {
+        const IRValue off_val = builder.binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(inst.imm)), "addr_imm9");
+        if (inst.is_post_index) {
+            addr_val = base_val;
+            wb_val = off_val;
+        } else {
+            addr_val = off_val;
+            wb_val = off_val;
+        }
+    }
+
+    const unsigned bytes = inst.mem_access_bytes;
+    const IRType mty_t = intTypeForBytes(bytes);
+    if (!inst.is_vec_mem) {
+        if (inst.is_store) {
+            IRValue val = loadGpr(inst.rd, bytes == 8U);
+            if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "str_tr");
+            emitGuestStore(val, addr_val, inst.pc, 1);
+        } else if (!inst.is_signed_load) {
+            IRValue lv = emitGuestLoad(mty_t, addr_val, inst.pc, 1);
+            if (bytes < 4U) lv = builder.cast("zext", lv, IRType::Int32, "ldr_zx");
+            storeGpr(inst.rd, lv, bytes == 8U);
+        } else if (inst.is_64bit && bytes < 8U) {
+            const IRValue lv = emitGuestLoad(mty_t, addr_val, inst.pc, 1);
+            storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int64, "ldr_sx64"), true);
+        } else if (!inst.is_64bit && bytes < 4U) {
+            const IRValue lv = emitGuestLoad(mty_t, addr_val, inst.pc, 1);
+            storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int32, "ldr_sx32"), false);
+        }
+    } else {
+        if (inst.is_store) {
+            emitGuestStore(loadVec(inst.rd, mty_t), addr_val, inst.pc, 1);
+        } else {
+            storeVec(inst.rd, emitGuestLoad(mty_t, addr_val, inst.pc, 1));
+        }
+    }
+    if (inst.is_writeback) {
+        storeGprOrSp(inst.rn, wb_val, true);
+    }
+    return true;
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_ldst_simd(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    stats.simd_ops_lifted++;
+    const IRValue addr_val = loadGprOrSp(inst.rn, true);
+    const unsigned esz = inst.vec_esize;
+
+    if (inst.kind == AArch64OpcodeKind::SimdLoadStoreSingle) {
+        if (inst.sub_op == 1U) { // LD1R..LD4R replicate
+            const unsigned nregs = inst.vec_nregs;
+            const unsigned active_lanes = inst.vec_lanes;
+            const unsigned total_lanes = 16U / esz;
+            const IRType vty_t = vecIntTypeFor(total_lanes, esz * 8U);
+            const IRType ety_t = intTypeForBytes(esz);
+            for (unsigned ri = 0; ri < nregs; ++ri) {
+                const IRValue cur_addr = (ri == 0U) ? addr_val : builder.CreateAdd(IRType::Int64, addr_val, IRValue::imm_u64(ri * esz));
+                const IRValue elem = emitGuestLoad(ety_t, cur_addr, inst.pc, 1);
+                IRValue vec = IRValue::zero_vec(vty_t);
+                for (unsigned li = 0; li < active_lanes; ++li) {
+                    vec = builder.CreateInsertElement(vty_t, vec, elem, li, "ld1r_v");
+                }
+                storeVec((inst.rd + ri) & 31U, vec, false);
+            }
+            if (inst.is_post_index) {
+                const IRValue delta = (inst.rm == 31U) ? IRValue::imm_u64(nregs * esz) : loadGpr(inst.rm, true);
+                storeGprOrSp(inst.rn, builder.CreateAdd(IRType::Int64, addr_val, delta), true);
+            }
+            return true;
+        }
+        // Single-lane LD1 {vT}[lane]
+        const IRType vty_t = vecIntTypeFor(16U / esz, esz * 8U);
+        const IRType ety_t = intTypeForBytes(esz);
+        const IRValue elem = emitGuestLoad(ety_t, addr_val, inst.pc, 1);
+        const IRValue cur_v = loadVec(inst.rd, vty_t);
+        storeVec(inst.rd, builder.CreateInsertElement(vty_t, cur_v, elem, inst.vec_lane_idx, "ld1_v"), false);
+        if (inst.is_post_index) {
+            const IRValue delta = (inst.rm == 31U) ? IRValue::imm_u64(esz) : loadGpr(inst.rm, true);
+            storeGprOrSp(inst.rn, builder.CreateAdd(IRType::Int64, addr_val, delta), true);
+        }
+        return true;
+    }
+
+    // SimdLoadStoreMulti (LD1..4 / ST1..4)
+    const unsigned reg_bytes = inst.vec_q ? 16U : 8U;
+    const unsigned ld_op = inst.sub_op;
+    unsigned nregs = 1U;
+    bool is_struct = true;
+    if (ld_op == 0x0U) { nregs = 4; is_struct = true; }
+    else if (ld_op == 0x2U) { nregs = 4; is_struct = false; }
+    else if (ld_op == 0x4U) { nregs = 3; is_struct = true; }
+    else if (ld_op == 0x6U) { nregs = 3; is_struct = false; }
+    else if (ld_op == 0x7U) { nregs = 1; is_struct = false; }
+    else if (ld_op == 0x8U) { nregs = 2; is_struct = true; }
+    else if (ld_op == 0xAU) { nregs = 2; is_struct = false; }
+
+    if (!is_struct) {
+        const IRType rty_t = inst.vec_q ? IRType::Int128 : IRType::Int64;
+        for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
+            const unsigned vreg = (inst.rd + r_idx) & 31U;
+            const IRValue ma = builder.binop("add", IRType::Int64, addr_val, IRValue::imm_u64(r_idx * reg_bytes), "ld1_a");
+            if (inst.is_load) {
+                storeVec(vreg, emitGuestLoad(rty_t, ma, inst.pc, 1), !inst.vec_q);
+            } else {
+                emitGuestStore(loadVec(vreg, rty_t), ma, inst.pc, 1);
+            }
+        }
+    } else {
+        const unsigned lanes = reg_bytes / esz;
+        const IRType ety_t = intTypeForBytes(esz);
+        const IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
+        if (inst.is_load) {
+            for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
+                builder.CreateStore(IRValue::imm(IRType::Int128, 0), reg_v_alloca[(inst.rd + r_idx) & 31U], 16);
+            }
+        }
+        for (unsigned lane = 0; lane < lanes; ++lane) {
+            for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
+                const unsigned vreg = (inst.rd + r_idx) & 31U;
+                const unsigned m_off = (lane * nregs + r_idx) * esz;
+                const IRValue ma = builder.binop("add", IRType::Int64, addr_val, IRValue::imm_u64(m_off), "ldn_a");
+                if (inst.is_load) {
+                    const IRValue mv = emitGuestLoad(ety_t, ma, inst.pc, 1);
+                    const IRValue cv = loadVec(vreg, vty_t);
+                    storeVec(vreg, builder.CreateInsertElement(vty_t, cv, mv, lane, "ldn_nv"), !inst.vec_q);
+                } else {
+                    const IRValue cv = loadVec(vreg, vty_t);
+                    emitGuestStore(builder.CreateExtractElement(vty_t, ety_t, cv, lane, "stn_e"), ma, inst.pc, 1);
+                }
+            }
+        }
+    }
+    if (inst.is_post_index) {
+        const IRValue wb = (inst.rm == 31U)
+            ? builder.binop("add", IRType::Int64, addr_val, IRValue::imm_u64(nregs * reg_bytes), "ldst_wb")
+            : builder.binop("add", IRType::Int64, addr_val, loadGpr(inst.rm, true), "ldst_wb");
+        storeGprOrSp(inst.rn, wb, true);
+    }
+    return true;
+}
+
+bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    const unsigned rd = inst.rd;
+    const unsigned rn = inst.rn;
+    const unsigned rm = inst.rm;
+    const unsigned ra = inst.ra;
+    const bool is64 = inst.is_64bit;
+    const IRType ty_t = intType(is64);
+    const std::string ty = intTyStr(is64);
+
+    switch (inst.kind) {
+        case AArch64OpcodeKind::LogicalShift: {
+            const IRValue a = loadGpr(rn, is64);
+            IRValue b = emitShiftReg(loadGpr(rm, is64), inst.shift_type, inst.shift_amount, is64);
+            if (inst.invert_rhs) b = builder.binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "orn");
+            const char *op_str = (inst.sub_op == 0U || inst.sub_op == 3U) ? "and" : (inst.sub_op == 1U ? "or" : "xor");
+            const IRValue res = builder.binop(op_str, ty_t, a, b, "logr");
+            if (inst.sets_flags) emitFlagsLogic(res, is64);
+            storeGpr(rd, res, is64);
+            return true;
+        }
+        case AArch64OpcodeKind::AddSubShift:
+        case AArch64OpcodeKind::AddSubExt: {
+            const bool is_ext = (inst.kind == AArch64OpcodeKind::AddSubExt);
+            IRValue a, b;
+            if (!is_ext) {
+                a = loadGpr(rn, is64);
+                b = emitShiftReg(loadGpr(rm, is64), inst.shift_type, inst.shift_amount, is64);
+            } else {
+                a = loadGprOrSp(rn, is64);
+                const IRValue b64 = emitExtendReg(rm, inst.extend_type, inst.shift_amount);
+                b = is64 ? b64 : builder.cast("trunc", b64, IRType::Int32, "b32");
+            }
+            const IRValue res = builder.binop(inst.is_sub ? "sub" : "add", ty_t, a, b, "addsub");
+            if (inst.sets_flags) {
+                if (inst.is_sub) {
+                    const IRValue nb = builder.binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "nb");
+                    emitFlagsAdd(a, nb, IRValue::imm(ty_t, 1), res, is64);
+                } else {
+                    emitFlagsAdd(a, b, IRValue::imm(ty_t, 0), res, is64);
+                }
+                storeGpr(rd, res, is64);
+            } else if (is_ext) {
+                storeGprOrSp(rd, res, is64);
+            } else {
+                storeGpr(rd, res, is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::AddSubCarry: {
+            const IRValue a = loadGpr(rn, is64);
+            IRValue b = loadGpr(rm, is64);
+            if (inst.is_sub) b = builder.binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "sbc_nb");
+            const IRValue fc = builder.CreateLoad(IRType::Int1, flag_c_alloca, 1, IROpTag::CpuRegRead, "adc_c", {}, 0, 32);
+            const IRValue cin = builder.cast("zext", fc, ty_t, "adc_cin");
+            const IRValue ab = builder.binop("add", ty_t, a, b, "adc_ab");
+            const IRValue res = builder.binop("add", ty_t, ab, cin, "adc_r");
+            if (inst.sets_flags) emitFlagsAdd(a, b, cin, res, is64);
+            storeGpr(rd, res, is64);
+            return true;
+        }
+        case AArch64OpcodeKind::CondCompare: {
+            const IRValue c_ok = evalCond(inst.cond);
+            const IRValue a = loadGpr(rn, is64);
+            const IRValue b = inst.is_imm_rhs ? IRValue::imm(ty_t, static_cast<uint64_t>(inst.imm)) : loadGpr(rm, is64);
+            const IRValue res = builder.binop(inst.is_sub ? "sub" : "add", ty_t, a, b, "ccmp_r");
+            if (inst.is_sub) {
+                const IRValue nb = builder.binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "ccmp_nb");
+                emitFlagsAdd(a, nb, IRValue::imm(ty_t, 1), res, is64);
+            } else {
+                emitFlagsAdd(a, b, IRValue::imm(ty_t, 0), res, is64);
+            }
+            const unsigned nzcv = static_cast<unsigned>(inst.imm2) & 0xFU;
+            const IRValue fn_v = builder.CreateLoad(IRType::Int1, flag_n_alloca, 1, IROpTag::CpuRegRead, "cc_n", {}, 0, 32);
+            const IRValue fz_v = builder.CreateLoad(IRType::Int1, flag_z_alloca, 1, IROpTag::CpuRegRead, "cc_z", {}, 0, 32);
+            const IRValue fc_v = builder.CreateLoad(IRType::Int1, flag_c_alloca, 1, IROpTag::CpuRegRead, "cc_c", {}, 0, 32);
+            const IRValue fv_v = builder.CreateLoad(IRType::Int1, flag_v_alloca, 1, IROpTag::CpuRegRead, "cc_v", {}, 0, 32);
+            builder.CreateStore(builder.select(IRType::Int1, c_ok, fn_v, IRValue::imm(IRType::Int1, (nzcv >> 3) & 1U), "s_n"), flag_n_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
+            builder.CreateStore(builder.select(IRType::Int1, c_ok, fz_v, IRValue::imm(IRType::Int1, (nzcv >> 2) & 1U), "s_z"), flag_z_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
+            builder.CreateStore(builder.select(IRType::Int1, c_ok, fc_v, IRValue::imm(IRType::Int1, (nzcv >> 1) & 1U), "s_c"), flag_c_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
+            builder.CreateStore(builder.select(IRType::Int1, c_ok, fv_v, IRValue::imm(IRType::Int1, nzcv & 1U), "s_v"), flag_v_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
+            return true;
+        }
+        case AArch64OpcodeKind::CondSelect: {
+            const IRValue c_ok = evalCond(inst.cond);
+            const IRValue t_val = loadGpr(rn, is64);
+            IRValue f_val = loadGpr(rm, is64);
+            if (inst.invert_rhs) f_val = builder.binop("xor", ty_t, f_val, IRValue::imm(ty_t, ~0ULL), "csinv");
+            if (inst.sub_op != 0U) f_val = builder.binop("add", ty_t, f_val, IRValue::imm(ty_t, 1), "csinc");
+            storeGpr(rd, builder.select(ty_t, c_ok, t_val, f_val, "csel"), is64);
+            return true;
+        }
+        case AArch64OpcodeKind::Dp2Src: {
+            const IRValue n = loadGpr(rn, is64);
+            const IRValue m = loadGpr(rm, is64);
+            const unsigned opcode2 = inst.sub_op;
+            if (opcode2 == 0x02U) { // UDIV
+                const IRValue iz = builder.icmp("eq", ty_t, m, IRValue::imm(ty_t, 0), "udiv_z");
+                const IRValue sm = builder.select(ty_t, iz, IRValue::imm(ty_t, 1), m, "udiv_m");
+                const IRValue q = builder.CreateUDiv(ty_t, n, sm);
+                storeGpr(rd, builder.select(ty_t, iz, IRValue::imm(ty_t, 0), q, "udiv_r"), is64);
+            } else if (opcode2 == 0x03U) { // SDIV
+                const uint64_t min_u = is64 ? 0x8000000000000000ULL : 0xFFFFFFFF80000000ULL;
+                const IRValue int_min = IRValue::imm(ty_t, min_u);
+                const IRValue iz = builder.icmp("eq", ty_t, m, IRValue::imm(ty_t, 0), "sdiv_z");
+                const IRValue imin = builder.icmp("eq", ty_t, n, int_min, "sdiv_min");
+                const IRValue im1 = builder.icmp("eq", ty_t, m, IRValue::imm(ty_t, ~0ULL), "sdiv_m1");
+                const IRValue iovf = builder.binop("and", IRType::Int1, imin, im1, "sdiv_ovf");
+                const IRValue bad = builder.binop("or", IRType::Int1, iz, iovf, "sdiv_bad");
+                const IRValue sm = builder.select(ty_t, bad, IRValue::imm(ty_t, 1), m, "sdiv_m");
+                const IRValue q = builder.CreateSDiv(ty_t, n, sm);
+                const IRValue r1 = builder.select(ty_t, iovf, int_min, q, "sdiv_r1");
+                storeGpr(rd, builder.select(ty_t, iz, IRValue::imm(ty_t, 0), r1, "sdiv_r"), is64);
+            } else if (opcode2 >= 0x08U && opcode2 <= 0x0BU) {
+                const unsigned mask = is64 ? 63U : 31U;
+                const IRValue sh_amt = builder.binop("and", ty_t, m, IRValue::imm(ty_t, mask), "sh_amt");
+                IRValue res;
+                if (opcode2 == 0x08U) res = builder.CreateShl(ty_t, n, sh_amt);
+                else if (opcode2 == 0x09U) res = builder.CreateLShr(ty_t, n, sh_amt);
+                else if (opcode2 == 0x0AU) res = builder.CreateAShr(ty_t, n, sh_amt);
+                else res = builder.CreateCall(ty_t, "llvm.fshr." + ty, {n, n, sh_amt}, "shv", IROpTag::RawIR);
+                storeGpr(rd, res, is64);
+            }
+            return true;
+        }
+        case AArch64OpcodeKind::Dp1Src: {
+            const IRValue n = loadGpr(rn, is64);
+            const unsigned opcode2 = inst.sub_op;
+            IRValue res;
+            if (opcode2 == 0x00U) { // RBIT
+                res = builder.CreateCall(ty_t, "llvm.bitreverse." + ty, {n}, "rbit", IROpTag::RawIR);
+            } else if (opcode2 == 0x01U) { // REV16 (swap bytes within each 16-bit halfword)
+                const uint64_t lo_m = is64 ? 0x00FF00FF00FF00FFULL : 0x00FF00FFULL;
+                const uint64_t hi_m = is64 ? 0xFF00FF00FF00FF00ULL : 0xFF00FF00ULL;
+                const IRValue lo = builder.binop("shl", ty_t, builder.binop("and", ty_t, n, IRValue::imm(ty_t, lo_m), "r16_lo"), IRValue::imm(ty_t, 8), "r16_shl");
+                const IRValue hi = builder.binop("lshr", ty_t, builder.binop("and", ty_t, n, IRValue::imm(ty_t, hi_m), "r16_hi"), IRValue::imm(ty_t, 8), "r16_shr");
+                res = builder.binop("or", ty_t, lo, hi, "rev16");
+            } else if (opcode2 == 0x02U && is64) { // REV32 (64-bit: swap bytes within each 32-bit half)
+                const IRValue sw = builder.CreateCall(IRType::Int64, "llvm.bswap.i64", {n}, "r32_sw", IROpTag::RawIR);
+                res = builder.CreateCall(IRType::Int64, "llvm.fshr.i64", {sw, sw, IRValue::imm(IRType::Int64, 32)}, "rev32", IROpTag::RawIR);
+            } else if (opcode2 == 0x02U || opcode2 == 0x03U) { // REV (32-bit or 64-bit full bswap)
+                res = builder.CreateCall(ty_t, "llvm.bswap." + ty, {n}, "rev", IROpTag::RawIR);
+            } else if (opcode2 == 0x04U) { // CLZ
+                res = builder.CreateCall(ty_t, "llvm.ctlz." + ty, {n, IRValue::imm(IRType::Int1, 0)}, "clz", IROpTag::RawIR);
+            } else if (opcode2 == 0x05U) { // CLS (count leading sign bits = ctlz(n ^ (n >>s (W-1))) - 1)
+                const IRValue sign = builder.binop("ashr", ty_t, n, IRValue::imm(ty_t, is64 ? 63U : 31U), "cls_s");
+                const IRValue x = builder.binop("xor", ty_t, n, sign, "cls_x");
+                const IRValue lz = builder.CreateCall(ty_t, "llvm.ctlz." + ty, {x, IRValue::imm(IRType::Int1, 0)}, "cls_lz", IROpTag::RawIR);
+                res = builder.binop("sub", ty_t, lz, IRValue::imm(ty_t, 1), "cls");
+            } else {
+                res = builder.binop("add", ty_t, n, IRValue::imm(ty_t, 0), "dp1");
+            }
+            storeGpr(rd, res, is64);
+            return true;
+        }
+        case AArch64OpcodeKind::Dp3Src: {
+            if (inst.sub_op2 == 0U && inst.sub_op == 0U) { // MADD / MSUB
+                const IRValue a = loadGpr(ra, is64);
+                const IRValue n = loadGpr(rn, is64);
+                const IRValue m = loadGpr(rm, is64);
+                const IRValue pr = builder.binop("mul", ty_t, n, m, "mul");
+                storeGpr(rd, builder.binop(inst.is_sub ? "sub" : "add", ty_t, a, pr, "madd"), is64);
+            } else if (inst.sub_op2 == 0U && (inst.sub_op == 1U || inst.sub_op == 5U)) { // SMADDL / UMADDL
+                const IRValue a = loadGpr(ra, true);
+                const IRValue n32 = loadGpr(rn, false);
+                const IRValue m32 = loadGpr(rm, false);
+                const char *ext_op = (inst.sub_op == 1U) ? "sext" : "zext";
+                const IRValue n64 = builder.cast(ext_op, n32, IRType::Int64, "m_n");
+                const IRValue m64 = builder.cast(ext_op, m32, IRType::Int64, "m_m");
+                const IRValue pr = builder.binop("mul", IRType::Int64, n64, m64, "m_p");
+                storeGpr(rd, builder.binop(inst.is_sub ? "sub" : "add", IRType::Int64, a, pr, "maddl"), true);
+            } else if (inst.sub_op2 == 0U && (inst.sub_op == 2U || inst.sub_op == 6U)) { // SMULH / UMULH
+                const IRValue n64 = loadGpr(rn, true);
+                const IRValue m64 = loadGpr(rm, true);
+                const char *ext_op = (inst.sub_op == 2U) ? "sext" : "zext";
+                const IRValue n128 = builder.cast(ext_op, n64, IRType::Int128, "mh_n");
+                const IRValue m128 = builder.cast(ext_op, m64, IRType::Int128, "mh_m");
+                const IRValue p128 = builder.binop("mul", IRType::Int128, n128, m128, "mh_p");
+                const IRValue sh128 = builder.binop("lshr", IRType::Int128, p128, IRValue::imm(IRType::Int128, 64), "mh_s");
+                storeGpr(rd, builder.cast("trunc", sh128, IRType::Int64, "mulh"), true);
+            }
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
 void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFunction *fn) {
+        (void)M;
+        namespace abi = ultrs::aarch64::abi;
+        stats.total_functions++;
         uint64_t fsize = loader.getFuncExtent(faddr);
         if (fsize == 0) fsize = 4;
-        uint64_t end_addr = faddr + fsize;
+        const uint64_t end_addr = faddr + fsize;
 
-        // Discover Basic Blocks, PIC Jump Tables, and Register Usage via LLVM MCDisassembler.
         const auto &mc_dec = AArch64MCDecoder::instance();
         const size_t num_insns = static_cast<size_t>((end_addr - faddr) / 4);
         std::vector<DecodedAArch64Insn> decoded_insns;
@@ -689,7 +1479,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         std::set<uint64_t> leaders = {faddr};
         std::vector<uint64_t> br_pcs;
         bool uses_vec = false;
-        uint32_t used_gpr_mask = (1U << 0) | (1U << 30);
+        uint32_t used_gpr_mask = (1U << ultrs::aarch64::regs::X0) | (1U << ultrs::aarch64::regs::LR);
 
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
             const uint32_t insn = readInsnResolveVeneer(pc);
@@ -700,52 +1490,42 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                 uses_vec = true;
             }
             used_gpr_mask |= (d.gpr_def_mask | d.gpr_use_mask) & 0x7FFFFFFFU;
-            if (!d.valid) {
-                const unsigned r0 = insn & 0x1FU, r1 = (insn >> 5) & 0x1FU,
-                               r2 = (insn >> 10) & 0x1FU, r3 = (insn >> 16) & 0x1FU;
-                if (r0 < 31) used_gpr_mask |= (1U << r0);
-                if (r1 < 31) used_gpr_mask |= (1U << r1);
-                if (r2 < 31) used_gpr_mask |= (1U << r2);
-                if (r3 < 31) used_gpr_mask |= (1U << r3);
-            }
 
             if (d.kind == AArch64OpcodeKind::BranchLink || d.kind == AArch64OpcodeKind::BranchUncond) {
                 if (d.has_branch_target && loader.closure_plts.count(d.branch_target)) {
-                    used_gpr_mask |= 0x1FFU;
+                    used_gpr_mask |= abi::kArgGprMask;
                 }
             }
 
-            if (d.kind == AArch64OpcodeKind::BranchUncond || d.is_conditional_branch) {
-                if (d.has_branch_target && d.branch_target >= faddr && d.branch_target < end_addr) {
-                    leaders.insert(d.branch_target);
-                }
+            if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) leaders.insert(d.branch_target);
+                if (pc + 4 < end_addr) leaders.insert(pc + 4);
+            } else if (d.is_conditional_branch && d.has_branch_target) {
+                if (d.branch_target >= faddr && d.branch_target < end_addr) leaders.insert(d.branch_target);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
             } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return) {
                 if (d.kind == AArch64OpcodeKind::IndirectBranch) br_pcs.push_back(pc);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
             }
         }
+        cur_uses_vec = uses_vec;
 
-        std::map<uint64_t, std::vector<uint64_t>> jtables;
+        // Build CFG predecessor map for multi-BB jump table recovery.
+        std::vector<uint64_t> cfg_leaders(leaders.begin(), leaders.end());
+        std::map<uint64_t, std::vector<uint64_t>> preds;
         if (!br_pcs.empty()) {
-            std::vector<uint64_t> cfg_leaders(leaders.begin(), leaders.end());
-            std::map<uint64_t, std::vector<uint64_t>> preds;
             for (size_t i = 0; i < cfg_leaders.size(); ++i) {
-                uint64_t bstart = cfg_leaders[i];
-                uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
+                const uint64_t bstart = cfg_leaders[i];
+                const uint64_t bend = (i + 1 < cfg_leaders.size()) ? cfg_leaders[i + 1] : end_addr;
                 if (bend <= bstart) continue;
-                uint64_t last_pc = bend - 4;
+                const uint64_t last_pc = bend - 4;
                 const auto &d = decoded_insns[static_cast<size_t>((last_pc - faddr) / 4)];
                 bool falls_through = true;
-                if (d.kind == AArch64OpcodeKind::BranchUncond) {
-                    if (d.has_branch_target && d.branch_target >= faddr && d.branch_target < end_addr) {
-                        preds[d.branch_target].push_back(bstart);
-                    }
+                if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
+                    if (d.branch_target >= faddr && d.branch_target < end_addr) preds[d.branch_target].push_back(bstart);
                     falls_through = false;
-                } else if (d.is_conditional_branch) {
-                    if (d.has_branch_target && d.branch_target >= faddr && d.branch_target < end_addr) {
-                        preds[d.branch_target].push_back(bstart);
-                    }
+                } else if (d.is_conditional_branch && d.has_branch_target) {
+                    if (d.branch_target >= faddr && d.branch_target < end_addr) preds[d.branch_target].push_back(bstart);
                 } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return) {
                     falls_through = false;
                 }
@@ -753,94 +1533,59 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                     preds[bend].push_back(bstart);
                 }
             }
-            for (uint64_t pc : br_pcs) {
-                auto jt = detectPicJumpTable(faddr, end_addr, pc, cfg_leaders, preds);
-                if (!jt.empty()) {
-                    jtables[pc] = jt;
-                    for (uint64_t t : jt) leaders.insert(t);
-                }
+        }
+
+        std::map<uint64_t, std::vector<uint64_t>> jtables;
+        for (uint64_t bpc : br_pcs) {
+            auto tgts = detectPicJumpTable(faddr, end_addr, bpc, cfg_leaders, preds);
+            if (!tgts.empty()) {
+                jtables[bpc] = tgts;
+                for (uint64_t t : tgts) leaders.insert(t);
             }
         }
-        std::vector<uint64_t> sorted_leaders(leaders.begin(), leaders.end());
-        cur_uses_vec = uses_vec;
+
+        const std::vector<uint64_t> sorted_leaders(leaders.begin(), leaders.end());
         IRBasicBlock *entry_bb = fn->create_block("entry", faddr);
         B = std::make_unique<IRBuilder>(fn, entry_bb);
-        IRValue cpu = IRValue::cpu_ptr();
-        for (unsigned r = 0; r < 31; ++r) {
-            if ((used_gpr_mask >> r) & 1U) {
-                reg_x_alloca[r] = B->CreateNamedAlloca(IRType::Int64, "reg_x" + std::to_string(r), 8);
+
+        for (int i = 0; i < 31; ++i) {
+            if (used_gpr_mask & (1U << i)) {
+                reg_x_alloca[i] = B->CreateNamedAlloca(IRType::Int64, "reg_x" + std::to_string(i), 8);
+            } else {
+                reg_x_alloca[i] = IRValue();
             }
         }
         reg_sp_alloca = B->CreateNamedAlloca(IRType::Int64, "reg_sp", 8);
         if (uses_vec) {
-            for (unsigned r = 0; r < 32; ++r) {
-                reg_v_alloca[r] = B->CreateNamedAlloca(IRType::Int128, "reg_v" + std::to_string(r), 16);
+            for (int i = 0; i < 32; ++i) {
+                reg_v_alloca[i] = B->CreateNamedAlloca(IRType::Int128, "reg_v" + std::to_string(i), 16);
             }
+        } else {
+            for (int i = 0; i < 32; ++i) reg_v_alloca[i] = IRValue();
         }
         flag_n_alloca = B->CreateNamedAlloca(IRType::Int1, "flag_n", 1);
         flag_z_alloca = B->CreateNamedAlloca(IRType::Int1, "flag_z", 1);
         flag_c_alloca = B->CreateNamedAlloca(IRType::Int1, "flag_c", 1);
         flag_v_alloca = B->CreateNamedAlloca(IRType::Int1, "flag_v", 1);
+        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_n_alloca, 1);
+        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_z_alloca, 1);
+        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_c_alloca, 1);
+        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_v_alloca, 1);
 
-        auto reloadState = [&](uint32_t gpr_mask, bool include_sp, unsigned vec_count) {
-            for (unsigned r = 0; r < 31; ++r) {
-                if (!((used_gpr_mask & gpr_mask) >> r & 1U)) continue;
-                IRValue p = B->CreateGEP_i8(cpu, static_cast<int64_t>(r * 8), "rl_x");
-                IRValue v = B->CreateLoad(IRType::Int64, p, 8, IROpTag::RawIR, "rv_x");
-                B->CreateStore(v, reg_x_alloca[r], 8, IROpTag::CpuRegWrite, {}, 0, static_cast<int>(r));
-            }
-            if (include_sp) {
-                IRValue psp = B->CreateGEP_i8(cpu, 248, "rl_sp");
-                IRValue vsp = B->CreateLoad(IRType::Int64, psp, 8, IROpTag::RawIR, "rv_sp");
-                B->CreateStore(vsp, reg_sp_alloca, 8, IROpTag::CpuRegWrite, {}, 0, 31);
-            }
-            if (uses_vec && vec_count > 0) {
-                for (unsigned r = 0; r < vec_count; ++r) {
-                    IRValue pv = B->CreateGEP_i8(cpu, static_cast<int64_t>(272 + r * 16), "rl_v");
-                    IRValue vv = B->CreateLoad(IRType::Int128, pv, 16, IROpTag::RawIR, "rv_v");
-                    B->CreateStore(vv, reg_v_alloca[r], 16, IROpTag::CpuRegWrite, {}, 0, 64 + static_cast<int>(r));
-                }
-            }
-        };
+        reloadState(*B, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, used_gpr_mask);
 
-        auto flushState = [&](uint32_t gpr_mask, bool include_sp, unsigned vec_count) {
-            for (unsigned r = 0; r < 31; ++r) {
-                if (!((used_gpr_mask & gpr_mask) >> r & 1U)) continue;
-                IRValue v = B->CreateLoad(IRType::Int64, reg_x_alloca[r], 8, IROpTag::CpuRegRead, "fv_x", {}, 0, static_cast<int>(r));
-                IRValue p = B->CreateGEP_i8(cpu, static_cast<int64_t>(r * 8), "fl_x");
-                B->CreateStore(v, p, 8);
-            }
-            if (include_sp) {
-                IRValue vsp = B->CreateLoad(IRType::Int64, reg_sp_alloca, 8, IROpTag::CpuRegRead, "fv_sp", {}, 0, 31);
-                IRValue psp = B->CreateGEP_i8(cpu, 248, "fl_sp");
-                B->CreateStore(vsp, psp, 8);
-            }
-            if (uses_vec && vec_count > 0) {
-                for (unsigned r = 0; r < vec_count; ++r) {
-                    IRValue vv = B->CreateLoad(IRType::Int128, reg_v_alloca[r], 16, IROpTag::CpuRegRead, "fv_v", {}, 0, 64 + static_cast<int>(r));
-                    IRValue pv = B->CreateGEP_i8(cpu, static_cast<int64_t>(272 + r * 16), "fl_v");
-                    B->CreateStore(vv, pv, 16);
-                }
-            }
-        };
-
-        reloadState(0x7FFF01FFU, true, 16);
-        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_n_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_z_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_c_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-        B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_v_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
+        const IRValue cpu = IRValue::cpu_ptr();
         if (cfg.is_jit_module) {
-            B->CreateVoidCall("mali_jit_on_enter",
-                              {cpu, IRValue::imm_u64(faddr)});
+            B->CreateVoidCall("mali_jit_on_enter", {cpu, IRValue::imm_u64(faddr)});
         }
         std::string bb_trace_flag_reg;
         if (instrument_calls) {
             B->CreateVoidCall("aot_so_trace_fn_enter",
                               {cpu, IRValue::imm_u64(cfg.image_base + faddr),
                                IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
-            std::string tr_val = fn->next_reg("bb_tr_v");
-            std::string tr_eq  = fn->next_reg("bb_tr_eq");
-            std::string tr_all = fn->next_reg("bb_tr_all");
+            const std::string tr_val = fn->next_reg("bb_tr_v");
+            const std::string tr_eq  = fn->next_reg("bb_tr_eq");
+            const std::string tr_all = fn->next_reg("bb_tr_all");
             bb_trace_flag_reg  = fn->next_reg("bb_tr_on");
             B->emit_raw(tr_val + " = load i64, ptr @g_aot_so_trace_bb_target, align 8");
             B->emit_raw(tr_eq + " = icmp eq i64 " + tr_val + ", " + std::to_string(cfg.image_base + faddr));
@@ -849,18 +1594,26 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         }
         B->CreateBr("bb_" + hex8(faddr), faddr);
 
+        FunctionLiftContext ctx;
+        ctx.fn = fn;
+        ctx.faddr = faddr;
+        ctx.end_addr = end_addr;
+        ctx.used_gpr_mask = used_gpr_mask;
+        ctx.jtables = &jtables;
+
         for (size_t bi = 0; bi < sorted_leaders.size(); ++bi) {
-            uint64_t b_start = sorted_leaders[bi];
-            uint64_t b_stop = (bi + 1 < sorted_leaders.size()) ? sorted_leaders[bi + 1] : end_addr;
+            const uint64_t b_start = sorted_leaders[bi];
+            const uint64_t b_stop = (bi + 1 < sorted_leaders.size()) ? sorted_leaders[bi + 1] : end_addr;
+            ctx.b_stop = b_stop;
             IRBasicBlock *cur_bb = fn->create_block("bb_" + hex8(b_start), b_start);
             B->set_insert_point(cur_bb);
-            if (instrument_calls && !bb_trace_flag_reg.empty()) {
-                std::string tr_lbl   = "bb_" + hex8(b_start) + "_tr";
-                std::string body_lbl = "bb_" + hex8(b_start) + "_body";
+            if (instrument_calls) {
+                const std::string tr_lbl = "bb_" + hex8(b_start) + "_tr";
+                const std::string body_lbl = "bb_" + hex8(b_start) + "_body";
                 B->emit_raw("br i1 " + bb_trace_flag_reg + ", label %" + tr_lbl + ", label %" + body_lbl, IROpTag::CondBranch);
                 IRBasicBlock *tr_bb = fn->create_block(tr_lbl, b_start);
                 B->set_insert_point(tr_bb);
-                flushState(0x00000003U, true, 0);
+                flushState(*B, abi::kTraceGprMask, true, 0, used_gpr_mask);
                 B->CreateVoidCall("aot_so_trace_bb",
                                   {cpu, IRValue::imm_u64(cfg.image_base + faddr),
                                    IRValue::imm_u64(cfg.image_base + b_start)});
@@ -868,804 +1621,13 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                 cur_bb = fn->create_block(body_lbl, b_start);
                 B->set_insert_point(cur_bb);
             }
+
             bool terminated = false;
-
             for (uint64_t pc = b_start; pc < b_stop; pc += 4) {
-                const auto &d = decoded_insns[static_cast<size_t>((pc - faddr) / 4)];
-                const uint32_t insn = d.raw_word;
-                B->emit_guest_marker(pc, insn);
                 stats.total_instructions++;
-                if (insn == 0) {
-                    B->CreateBr("exit_ret", end_addr);
-                    terminated = true;
-                    break;
-                }
-                unsigned op0 = (insn >> 25) & 0xF;
-                unsigned rd = insn & 0x1F;
-                unsigned rn = (insn >> 5) & 0x1F;
-                unsigned rm = (insn >> 16) & 0x1F;
-                unsigned ra = (insn >> 10) & 0x1F;
-                unsigned sf = (insn >> 31) & 1;
-                bool is64 = (sf == 1);
-                IRType ty_t = intType(is64);
-                std::string ty = is64 ? "i64" : "i32";
-
-                // Data Processing -- Immediate (decoded via LLVM MCDisassembler)
-                if (d.group == AArch64InsnGroup::DataProcImm || (op0 & 0xE) == 0x8) {
-                    unsigned subop = (insn >> 23) & 0x7;
-                    if (d.kind == AArch64OpcodeKind::Adrp || d.kind == AArch64OpcodeKind::Adr) {
-                        const uint64_t val = cfg.image_base +
-                            (d.kind == AArch64OpcodeKind::Adrp ? d.adrpTargetRva() : d.adrTargetRva());
-                        storeGpr(d.operandRegIndex(0), IRValue::imm_u64(val), true);
-                    } else if (d.kind == AArch64OpcodeKind::AddSubImm) {
-                        const uint64_t imm12 = d.addSubImmValue();
-                        const bool op_sub = d.is_sub;
-                        const bool set_s = d.sets_flags;
-                        const bool imm_is64 = d.is_64bit;
-                        const IRType imm_ty = intType(imm_is64);
-                        IRValue a = loadGprOrSp(d.operandRegIndex(1), imm_is64);
-                        IRValue res = B->binop(op_sub ? "sub" : "add", imm_ty, a, IRValue::imm(imm_ty, imm12), "alu");
-                        if (set_s) {
-                            uint64_t rhs_v = op_sub ? (imm_is64 ? ~imm12 : static_cast<uint32_t>(~imm12)) : imm12;
-                            emitFlagsAdd(a, IRValue::imm(imm_ty, rhs_v), IRValue::imm(imm_ty, op_sub ? 1ULL : 0ULL), res, imm_is64);
-                            storeGpr(d.operandRegIndex(0), res, imm_is64);
-                        } else {
-                            storeGprOrSp(d.operandRegIndex(0), res, imm_is64);
-                        }
-                    } else if (subop == 4) {
-                        unsigned opc = (insn >> 29) & 3;
-                        auto masks = decodeBitMasks(sf, (insn >> 22) & 1, (insn >> 10) & 0x3F, (insn >> 16) & 0x3F);
-                        uint64_t mval = is64 ? masks.first : static_cast<uint32_t>(masks.first);
-                        IRValue a = loadGpr(rn, is64);
-                        const char *op_str = (opc == 0 || opc == 3) ? "and" : (opc == 1 ? "or" : "xor");
-                        IRValue res = B->binop(op_str, ty_t, a, IRValue::imm(ty_t, mval), "log");
-                        if (opc == 3) {
-                            emitFlagsLogic(res, is64);
-                            storeGpr(rd, res, is64);
-                        } else {
-                            storeGprOrSp(rd, res, is64);
-                        }
-                    } else if (subop == 5) {
-                        unsigned opc = (insn >> 29) & 3;
-                        unsigned hw = ((insn >> 21) & 3) * 16;
-                        uint64_t imm16 = (insn >> 5) & 0xFFFFULL;
-                        if (opc == 0) {
-                            uint64_t v = is64 ? ~(imm16 << hw) : static_cast<uint32_t>(~(imm16 << hw));
-                            storeGpr(rd, IRValue::imm(ty_t, v), is64);
-                        } else if (opc == 2) {
-                            uint64_t v = is64 ? (imm16 << hw) : static_cast<uint32_t>(imm16 << hw);
-                            storeGpr(rd, IRValue::imm(ty_t, v), is64);
-                        } else if (opc == 3) {
-                            IRValue cur = loadGpr(rd, is64);
-                            uint64_t cm = is64 ? ~(0xFFFFULL << hw) : static_cast<uint32_t>(~(0xFFFFULL << hw));
-                            uint64_t iv = is64 ? (imm16 << hw) : static_cast<uint32_t>(imm16 << hw);
-                            IRValue c1 = B->binop("and", ty_t, cur, IRValue::imm(ty_t, cm), "movk1");
-                            IRValue c2 = B->binop("or", ty_t, c1, IRValue::imm(ty_t, iv), "movk2");
-                            storeGpr(rd, c2, is64);
-                        }
-                    } else if (subop == 6) {
-                        unsigned opc = (insn >> 29) & 3;
-                        unsigned immr = (insn >> 16) & 0x3F;
-                        unsigned imms = (insn >> 10) & 0x3F;
-                        auto masks = decodeBitMasks(sf, (insn >> 22) & 1, imms, immr);
-                        uint64_t wmask = is64 ? masks.first : static_cast<uint32_t>(masks.first);
-                        uint64_t tmask = is64 ? masks.second : static_cast<uint32_t>(masks.second);
-                        IRValue src = loadGpr(rn, is64);
-                        IRValue rot = emitShiftReg(src, 3, immr, is64);
-                        IRValue bot = B->binop("and", ty_t, rot, IRValue::imm(ty_t, wmask), "bf_bot");
-                        if (opc == 2) {
-                            IRValue res = B->binop("and", ty_t, bot, IRValue::imm(ty_t, tmask), "ubfm");
-                            storeGpr(rd, res, is64);
-                        } else if (opc == 1) {
-                            IRValue dst = loadGpr(rd, is64);
-                            uint64_t bmask = wmask & tmask;
-                            uint64_t nbmask = is64 ? ~bmask : static_cast<uint32_t>(~bmask);
-                            IRValue d1 = B->binop("and", ty_t, dst, IRValue::imm(ty_t, nbmask), "bfm1");
-                            IRValue b1 = B->binop("and", ty_t, bot, IRValue::imm(ty_t, bmask), "bfm2");
-                            IRValue res = B->binop("or", ty_t, d1, b1, "bfm");
-                            storeGpr(rd, res, is64);
-                        } else {
-                            uint64_t ntmask = is64 ? ~tmask : static_cast<uint32_t>(~tmask);
-                            IRValue sh_s = B->binop("lshr", ty_t, src, IRValue::imm(ty_t, imms), "sbfm_sh");
-                            IRValue bit_s = B->binop("and", ty_t, sh_s, IRValue::imm(ty_t, 1), "sbfm_b");
-                            IRValue sext_s = B->binop("sub", ty_t, IRValue::imm(ty_t, 0), bit_s, "sbfm_sx");
-                            IRValue top = B->binop("and", ty_t, sext_s, IRValue::imm(ty_t, ntmask), "sbfm_top");
-                            IRValue b1 = B->binop("and", ty_t, bot, IRValue::imm(ty_t, tmask), "sbfm_bot");
-                            IRValue res = B->binop("or", ty_t, top, b1, "sbfm");
-                            storeGpr(rd, res, is64);
-                        }
-                    } else if (subop == 7) {
-                        unsigned imms = (insn >> 10) & 0x3F;
-                        IRValue n_val = loadGpr(rn, is64);
-                        IRValue m_val = loadGpr(rm, is64);
-                        if (imms == 0) {
-                            storeGpr(rd, m_val, is64);
-                        } else {
-                            IRValue res = B->CreateCall(ty_t, "llvm.fshr." + ty, {n_val, m_val, IRValue::imm(ty_t, imms)}, "extr", IROpTag::RawIR);
-                            storeGpr(rd, res, is64);
-                        }
-                    }
-                    continue;
-                }
-
-                // Branches, System Instructions, PAC/BTI, TPIDR_EL0 (decoded via LLVM MCDisassembler)
-                if (d.group == AArch64InsnGroup::BranchSystem || (op0 & 0xE) == 0xA) {
-                    if ((d.kind == AArch64OpcodeKind::BranchUncond || d.kind == AArch64OpcodeKind::BranchLink) &&
-                        d.has_branch_target) {
-                        const uint64_t target = d.branch_target;
-                        if (d.kind == AArch64OpcodeKind::BranchLink) {
-                            storeGpr(30, IRValue::imm_u64(cfg.image_base + pc + 4), true);
-                            if (loader.closure_plts.count(target)) {
-                                emitCallToTarget(target, pc);
-                            } else {
-                                flushState(0x600701FFU, true, 8);
-                                emitCallToTarget(target, pc);
-                                reloadState(0x000001FFU, false, 8);
-                            }
-                        } else {
-                            if (target >= faddr && target < end_addr) {
-                                B->CreateBr("bb_" + hex8(target), target);
-                            } else {
-                                if (loader.closure_plts.count(target)) {
-                                    emitCallToTarget(target, pc);
-                                } else {
-                                    flushState(0x7FFF01FFU, true, 16);
-                                    emitCallToTarget(target, pc);
-                                    reloadState(0x000001FFU, false, 8);
-                                }
-                                B->CreateBr("exit_ret", end_addr);
-                            }
-                            terminated = true;
-                            break;
-                        }
-                        continue;
-                    }
-                    if (d.is_conditional_branch && d.has_branch_target) {
-                        const uint64_t target = d.branch_target;
-                        IRValue cval;
-                        if (d.kind == AArch64OpcodeKind::BranchCond) {
-                            cval = evalCond(d.branchCondCode());
-                        } else if (d.kind == AArch64OpcodeKind::CompareBranch) {
-                            const IRType cb_ty = intType(d.is_64bit);
-                            IRValue v = loadGpr(d.operandRegIndex(0), d.is_64bit);
-                            cval = B->icmp(d.is_non_zero_branch ? "ne" : "eq", cb_ty, v, IRValue::imm(cb_ty, 0), "cbz");
-                        } else {
-                            const unsigned bpos = d.testBranchBit();
-                            IRValue v = loadGpr(d.operandRegIndex(0), true);
-                            IRValue masked = B->binop("and", IRType::Int64, v, IRValue::imm(IRType::Int64, 1ULL << bpos), "tbz_m");
-                            cval = B->icmp(d.is_non_zero_branch ? "ne" : "eq", IRType::Int64, masked, IRValue::imm(IRType::Int64, 0), "tbz_c");
-                        }
-                        std::string fallthrough_lbl = (pc + 4 < end_addr) ? ("bb_" + hex8(pc + 4)) : "exit_ret";
-                        if (target >= faddr && target < end_addr) {
-                            B->CreateCondBr(cval, "bb_" + hex8(target), fallthrough_lbl, target, pc + 4);
-                        } else {
-                            std::string tc_lbl = "tailcall_" + hex8(pc) + "_" + std::to_string(++tmp_id);
-                            B->CreateCondBr(cval, tc_lbl, fallthrough_lbl, target, pc + 4);
-                            IRBasicBlock *tc_bb = fn->create_block(tc_lbl, pc);
-                            B->set_insert_point(tc_bb);
-                            if (loader.closure_plts.count(target)) {
-                                emitCallToTarget(target, pc);
-                            } else {
-                                flushState(0x7FFF01FFU, true, 16);
-                                emitCallToTarget(target, pc);
-                                reloadState(0x000001FFU, false, 8);
-                            }
-                            B->CreateBr("exit_ret", end_addr);
-                        }
-                        terminated = true;
-                        break;
-                    }
-                    if ((insn & 0xFE000000U) == 0xD6000000U) {
-                        unsigned opc = (insn >> 21) & 0xF;
-                        if (opc == 2 || opc == 4) {
-                            if (insn == 0xD65F0BFFU || insn == 0xD65F0FFFU) {
-                                B->CreateVoidCall("llvm.mali.arm64.retaa", {});
-                            }
-                            B->CreateBr("exit_ret", end_addr);
-                            terminated = true;
-                            break;
-                        } else if (opc == 1) {
-                            IRValue tgt = loadGpr(rn, true);
-                            storeGpr(30, IRValue::imm_u64(cfg.image_base + pc + 4), true);
-                            flushState(0x600701FFU, true, 8);
-                            B->CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
-                            reloadState(0x000001FFU, false, 8);
-                            continue;
-                        } else if (opc == 0) {
-                            if (jtables.count(pc)) {
-                                stats.jump_tables_lowered++;
-                                IRValue tgt = loadGpr(rn, true);
-                                std::vector<std::pair<uint64_t, std::string>> cases;
-                                std::set<uint64_t> seen;
-                                for (uint64_t t_rva : jtables[pc]) {
-                                    if (seen.insert(t_rva).second) {
-                                        cases.emplace_back(cfg.image_base + t_rva, "bb_" + hex8(t_rva));
-                                    }
-                                }
-                                std::string def_lbl = "jt_def_" + hex8(pc);
-                                B->CreateSwitch(tgt, def_lbl, cases);
-                                IRBasicBlock *def_bb = fn->create_block(def_lbl, pc);
-                                B->set_insert_point(def_bb);
-                                B->CreateVoidCall("aot_so_warn_jt_miss",
-                                                  {IRValue::imm_u64(cfg.image_base + faddr),
-                                                   IRValue::imm_u64(cfg.image_base + pc),
-                                                   tgt});
-                                flushState(0x7FFF01FFU, true, 16);
-                                B->CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
-                                reloadState(0x000001FFU, false, 8);
-                                B->CreateBr("exit_ret", end_addr);
-                                terminated = true;
-                                break;
-                            } else {
-                                IRValue tgt = loadGpr(rn, true);
-                                flushState(0x7FFF01FFU, true, 16);
-                                B->CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
-                                reloadState(0x000001FFU, false, 8);
-                                B->CreateBr("exit_ret", end_addr);
-                                terminated = true;
-                                break;
-                            }
-                        }
-                    }
-                    if ((insn & 0xFFF00000U) == 0xD5000000U || (insn & 0xFFF00000U) == 0xD5100000U ||
-                        (insn & 0xFFF00000U) == 0xD5200000U || (insn & 0xFFF00000U) == 0xD5300000U) {
-                        unsigned L = (insn >> 21) & 1;
-                        unsigned sysreg = (insn >> 5) & 0xFFFF;
-                        if (insn == 0xD503233FU || insn == 0xD50323BFU || insn == 0xD503245FU ||
-                            insn == 0xD503249FU || insn == 0xD50324DFU) {
-                            unsigned imm_hint = (insn >> 5) & 0x7F;
-                            B->CreateVoidCall("llvm.mali.arm64.hint", {IRValue::imm_i32(static_cast<int64_t>(imm_hint))});
-                            continue;
-                        }
-                        if ((insn & 0xFFE00000U) == 0xD5200000U && L == 1) {
-                            IRValue tp = B->CreateCall(IRType::Int64, "llvm.mali.arm64.mrs",
-                                                       {cpu, IRValue::imm_i32(static_cast<int64_t>(sysreg))},
-                                                       "mrs_val", IROpTag::RawIR);
-                            storeGpr(rd, tp, true);
-                        }
-                        continue;
-                    }
-                }
-
-                // 3. Loads, Stores, and Load-Acquire / Store-Release Atomics
-                if ((op0 & 0x5) == 0x4) {
-                    unsigned size = (insn >> 30) & 3;
-                    unsigned vr = (insn >> 26) & 1;
-                    unsigned opc = (insn >> 22) & 3;
-
-                    // Compare-and-Swap (CAS / CASA / CASL / CASAL) via shared ultrs::aarch64_isa::decode_cas
-                    ultrs::aarch64_isa::CasInsn cas_info;
-                    if (vr == 0 && ultrs::aarch64_isa::decode_cas(insn, cas_info)) {
-                        stats.atomic_ops_lifted++;
-                        unsigned cs_sz = cas_info.size;
-                        unsigned rs = cas_info.rs;
-                        IRValue addr_val = loadGprOrSp(cas_info.rn, true);
-                        IRValue ptr_v = B->CreateIntToPtr(addr_val, "cas_ptr");
-                        IRType mty_t = intTypeForBytes(1U << cs_sz);
-                        IRValue cmp_v = loadGpr(rs, cs_sz == 3);
-                        IRValue new_v = loadGpr(cas_info.rt, cs_sz == 3);
-                        if (cs_sz < 2) {
-                            cmp_v = B->cast("trunc", cmp_v, mty_t, "cas_ctr");
-                            new_v = B->cast("trunc", new_v, mty_t, "cas_ntr");
-                        }
-                        IRValue old_v = B->CreateAtomicCmpXchgVal(
-                            mty_t, ptr_v, cmp_v, new_v, 1U << cs_sz);
-                        if (rs != 31U) {
-                            if (cs_sz < 2) {
-                                old_v = B->cast("zext", old_v, IRType::Int32, "cas_zx");
-                            }
-                            storeGpr(rs, old_v, cs_sz == 3);
-                        }
-                        continue;
-                    }
-
-                    // LSE Atomics (LDADD*, LDCLR*, LDEOR*, LDSET*, LDSMAX*, LDSMIN*, LDUMAX*, LDUMIN*, SWP*) via shared ultrs::aarch64_isa::decode_lse_atomic
-                    ultrs::aarch64_isa::LseAtomicInsn lse_info;
-                    if (vr == 0 && ultrs::aarch64_isa::decode_lse_atomic(insn, lse_info)) {
-                        stats.atomic_ops_lifted++;
-                        IRValue addr_val = loadGprOrSp(lse_info.rn, true);
-                        IRValue ptr_v = B->CreateIntToPtr(addr_val, "lse_ptr");
-                        IRType mty_t = intTypeForBytes(1U << lse_info.size);
-                        IRValue val = loadGpr(lse_info.rs, lse_info.size == 3);
-                        if (lse_info.size < 2) {
-                            val = B->cast("trunc", val, mty_t, "lse_tr");
-                        }
-                        if (lse_info.invert_src) {
-                            val = B->binop("xor", mty_t, val, IRValue::imm(mty_t, ~0ULL), "lse_inv");
-                        }
-                        IRValue old_v = B->CreateAtomicRMW(lse_info.llvm_rmw_op, mty_t, ptr_v, val, 1U << lse_info.size);
-                        if (lse_info.size < 2) {
-                            old_v = B->cast("zext", old_v, IRType::Int32, "lse_zx");
-                        }
-                        storeGpr(lse_info.rt, old_v, lse_info.size == 3);
-                        continue;
-                    }
-
-                    // ARMv8.4-RCPC2 LDAPUR / STLUR via shared ultrs::aarch64_isa::decode_rcpc_unscaled
-                    ultrs::aarch64_isa::RcpcUnscaledInsn rcpc_info;
-                    if (vr == 0 && ultrs::aarch64_isa::decode_rcpc_unscaled(insn, rcpc_info)) {
-                        stats.atomic_ops_lifted++;
-                        IRValue base_val = loadGprOrSp(rcpc_info.rn, true);
-                        IRValue addr_val = B->binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(rcpc_info.imm9)), "rcpc_a");
-                        IRValue ptr_v = B->CreateIntToPtr(addr_val, "rcpc_p");
-                        IRType mty_t = intTypeForBytes(1U << rcpc_info.size);
-                        if (rcpc_info.opc == 0) {
-                            IRValue val = loadGpr(rcpc_info.rt, rcpc_info.size == 3);
-                            if (rcpc_info.size < 2) {
-                                val = B->cast("trunc", val, mty_t, "stlur_tr");
-                            }
-                            B->CreateAtomicStore(mty_t, val, ptr_v, 1U << rcpc_info.size, ultrs::llvm_ir::AtomicOrdering::Release);
-                        } else if (rcpc_info.opc == 1) {
-                            IRValue lv = B->CreateAtomicLoad(mty_t, ptr_v, 1U << rcpc_info.size, ultrs::llvm_ir::AtomicOrdering::Acquire);
-                            if (rcpc_info.size < 2) {
-                                lv = B->cast("zext", lv, IRType::Int32, "ldapur_zx");
-                            }
-                            storeGpr(rcpc_info.rt, lv, rcpc_info.size == 3);
-                        } else if (rcpc_info.opc == 2 && rcpc_info.size < 3) {
-                            IRValue lv = B->CreateAtomicLoad(mty_t, ptr_v, 1U << rcpc_info.size, ultrs::llvm_ir::AtomicOrdering::Acquire);
-                            IRValue sx = B->cast("sext", lv, IRType::Int64, "ldapurs_sx");
-                            storeGpr(rcpc_info.rt, sx, true);
-                        } else if (rcpc_info.opc == 3 && rcpc_info.size < 2) {
-                            IRValue lv = B->CreateAtomicLoad(mty_t, ptr_v, 1U << rcpc_info.size, ultrs::llvm_ir::AtomicOrdering::Acquire);
-                            IRValue sx = B->cast("sext", lv, IRType::Int32, "ldapursw_sx");
-                            storeGpr(rcpc_info.rt, sx, false);
-                        }
-                        continue;
-                    }
-
-                    // Load-Acquire / Store-Release / Exclusive (LDAR, LDARB, LDARH, LDAXR, STLR, STLRB, STLRH, STLXR)
-                    // and ARMv8.3-RCPC LDAPR / LDAPRB / LDAPRH ((insn & 0x3FFFFC00) == 0x38BFC000).
-                    if ((((insn >> 24) & 0x3FU) == 0x08U && ((insn >> 21) & 1U) == 0U) || (insn & 0x3FFFFC00U) == 0x38BFC000U) {
-                        stats.atomic_ops_lifted++;
-                        bool is_ldapr = (insn & 0x3FFFFC00U) == 0x38BFC000U;
-                        unsigned L = is_ldapr ? 1U : ((insn >> 22) & 1);
-                        unsigned o2 = is_ldapr ? 1U : ((insn >> 23) & 1);
-                        IRValue addr_val = loadGprOrSp(rn, true);
-                        IRValue ptr_v = B->CreateIntToPtr(addr_val, "at_ptr");
-                        IRType mty_t = intTypeForBytes(1U << size);
-                        if (L == 1) {
-                            IRValue lv = B->CreateAtomicLoad(mty_t, ptr_v, 1U << size, ultrs::llvm_ir::AtomicOrdering::Acquire);
-                            if (size < 2) {
-                                lv = B->cast("zext", lv, IRType::Int32, "ldar_zx");
-                            }
-                            storeGpr(rd, lv, size == 3);
-                        } else {
-                            IRValue val = loadGpr(rd, size == 3);
-                            if (size < 2) {
-                                val = B->cast("trunc", val, mty_t, "stlr_tr");
-                            }
-                            B->CreateAtomicStore(mty_t, val, ptr_v, 1U << size, ultrs::llvm_ir::AtomicOrdering::Release);
-                            if (o2 == 0) {
-                                storeGpr(rm, IRValue::imm(IRType::Int32, 0), false);
-                            }
-                        }
-                        continue;
-                    }
-
-                    if (((insn >> 27) & 7) == 5) {
-                        unsigned mode = (insn >> 23) & 3;
-                        unsigned L = (insn >> 22) & 1;
-                        unsigned rt2 = (insn >> 10) & 0x1F;
-                        int64_t imm7 = sext64((insn >> 15) & 0x7FU, 7);
-                        unsigned scale = vr ? (2 + size) : (2 + (size >> 1));
-                        int64_t off = imm7 << scale;
-                        IRValue base_val = loadGprOrSp(rn, true);
-                        IRValue addr_val = base_val;
-                        if (mode != 1 && off != 0) {
-                            addr_val = B->binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(off)), "ldp_a");
-                        }
-                        unsigned esz = 1U << scale;
-                        IRValue addr2_val = B->binop("add", IRType::Int64, addr_val, IRValue::imm_u64(esz), "ldp_a2");
-                        if (vr == 0) {
-                            IRType mty_t = (size == 0) ? IRType::Int32 : IRType::Int64;
-                            if (L == 0) {
-                                IRValue v1 = loadGpr(rd, size != 0), v2 = loadGpr(rt2, size != 0);
-                                emitGuestStore(v1, addr_val, pc, 1);
-                                emitGuestStore(v2, addr2_val, pc, 1);
-                            } else {
-                                if (size == 0) {
-                                    IRValue v1 = emitGuestLoad(IRType::Int32, addr_val, pc, 1);
-                                    IRValue v2 = emitGuestLoad(IRType::Int32, addr2_val, pc, 1);
-                                    storeGpr(rd, v1, false);
-                                    storeGpr(rt2, v2, false);
-                                } else if (size == 1) {
-                                    IRValue v1 = emitGuestLoad(IRType::Int32, addr_val, pc, 1);
-                                    IRValue v2 = emitGuestLoad(IRType::Int32, addr2_val, pc, 1);
-                                    IRValue sx1 = B->cast("sext", v1, IRType::Int64, "sx1");
-                                    IRValue sx2 = B->cast("sext", v2, IRType::Int64, "sx2");
-                                    storeGpr(rd, sx1, true);
-                                    storeGpr(rt2, sx2, true);
-                                } else {
-                                    IRValue v1 = emitGuestLoad(mty_t, addr_val, pc, 1);
-                                    IRValue v2 = emitGuestLoad(mty_t, addr2_val, pc, 1);
-                                    storeGpr(rd, v1, true);
-                                    storeGpr(rt2, v2, true);
-                                }
-                            }
-                        } else {
-                            IRType vty_t = intTypeForBytes(esz);
-                            if (L == 0) {
-                                IRValue v1 = loadVec(rd, vty_t), v2 = loadVec(rt2, vty_t);
-                                emitGuestStore(v1, addr_val, pc, 1);
-                                emitGuestStore(v2, addr2_val, pc, 1);
-                            } else {
-                                IRValue v1 = emitGuestLoad(vty_t, addr_val, pc, 1);
-                                IRValue v2 = emitGuestLoad(vty_t, addr2_val, pc, 1);
-                                storeVec(rd, v1);
-                                storeVec(rt2, v2);
-                            }
-                        }
-                        if (mode == 1 || mode == 3) {
-                            IRValue wb = B->binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(off)), "wb");
-                            storeGprOrSp(rn, wb, true);
-                        }
-                        continue;
-                    }
-
-                    if (((insn >> 27) & 7) == 7) {
-                        unsigned p1_bit = (insn >> 24) & 1;
-                        IRValue base_val = loadGprOrSp(rn, true);
-                        unsigned scale = (vr == 1 && (opc & 2) != 0 && size == 0) ? 4 : size;
-                        bool writeback = false;
-                        IRValue wb_val = base_val, addr_val = base_val;
-                        if (p1_bit == 1) {
-                            uint64_t imm12 = static_cast<uint64_t>((insn >> 10) & 0xFFFU) << scale;
-                            if (imm12 != 0) {
-                                addr_val = B->binop("add", IRType::Int64, base_val, IRValue::imm_u64(imm12), "addr");
-                            }
-                        } else if (((insn >> 21) & 1) == 0) {
-                            unsigned mode = (insn >> 10) & 3;
-                            int64_t imm9 = sext64((insn >> 12) & 0x1FFU, 9);
-                            IRValue off_val = B->binop("add", IRType::Int64, base_val, IRValue::imm(IRType::Int64, static_cast<uint64_t>(imm9)), "addr_imm9");
-                            if (mode == 1) { addr_val = base_val; wb_val = off_val; writeback = true; }
-                            else if (mode == 3) { addr_val = off_val; wb_val = off_val; writeback = true; }
-                            else { addr_val = off_val; }
-                        } else {
-                            unsigned option = (insn >> 13) & 7;
-                            unsigned S = (insn >> 12) & 1;
-                            IRValue ext_rm = emitExtendReg(rm, option, S ? scale : 0);
-                            addr_val = B->binop("add", IRType::Int64, base_val, ext_rm, "addr_reg");
-                        }
-                        IRType mty_t = intTypeForBytes(1U << scale);
-                        if (vr == 0) {
-                            if (opc == 0) {
-                                IRValue val = loadGpr(rd, size == 3);
-                                if (size < 2) {
-                                    val = B->cast("trunc", val, mty_t, "str_tr");
-                                }
-                                emitGuestStore(val, addr_val, pc, 1);
-                            } else if (opc == 1) {
-                                IRValue lv = emitGuestLoad(mty_t, addr_val, pc, 1);
-                                if (size < 2) {
-                                    lv = B->cast("zext", lv, IRType::Int32, "ldr_zx");
-                                }
-                                storeGpr(rd, lv, size == 3);
-                            } else if (opc == 2 && size < 3) {
-                                IRValue lv = emitGuestLoad(mty_t, addr_val, pc, 1);
-                                IRValue sx = B->cast("sext", lv, IRType::Int64, "ldr_sx64");
-                                storeGpr(rd, sx, true);
-                            } else if (opc == 3 && size < 2) {
-                                IRValue lv = emitGuestLoad(mty_t, addr_val, pc, 1);
-                                IRValue sx = B->cast("sext", lv, IRType::Int32, "ldr_sx32");
-                                storeGpr(rd, sx, false);
-                            }
-                        } else {
-                            if ((opc & 1) == 0) {
-                                IRValue vv = loadVec(rd, mty_t);
-                                emitGuestStore(vv, addr_val, pc, 1);
-                            } else {
-                                IRValue vv = emitGuestLoad(mty_t, addr_val, pc, 1);
-                                storeVec(rd, vv);
-                            }
-                        }
-                        if (writeback) storeGprOrSp(rn, wb_val, true);
-                        continue;
-                    }
-
-                    if (((insn >> 24) & 0xBF) == 0x0D) {
-                        stats.simd_ops_lifted++;
-                        unsigned Q = (insn >> 30) & 1;
-                        unsigned post_idx = (insn >> 23) & 1;
-                        unsigned L = (insn >> 22) & 1;
-                        unsigned R = (insn >> 21) & 1;
-                        unsigned rm = (insn >> 16) & 31;
-                        unsigned opcode = (insn >> 13) & 7;
-                        unsigned S = (insn >> 12) & 1;
-                        unsigned sz_bits = (insn >> 10) & 3;
-                        IRValue addr_val = loadGprOrSp(rn, true);
-                        if (L == 1 && opcode == 6) {
-                            // LD1R / LD2R / LD3R / LD4R: load single element per structure and replicate to all lanes.
-                            unsigned esz = 1U << sz_bits;
-                            unsigned nregs = ((S << 1) | R) + 1U;
-                            unsigned active_lanes = (Q ? 16U : 8U) / esz;
-                            unsigned total_lanes = 16U / esz;
-                            IRType vty_t = vecIntTypeFor(total_lanes, esz * 8);
-                            IRType ety_t = intTypeForBytes(esz);
-                            for (unsigned ri = 0; ri < nregs; ++ri) {
-                                IRValue cur_addr = (ri == 0) ? addr_val : B->CreateAdd(IRType::Int64, addr_val, IRValue::imm_u64(ri * esz));
-                                IRValue elem = emitGuestLoad(ety_t, cur_addr, pc, 1);
-                                IRValue vec = IRValue::zero_vec(vty_t);
-                                for (unsigned li = 0; li < active_lanes; ++li) {
-                                    vec = B->CreateInsertElement(vty_t, vec, elem, li, "ld1r_v");
-                                }
-                                storeVec((rd + ri) & 31, vec, false);
-                            }
-                            if (post_idx) {
-                                IRValue delta = (rm == 31) ? IRValue::imm_u64(nregs * esz) : loadGpr(rm, true);
-                                storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
-                            }
-                            continue;
-                        }
-                        unsigned esz = (opcode == 4 || opcode == 5) ? ((sz_bits & 1) ? 8 : 4) : (1U << (opcode >> 1));
-                        unsigned lane = (esz == 8) ? Q : ((esz == 4) ? ((Q << 1) | S) : ((Q << 2) | (S << 1) | (sz_bits >> 1)));
-                        IRType vty_t = vecIntTypeFor(16 / esz, esz * 8);
-                        IRType ety_t = intTypeForBytes(esz);
-                        IRValue elem = emitGuestLoad(ety_t, addr_val, pc, 1);
-                        IRValue cur_v = loadVec(rd, vty_t);
-                        IRValue new_v = B->CreateInsertElement(vty_t, cur_v, elem, lane, "ld1_v");
-                        storeVec(rd, new_v, false);
-                        if (post_idx) {
-                            IRValue delta = (rm == 31) ? IRValue::imm_u64(esz) : loadGpr(rm, true);
-                            storeGprOrSp(rn, B->CreateAdd(IRType::Int64, addr_val, delta), true);
-                        }
-                        continue;
-                    }
-
-                    if (((insn >> 23) & 0x1F) == 0x18 || ((insn >> 23) & 0x1F) == 0x19) {
-                        stats.simd_ops_lifted++;
-                        unsigned post_idx = (insn >> 23) & 1U;
-                        unsigned L = (insn >> 22) & 1U;
-                        unsigned Q = (insn >> 30) & 1U;
-                        unsigned ld_op = (insn >> 12) & 0xFU;
-                        unsigned esz_log = (insn >> 10) & 3U;
-                        unsigned esz = 1U << esz_log;
-                        unsigned reg_bytes = Q ? 16U : 8U;
-                        unsigned nregs = 1U;
-                        bool is_struct = true;
-                        if (ld_op == 0x0U) { nregs = 4; is_struct = true; }
-                        else if (ld_op == 0x2U) { nregs = 4; is_struct = false; }
-                        else if (ld_op == 0x4U) { nregs = 3; is_struct = true; }
-                        else if (ld_op == 0x6U) { nregs = 3; is_struct = false; }
-                        else if (ld_op == 0x7U) { nregs = 1; is_struct = false; }
-                        else if (ld_op == 0x8U) { nregs = 2; is_struct = true; }
-                        else if (ld_op == 0xAU) { nregs = 2; is_struct = false; }
-                        IRValue addr_val = loadGprOrSp(rn, true);
-                        if (!is_struct) {
-                            IRType rty_t = Q ? IRType::Int128 : IRType::Int64;
-                            for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
-                                unsigned vreg = (rd + r_idx) & 31U;
-                                IRValue ma = B->binop("add", IRType::Int64, addr_val, IRValue::imm_u64(r_idx * reg_bytes), "ld1_a");
-                                if (L) {
-                                    IRValue mv = emitGuestLoad(rty_t, ma, pc, 1);
-                                    storeVec(vreg, mv, Q == 0);
-                                } else {
-                                    IRValue vv = loadVec(vreg, rty_t);
-                                    emitGuestStore(vv, ma, pc, 1);
-                                }
-                            }
-                        } else {
-                            unsigned lanes = reg_bytes / esz;
-                            IRType ety_t = intTypeForBytes(esz);
-                            IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
-                            if (L) {
-                                for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
-                                    B->CreateStore(IRValue::imm(IRType::Int128, 0), reg_v_alloca[(rd + r_idx) & 31U], 16);
-                                }
-                            }
-                            for (unsigned lane = 0; lane < lanes; ++lane) {
-                                for (unsigned r_idx = 0; r_idx < nregs; ++r_idx) {
-                                    unsigned vreg = (rd + r_idx) & 31U;
-                                    unsigned m_off = (lane * nregs + r_idx) * esz;
-                                    IRValue ma = B->binop("add", IRType::Int64, addr_val, IRValue::imm_u64(m_off), "ldn_a");
-                                    if (L) {
-                                        IRValue mv = emitGuestLoad(ety_t, ma, pc, 1);
-                                        IRValue cv = loadVec(vreg, vty_t);
-                                        IRValue nv = B->CreateInsertElement(vty_t, cv, mv, lane, "ldn_nv");
-                                        storeVec(vreg, nv, Q == 0);
-                                    } else {
-                                        IRValue cv = loadVec(vreg, vty_t);
-                                        IRValue ev = B->CreateExtractElement(vty_t, ety_t, cv, lane, "stn_e");
-                                        emitGuestStore(ev, ma, pc, 1);
-                                    }
-                                }
-                            }
-                        }
-                        if (post_idx) {
-                            IRValue wb;
-                            if (rm == 31U) {
-                                wb = B->binop("add", IRType::Int64, addr_val, IRValue::imm_u64(nregs * reg_bytes), "ldst_wb");
-                            } else {
-                                IRValue off_v = loadGpr(rm, true);
-                                wb = B->binop("add", IRType::Int64, addr_val, off_v, "ldst_wb");
-                            }
-                            storeGprOrSp(rn, wb, true);
-                        }
-                        continue;
-                    }
-                }
-
-                // 4. Data Processing -- Register
-                if ((op0 & 0x7) == 0x5) {
-                    unsigned op1 = (insn >> 28) & 1;
-                    unsigned op2 = (insn >> 21) & 0xF;
-                    if (op1 == 0 && (op2 & 8) == 0) {
-                        unsigned opc = (insn >> 29) & 3;
-                        unsigned N = (insn >> 21) & 1;
-                        unsigned shift_type = (insn >> 22) & 3;
-                        unsigned imm6 = (insn >> 10) & 0x3F;
-                        IRValue a = loadGpr(rn, is64);
-                        IRValue b = emitShiftReg(loadGpr(rm, is64), shift_type, imm6, is64);
-                        if (N) {
-                            b = B->binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "orn");
-                        }
-                        const char *op_str = (opc == 0 || opc == 3) ? "and" : (opc == 1 ? "or" : "xor");
-                        IRValue res = B->binop(op_str, ty_t, a, b, "logr");
-                        if (opc == 3) {
-                            emitFlagsLogic(res, is64);
-                        }
-                        storeGpr(rd, res, is64);
-                    } else if (op1 == 0 && (op2 & 8) == 8) {
-                        unsigned op = (insn >> 30) & 1;
-                        unsigned S = (insn >> 29) & 1;
-                        unsigned ext = (insn >> 21) & 1;
-                        IRValue a, b;
-                        if (ext == 0) {
-                            a = loadGpr(rn, is64);
-                            b = emitShiftReg(loadGpr(rm, is64), (insn >> 22) & 3, (insn >> 10) & 0x3F, is64);
-                        } else {
-                            a = loadGprOrSp(rn, is64);
-                            IRValue b64 = emitExtendReg(rm, (insn >> 13) & 7, (insn >> 10) & 7);
-                            b = is64 ? b64 : B->cast("trunc", b64, IRType::Int32, "b32");
-                        }
-                        IRValue res = B->binop(op ? "sub" : "add", ty_t, a, b, "addsub");
-                        if (S) {
-                            if (op) {
-                                IRValue nb = B->binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "nb");
-                                emitFlagsAdd(a, nb, IRValue::imm(ty_t, 1), res, is64);
-                            } else {
-                                emitFlagsAdd(a, b, IRValue::imm(ty_t, 0), res, is64);
-                            }
-                            storeGpr(rd, res, is64);
-                        } else if (ext) {
-                            storeGprOrSp(rd, res, is64);
-                        } else {
-                            storeGpr(rd, res, is64);
-                        }
-                    } else if (op1 == 1 && op2 == 0) {
-                        // Add/subtract (with carry): ADC, ADCS, SBC, SBCS
-                        unsigned op = (insn >> 30) & 1;
-                        unsigned S = (insn >> 29) & 1;
-                        IRValue a = loadGpr(rn, is64);
-                        IRValue b = loadGpr(rm, is64);
-                        if (op) {
-                            b = B->binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "sbc_nb");
-                        }
-                        IRValue fc = B->CreateLoad(IRType::Int1, flag_c_alloca, 1, IROpTag::CpuRegRead, "adc_c", {}, 0, 32);
-                        IRValue cin = B->cast("zext", fc, ty_t, "adc_cin");
-                        IRValue ab = B->binop("add", ty_t, a, b, "adc_ab");
-                        IRValue res = B->binop("add", ty_t, ab, cin, "adc_r");
-                        if (S) {
-                            emitFlagsAdd(a, b, cin, res, is64);
-                        }
-                        storeGpr(rd, res, is64);
-                    } else if (op1 == 1 && op2 == 2) {
-                        unsigned op = (insn >> 30) & 1;
-                        unsigned cond = (insn >> 12) & 0xF;
-                        unsigned is_imm = (insn >> 11) & 1;
-                        unsigned nzcv = insn & 0xF;
-                        IRValue c_ok = evalCond(cond);
-                        IRValue a = loadGpr(rn, is64);
-                        IRValue b = is_imm ? IRValue::imm(ty_t, rm) : loadGpr(rm, is64);
-                        IRValue res = B->binop(op ? "sub" : "add", ty_t, a, b, "ccmp_r");
-                        if (op) {
-                            IRValue nb = B->binop("xor", ty_t, b, IRValue::imm(ty_t, ~0ULL), "ccmp_nb");
-                            emitFlagsAdd(a, nb, IRValue::imm(ty_t, 1), res, is64);
-                        } else {
-                            emitFlagsAdd(a, b, IRValue::imm(ty_t, 0), res, is64);
-                        }
-                        IRValue fn_v = B->CreateLoad(IRType::Int1, flag_n_alloca, 1, IROpTag::CpuRegRead, "cc_n", {}, 0, 32);
-                        IRValue fz_v = B->CreateLoad(IRType::Int1, flag_z_alloca, 1, IROpTag::CpuRegRead, "cc_z", {}, 0, 32);
-                        IRValue fc_v = B->CreateLoad(IRType::Int1, flag_c_alloca, 1, IROpTag::CpuRegRead, "cc_c", {}, 0, 32);
-                        IRValue fv_v = B->CreateLoad(IRType::Int1, flag_v_alloca, 1, IROpTag::CpuRegRead, "cc_v", {}, 0, 32);
-                        IRValue sn = B->select(IRType::Int1, c_ok, fn_v, IRValue::imm(IRType::Int1, (nzcv >> 3) & 1), "s_n");
-                        IRValue sz = B->select(IRType::Int1, c_ok, fz_v, IRValue::imm(IRType::Int1, (nzcv >> 2) & 1), "s_z");
-                        IRValue sc = B->select(IRType::Int1, c_ok, fc_v, IRValue::imm(IRType::Int1, (nzcv >> 1) & 1), "s_c");
-                        IRValue sv = B->select(IRType::Int1, c_ok, fv_v, IRValue::imm(IRType::Int1, nzcv & 1), "s_v");
-                        B->CreateStore(sn, flag_n_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-                        B->CreateStore(sz, flag_z_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-                        B->CreateStore(sc, flag_c_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-                        B->CreateStore(sv, flag_v_alloca, 1, IROpTag::FlagWrite, {}, 0, 32);
-                    } else if (op1 == 1 && op2 == 4) {
-                        unsigned op = (insn >> 30) & 1;
-                        unsigned o2 = (insn >> 10) & 1;
-                        unsigned cond = (insn >> 12) & 0xF;
-                        IRValue c_ok = evalCond(cond);
-                        IRValue t_val = loadGpr(rn, is64), f_val = loadGpr(rm, is64);
-                        if (op) {
-                            f_val = B->binop("xor", ty_t, f_val, IRValue::imm(ty_t, ~0ULL), "csinv");
-                        }
-                        if (o2) {
-                            f_val = B->binop("add", ty_t, f_val, IRValue::imm(ty_t, 1), "csinc");
-                        }
-                        IRValue res = B->select(ty_t, c_ok, t_val, f_val, "csel");
-                        storeGpr(rd, res, is64);
-                    } else if (op1 == 1 && op2 == 6) {
-                        unsigned is_1src = (insn >> 30) & 1;
-                        unsigned opcode2 = (insn >> 10) & 0x3F;
-                        if (is_1src == 0) {
-                            IRValue n = loadGpr(rn, is64), m = loadGpr(rm, is64);
-                            if (opcode2 == 0x02) {
-                                IRValue iz = B->icmp("eq", ty_t, m, IRValue::imm(ty_t, 0), "udiv_z");
-                                IRValue sm = B->select(ty_t, iz, IRValue::imm(ty_t, 1), m, "udiv_m");
-                                IRValue q = B->CreateUDiv(ty_t, n, sm);
-                                IRValue res = B->select(ty_t, iz, IRValue::imm(ty_t, 0), q, "udiv_r");
-                                storeGpr(rd, res, is64);
-                            } else if (opcode2 == 0x03) {
-                                uint64_t min_u = is64 ? 0x8000000000000000ULL : 0xFFFFFFFF80000000ULL;
-                                IRValue int_min = IRValue::imm(ty_t, min_u);
-                                IRValue iz = B->icmp("eq", ty_t, m, IRValue::imm(ty_t, 0), "sdiv_z");
-                                IRValue imin = B->icmp("eq", ty_t, n, int_min, "sdiv_min");
-                                IRValue im1 = B->icmp("eq", ty_t, m, IRValue::imm(ty_t, ~0ULL), "sdiv_m1");
-                                IRValue iovf = B->binop("and", IRType::Int1, imin, im1, "sdiv_ovf");
-                                IRValue bad = B->binop("or", IRType::Int1, iz, iovf, "sdiv_bad");
-                                IRValue sm = B->select(ty_t, bad, IRValue::imm(ty_t, 1), m, "sdiv_m");
-                                IRValue q = B->CreateSDiv(ty_t, n, sm);
-                                IRValue r1 = B->select(ty_t, iovf, int_min, q, "sdiv_r1");
-                                IRValue res = B->select(ty_t, iz, IRValue::imm(ty_t, 0), r1, "sdiv_r");
-                                storeGpr(rd, res, is64);
-                            } else if (opcode2 >= 0x08 && opcode2 <= 0x0B) {
-                                unsigned mask = is64 ? 63 : 31;
-                                IRValue sh_amt = B->binop("and", ty_t, m, IRValue::imm(ty_t, mask), "sh_amt");
-                                IRValue res;
-                                if (opcode2 == 0x08) res = B->CreateShl(ty_t, n, sh_amt);
-                                else if (opcode2 == 0x09) res = B->CreateLShr(ty_t, n, sh_amt);
-                                else if (opcode2 == 0x0A) res = B->CreateAShr(ty_t, n, sh_amt);
-                                else res = B->CreateCall(ty_t, "llvm.fshr." + ty, {n, n, sh_amt}, "shv", IROpTag::RawIR);
-                                storeGpr(rd, res, is64);
-                            }
-                        } else {
-                            IRValue n = loadGpr(rn, is64), res;
-                            if (opcode2 == 0x00) res = B->CreateCall(ty_t, "llvm.bitreverse." + ty, {n}, "dp1", IROpTag::RawIR);
-                            else if (opcode2 == 0x02 || opcode2 == 0x03) res = B->CreateCall(ty_t, "llvm.bswap." + ty, {n}, "dp1", IROpTag::RawIR);
-                            else if (opcode2 == 0x04) res = B->CreateCall(ty_t, "llvm.ctlz." + ty, {n, IRValue::imm(IRType::Int1, 0)}, "dp1", IROpTag::RawIR);
-                            else res = B->binop("add", ty_t, n, IRValue::imm(ty_t, 0), "dp1");
-                            storeGpr(rd, res, is64);
-                        }
-                    } else if (op1 == 1 && (op2 & 8) == 8) {
-                        unsigned op54 = (insn >> 29) & 3;
-                        unsigned op31 = (insn >> 21) & 7;
-                        unsigned o0 = (insn >> 15) & 1;
-                        if (op54 == 0 && op31 == 0) {
-                            IRValue a = loadGpr(ra, is64), n = loadGpr(rn, is64), m = loadGpr(rm, is64);
-                            IRValue pr = B->binop("mul", ty_t, n, m, "mul");
-                            IRValue res = B->binop(o0 ? "sub" : "add", ty_t, a, pr, "madd");
-                            storeGpr(rd, res, is64);
-                        } else if (op54 == 0 && (op31 == 1 || op31 == 5)) {
-                            IRValue a = loadGpr(ra, true), n32 = loadGpr(rn, false), m32 = loadGpr(rm, false);
-                            const char *ext_op = (op31 == 1) ? "sext" : "zext";
-                            IRValue n64 = B->cast(ext_op, n32, IRType::Int64, "m_n");
-                            IRValue m64 = B->cast(ext_op, m32, IRType::Int64, "m_m");
-                            IRValue pr = B->binop("mul", IRType::Int64, n64, m64, "m_p");
-                            IRValue res = B->binop(o0 ? "sub" : "add", IRType::Int64, a, pr, "maddl");
-                            storeGpr(rd, res, true);
-                        } else if (op54 == 0 && (op31 == 2 || op31 == 6)) {
-                            IRValue n64 = loadGpr(rn, true), m64 = loadGpr(rm, true);
-                            const char *ext_op = (op31 == 2) ? "sext" : "zext";
-                            IRValue n128 = B->cast(ext_op, n64, IRType::Int128, "mh_n");
-                            IRValue m128 = B->cast(ext_op, m64, IRType::Int128, "mh_m");
-                            IRValue p128 = B->binop("mul", IRType::Int128, n128, m128, "mh_p");
-                            IRValue sh128 = B->binop("lshr", IRType::Int128, p128, IRValue::imm(IRType::Int128, 64), "mh_s");
-                            IRValue res = B->cast("trunc", sh128, IRType::Int64, "mulh");
-                            storeGpr(rd, res, true);
-                        }
-                    }
-                    continue;
-                }
-
-                if (d.group == AArch64InsnGroup::FpSimd || (op0 & 0x7) == 0x7) {
-                    liftFpOrSimdInsn(d);
-                    continue;
-                }
+                const auto &d = decoded_insns[static_cast<size_t>((pc - faddr) / 4)];
+                lift_instruction(*B, d, ctx, terminated);
+                if (terminated) break;
             }
 
             if (!terminated) {
@@ -1673,9 +1635,10 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                 else B->CreateBr("exit_ret", end_addr);
             }
         }
+
         IRBasicBlock *exit_bb = fn->create_block("exit_ret", end_addr);
         B->set_insert_point(exit_bb);
-        flushState(0x000001FFU, true, 8);
+        flushState(*B, abi::kArgGprMask, true, abi::kArgFprCount, used_gpr_mask);
         if (instrument_calls) {
             B->CreateVoidCall("aot_so_trace_fn_exit",
                               {cpu, IRValue::imm_u64(cfg.image_base + faddr),
@@ -1811,6 +1774,34 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
             "declare double @llvm.rint.f64(double)",
             "declare float @llvm.nearbyint.f32(float)",
             "declare double @llvm.nearbyint.f64(double)",
+            "declare <8 x i8> @llvm.sadd.sat.v8i8(<8 x i8>, <8 x i8>)",
+            "declare <16 x i8> @llvm.sadd.sat.v16i8(<16 x i8>, <16 x i8>)",
+            "declare <4 x i16> @llvm.sadd.sat.v4i16(<4 x i16>, <4 x i16>)",
+            "declare <8 x i16> @llvm.sadd.sat.v8i16(<8 x i16>, <8 x i16>)",
+            "declare <2 x i32> @llvm.sadd.sat.v2i32(<2 x i32>, <2 x i32>)",
+            "declare <4 x i32> @llvm.sadd.sat.v4i32(<4 x i32>, <4 x i32>)",
+            "declare <2 x i64> @llvm.sadd.sat.v2i64(<2 x i64>, <2 x i64>)",
+            "declare <8 x i8> @llvm.uadd.sat.v8i8(<8 x i8>, <8 x i8>)",
+            "declare <16 x i8> @llvm.uadd.sat.v16i8(<16 x i8>, <16 x i8>)",
+            "declare <4 x i16> @llvm.uadd.sat.v4i16(<4 x i16>, <4 x i16>)",
+            "declare <8 x i16> @llvm.uadd.sat.v8i16(<8 x i16>, <8 x i16>)",
+            "declare <2 x i32> @llvm.uadd.sat.v2i32(<2 x i32>, <2 x i32>)",
+            "declare <4 x i32> @llvm.uadd.sat.v4i32(<4 x i32>, <4 x i32>)",
+            "declare <2 x i64> @llvm.uadd.sat.v2i64(<2 x i64>, <2 x i64>)",
+            "declare <8 x i8> @llvm.ssub.sat.v8i8(<8 x i8>, <8 x i8>)",
+            "declare <16 x i8> @llvm.ssub.sat.v16i8(<16 x i8>, <16 x i8>)",
+            "declare <4 x i16> @llvm.ssub.sat.v4i16(<4 x i16>, <4 x i16>)",
+            "declare <8 x i16> @llvm.ssub.sat.v8i16(<8 x i16>, <8 x i16>)",
+            "declare <2 x i32> @llvm.ssub.sat.v2i32(<2 x i32>, <2 x i32>)",
+            "declare <4 x i32> @llvm.ssub.sat.v4i32(<4 x i32>, <4 x i32>)",
+            "declare <2 x i64> @llvm.ssub.sat.v2i64(<2 x i64>, <2 x i64>)",
+            "declare <8 x i8> @llvm.usub.sat.v8i8(<8 x i8>, <8 x i8>)",
+            "declare <16 x i8> @llvm.usub.sat.v16i8(<16 x i8>, <16 x i8>)",
+            "declare <4 x i16> @llvm.usub.sat.v4i16(<4 x i16>, <4 x i16>)",
+            "declare <8 x i16> @llvm.usub.sat.v8i16(<8 x i16>, <8 x i16>)",
+            "declare <2 x i32> @llvm.usub.sat.v2i32(<2 x i32>, <2 x i32>)",
+            "declare <4 x i32> @llvm.usub.sat.v4i32(<4 x i32>, <4 x i32>)",
+            "declare <2 x i64> @llvm.usub.sat.v2i64(<2 x i64>, <2 x i64>)",
         };
         for (const char *d : kFixedDecls) M.extra_decls.emplace_back(d);
 

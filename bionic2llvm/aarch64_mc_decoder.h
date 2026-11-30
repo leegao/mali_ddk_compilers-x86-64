@@ -31,8 +31,8 @@ enum class AArch64InsnGroup : uint8_t {
     FpSimd,
 };
 
-/// Specific instruction kind used by frontend analysis passes (call-graph closure,
-/// PLT parsing, jump-table recovery, veneer resolution, and IR lifting).
+/// Specific instruction kind used by frontend analysis passes and the IR lifter
+/// so lifting never has to re-parse raw instruction bits.
 enum class AArch64OpcodeKind : uint8_t {
     Other = 0,
     // Control flow
@@ -52,18 +52,65 @@ enum class AArch64OpcodeKind : uint8_t {
     MoveWide,         // MOVZ / MOVN / MOVK
     Bitfield,         // SBFM / BFM / UBFM
     Extract,          // EXTR
-    // Loads & stores used by CFG / jump-table / PLT / ctx-offset passes
+    // Data processing -- register
+    LogicalShift,     // AND / BIC / ORR / ORN / EOR / EON / ANDS / BICS (shifted reg)
+    AddSubShift,      // ADD / ADDS / SUB / SUBS (shifted reg)
+    AddSubExt,        // ADD / ADDS / SUB / SUBS (extended reg)
+    AddSubCarry,      // ADC / ADCS / SBC / SBCS
+    CondCompare,      // CCMP / CCMN (reg & imm)
+    CondSelect,       // CSEL / CSINC / CSINV / CSNEG
+    Dp2Src,           // UDIV / SDIV / LSLV / LSRV / ASRV / RORV
+    Dp1Src,           // RBIT / REV16 / REV32 / REV / CLZ / CLS
+    Dp3Src,           // MADD / MSUB / SMADDL / SMSUBL / UMADDL / UMSUBL / SMULH / UMULH
+    // Loads, stores & atomics
     LoadRegOffset,    // LDR{B,H,W,X,SB,SH,SW} (register offset)
     LoadImmUnsigned,  // LDR{B,H,W,X,SB,SH,SW} (unsigned offset)
     StoreImmUnsigned, // STR{B,H,W,X} (unsigned offset)
     LoadLiteral,      // LDR / LDRSW (PC-relative literal)
+    LoadStorePair,    // LDP / STP / LDNP / STNP (GPR & FP/SIMD)
+    LoadStoreReg,     // Pre/post/unscaled/reg-offset scalar & FP/SIMD loads/stores
+    AtomicCas,        // CAS / CASA / CASL / CASAL
+    AtomicLse,        // LDADD / LDCLR / LDEOR / LDSET / LDSMAX / LDSMIN / LDUMAX / LDUMIN / SWP
+    AtomicRcpc,       // LDAPUR / STLUR
+    AtomicExcl,       // LDAR / STLR / LDAXR / STLXR / LDXR / STXR / LDAPR
+    SimdLoadStoreSingle, // LD1/ST1 single-structure lane load/store
+    SimdLoadStoreMulti,  // LD1..4 / ST1..4 multi-structure load/store
     // System & hints
     Mrs,
     Msr,
     Hint,
     Barrier,
+    DcZva,
     Svc,
     Brk,
+    // FP, AdvSIMD & Crypto
+    FpCvtInt,         // SCVTF / UCVTF / FCVTZS / FCVTZU / FMOV GP<->FP
+    FpData1,          // FMOV / FABS / FNEG / FSQRT / FCVT / FRINT*
+    FpCmp,            // FCMP / FCMPE (reg & zero)
+    FpCcmp,           // FCCMP / FCCMPE
+    FpMovImm,         // FMOV (immediate)
+    FpCsel,           // FCSEL
+    FpData2,          // FADD / FSUB / FMUL / FDIV / FMAX / FMIN / FMAXNM / FMINNM
+    FpData3,          // FMADD / FMSUB / FNMADD / FNMSUB
+    CryptoSha1H,      // SHA1H
+    CryptoSha1Su1,    // SHA1SU1
+    CryptoSha1Op,     // SHA1C / SHA1P / SHA1M / SHA1SU0
+    CryptoSha3,       // EOR3 / BCAX / RAX1 / XAR
+    SimdScalarDup,    // DUP sD/dD, vN.s/d[idx]
+    SimdRev32,        // REV32 vD.16b, vN.16b
+    SimdExt,          // EXT vD, vN, vM, #imm4
+    SimdModImm,       // MOVI / MVNI / ORR imm / BIC imm / FMOV imm
+    SimdCopy,         // UMOV / DUP / INS
+    SimdShiftImm,     // SSHR / USHR / SHL (imm)
+    SimdLogical,      // AND / BIC / ORR / ORN / EOR / BSL / BIT / BIF
+    SimdThreeSame,    // ADD / SUB / CM* / SHL / SMAX / UMAX / SMIN / UMIN / MUL
+    SimdThreeSameSat, // SQADD / UQADD / SQSUB / UQSUB
+    SimdShiftLong,    // SSHLL / USHLL
+    SimdIndexed,      // MUL / MLA / MLS / FMUL / FMLA / FMLS (by element)
+    SimdPermute,      // UZP1 / TRN1 / ZIP1 / UZP2 / TRN2 / ZIP2
+    SimdMisc2,        // CNT / MVN / CM* #0 / ABS / NEG / FCVT* / etc.
+    SimdAcross,       // ADDV / SMAXV / UMAXV / SMINV / UMINV
+    SimdTbl,          // TBL / TBX
 };
 
 /// Register classification resolved from LLVM's AArch64 MCRegisterInfo.
@@ -73,8 +120,19 @@ enum class AArch64RegKind : uint8_t {
     Gpr64,  // X0..X30
     Sp,     // SP / WSP
     Zero,   // XZR / WZR
-    Vec,    // B/H/S/D/Q/V 0..31
+    Vec,    // B/H/S/D/Q/V 0..31 (and multi-register tuples)
     Nzcv,   // NZCV
+};
+
+/// Memory addressing mode for LoadStoreReg / LoadStorePair instructions.
+enum class AArch64MemAddrMode : uint8_t {
+    None = 0,
+    UnsignedOffset,
+    Unscaled,
+    PreIndex,
+    PostIndex,
+    RegOffset,
+    Literal,
 };
 
 struct AArch64RegInfo {
@@ -83,6 +141,8 @@ struct AArch64RegInfo {
 };
 
 /// Decoded AArch64 instruction produced by LLVM's MCDisassembler.
+/// All instruction fields are decoded once here so downstream CFG/IR passes
+/// never inspect raw instruction bitfields.
 struct DecodedAArch64Insn {
     bool valid = false;
     uint64_t pc = 0;
@@ -110,12 +170,60 @@ struct DecodedAArch64Insn {
     bool sets_flags = false;
     bool is_non_zero_branch = false; // CBNZ / TBNZ
     bool is_signed_load = false;
-    uint8_t mem_access_bytes = 0;    // 1, 2, 4, 8, 16 for scalar/vec loads/stores
+    bool is_load = false;
+    bool is_store = false;
+    bool is_vec_mem = false;
+    bool is_writeback = false;
+    bool is_post_index = false;
+    bool is_imm_rhs = false;
+    bool invert_rhs = false;
+    bool is_pac_bti_hint = false;
+    bool is_retaa = false;
+    bool atomic_acquire = false;
+    bool atomic_release = false;
+
+    uint8_t mem_access_bytes = 0; // 1, 2, 4, 8, 16
+    AArch64MemAddrMode addr_mode = AArch64MemAddrMode::None;
+
+    // Architectural register operands (0..30 for GPR, 31 for SP/ZR, 0..31 for Vec).
+    uint8_t rd = 31;
+    uint8_t rn = 31;
+    uint8_t rm = 31;
+    uint8_t ra = 31;
+    uint8_t rt2 = 31;
+
+    // Decoded sub-operation selectors and immediates.
+    uint8_t sub_op = 0;
+    uint8_t sub_op2 = 0;
+    uint8_t cond = 0;
+    uint8_t shift_type = 0;   // 0=LSL, 1=LSR, 2=ASR, 3=ROR
+    uint8_t shift_amount = 0; // 0..63
+    uint8_t extend_type = 0;  // 0=UXTB..7=SXTX
+    uint8_t bitfield_r = 0;
+    uint8_t bitfield_s = 0;
+
+    int64_t imm = 0;
+    uint64_t imm2 = 0;
+    uint64_t bitmask = 0;
+    uint64_t wmask = 0;
+    uint64_t tmask = 0;
+    uint32_t sys_reg = 0;
+
+    // Vector / FP geometry fields.
+    bool vec_q = false;
+    bool vec_u = false;
+    uint8_t fp_bits = 0;       // 16, 32, 64
+    uint8_t vec_esize = 0;     // element width in bytes (1, 2, 4, 8)
+    uint8_t vec_lanes = 0;     // lane count (1, 2, 4, 8, 16)
+    uint8_t vec_lane_idx = 0;
+    uint8_t vec_lane_idx2 = 0;
+    uint8_t vec_nregs = 0;     // 1..4 for LD1..4/ST1..4/TBL
+    uint64_t vec_imm64 = 0;    // pre-expanded AdvSIMD / VFP immediate
 
     bool has_branch_target = false;
     uint64_t branch_target = 0;
 
-    // Bitmasks computed authoritatively from MCInstrDesc + MCRegisterInfo:
+    // Bitmasks computed authoritatively from MCInstrDesc + MCRegisterInfo + abi_aapcs64.hpp:
     // bits 0..30 = X0..X30, bit 31 = SP.
     uint32_t gpr_def_mask = 0;
     uint32_t gpr_use_mask = 0;
@@ -197,6 +305,7 @@ private:
 
     void buildRegisterTable();
     void buildOpcodeTable();
+    void populateDetailedFields(DecodedAArch64Insn &out, uint32_t word) const;
 
     std::unique_ptr<llvm::MCRegisterInfo> mri_;
     std::unique_ptr<llvm::MCAsmInfo> mai_;

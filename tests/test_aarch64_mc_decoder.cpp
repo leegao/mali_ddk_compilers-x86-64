@@ -1,4 +1,5 @@
 #include "aarch64_mc_decoder.h"
+#include "aarch64/abi_aapcs64.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -103,6 +104,92 @@ int main() {
         assert(d.writesGpr(29));
         assert(d.writesGpr(30));
         assert((d.gpr_def_mask & (1U << 31)) != 0U); // SP writeback
+    }
+
+
+    // AAPCS64 single source of truth masks and predicates (abi_aapcs64.hpp)
+    {
+        using namespace ultrs::aarch64::abi;
+        static_assert(kArgGprMask == 0x000001FFU, "X0..X8");
+        static_assert(kRetGprMask == 0x000000FFU, "X0..X7");
+        static_assert(kCalleeSavedGprMask == 0x3FF80000U, "X19..X29");
+        static_assert(kCallerSavedAllGprMask == 0x4007FFFFU, "X0..X18 | X30");
+        static_assert(kCallFlushGprMask == 0x600701FFU, "X0..X8 | X16..X18 | X29..X30");
+        static_assert(kTailCallFlushGprMask == 0x7FFF01FFU, "X0..X8 | X16..X30");
+        static_assert(kTraceGprMask == 0x00000003U, "X0..X1");
+        static_assert(kArgFprCount == 8U, "V0..V7");
+        static_assert(kCalleeSavedFprCount == 8U, "V8..V15");
+        static_assert(kPreservedAndArgFprCount == 16U, "V0..V15");
+        assert(is_arg_reg(0) && is_arg_reg(7) && is_arg_reg(8) && !is_arg_reg(9));
+        assert(is_callee_saved_gpr(19) && is_callee_saved_gpr(29) && !is_callee_saved_gpr(18));
+        assert(is_caller_saved(0) && is_caller_saved(18) && is_caller_saved(30));
+    }
+
+    // Dp1Src parity: REV16, REV32 (64-bit), REV (64-bit), CLS (64-bit)
+    {
+        // rev16 w0, w1 => 0x5ac00420
+        const auto d_rev16 = dec.decode(0x3000ULL, 0x5ac00420U);
+        assert(d_rev16.valid && d_rev16.kind == mali_bionic::AArch64OpcodeKind::Dp1Src);
+        assert(!d_rev16.is_64bit && d_rev16.sub_op == 1U && d_rev16.rd == 0U && d_rev16.rn == 1U);
+
+        // rev32 x0, x1 => 0xdac00820
+        const auto d_rev32 = dec.decode(0x3004ULL, 0xdac00820U);
+        assert(d_rev32.valid && d_rev32.kind == mali_bionic::AArch64OpcodeKind::Dp1Src);
+        assert(d_rev32.is_64bit && d_rev32.sub_op == 2U && d_rev32.rd == 0U && d_rev32.rn == 1U);
+
+        // rev x0, x1 => 0xdac00c20
+        const auto d_rev64 = dec.decode(0x3008ULL, 0xdac00c20U);
+        assert(d_rev64.valid && d_rev64.kind == mali_bionic::AArch64OpcodeKind::Dp1Src);
+        assert(d_rev64.is_64bit && d_rev64.sub_op == 3U);
+
+        // cls x2, x3 => 0xdac01462
+        const auto d_cls = dec.decode(0x300cULL, 0xdac01462U);
+        assert(d_cls.valid && d_cls.kind == mali_bionic::AArch64OpcodeKind::Dp1Src);
+        assert(d_cls.is_64bit && d_cls.sub_op == 5U && d_cls.rd == 2U && d_cls.rn == 3U);
+    }
+
+    // FpCcmp parity: FCCMP s1, s2, #0x4, eq => 0x1e220424
+    {
+        const auto d = dec.decode(0x3010ULL, 0x1e220424U);
+        assert(d.valid && d.kind == mali_bionic::AArch64OpcodeKind::FpCcmp);
+        assert(d.fp_bits == 32U && d.rn == 1U && d.rm == 2U && d.cond == 0U && d.imm2 == 4U);
+    }
+
+    // SimdThreeSameSat parity: SQADD v0.4s, v1.4s, v2.4s (0x4ea20c20) & UQSUB v3.8h, v4.8h, v5.8h (0x6e652c83)
+    {
+        const auto d_sqadd = dec.decode(0x3020ULL, 0x4ea20c20U);
+        assert(d_sqadd.valid && d_sqadd.kind == mali_bionic::AArch64OpcodeKind::SimdThreeSameSat);
+        assert(d_sqadd.vec_q && d_sqadd.vec_esize == 4U && !d_sqadd.vec_u && !d_sqadd.is_sub);
+        assert(d_sqadd.rd == 0U && d_sqadd.rn == 1U && d_sqadd.rm == 2U);
+
+        const auto d_uqsub = dec.decode(0x3024ULL, 0x6e652c83U);
+        assert(d_uqsub.valid && d_uqsub.kind == mali_bionic::AArch64OpcodeKind::SimdThreeSameSat);
+        assert(d_uqsub.vec_q && d_uqsub.vec_esize == 2U && d_uqsub.vec_u && d_uqsub.is_sub);
+        assert(d_uqsub.rd == 3U && d_uqsub.rn == 4U && d_uqsub.rm == 5U);
+    }
+
+    // SimdIndexed parity: MUL v0.4s, v1.4s, v2.s[3] (0x4fa28820) & FMLA v0.4s, v1.4s, v2.s[1] (0x4fa21020)
+    {
+        const auto d_mul = dec.decode(0x3030ULL, 0x4fa28820U);
+        assert(d_mul.valid && d_mul.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(d_mul.vec_q && d_mul.vec_esize == 4U && (d_mul.sub_op & 4U) == 0U && d_mul.sub_op == 0U);
+        assert(d_mul.rd == 0U && d_mul.rn == 1U && d_mul.rm == 2U && d_mul.vec_lane_idx == 3U);
+
+        const auto d_fmla = dec.decode(0x3034ULL, 0x4fa21020U);
+        assert(d_fmla.valid && d_fmla.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(d_fmla.vec_q && d_fmla.vec_esize == 4U && d_fmla.sub_op == 1U);
+        assert(d_fmla.rd == 0U && d_fmla.rn == 1U && d_fmla.rm == 2U && d_fmla.vec_lane_idx == 1U);
+    }
+
+    // CryptoSha3 parity: EOR3 v0.16b, v1.16b, v2.16b, v3.16b (0xce020c20) & RAX1 v4.2d, v5.2d, v6.2d (0xce668ca4)
+    {
+        const auto d_eor3 = dec.decode(0x3040ULL, 0xce020c20U);
+        assert(d_eor3.valid && d_eor3.kind == mali_bionic::AArch64OpcodeKind::CryptoSha3);
+        assert(d_eor3.sub_op == 0U && d_eor3.rd == 0U && d_eor3.rn == 1U && d_eor3.rm == 2U && d_eor3.ra == 3U);
+
+        const auto d_rax1 = dec.decode(0x3044ULL, 0xce668ca4U);
+        assert(d_rax1.valid && d_rax1.kind == mali_bionic::AArch64OpcodeKind::CryptoSha3);
+        assert(d_rax1.sub_op == 2U && d_rax1.rd == 4U && d_rax1.rn == 5U && d_rax1.rm == 6U);
     }
 
     std::printf("[PASS] test_aarch64_mc_decoder\n");

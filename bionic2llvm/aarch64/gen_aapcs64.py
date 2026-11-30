@@ -129,6 +129,37 @@ def generate_header():
     lines.append("    }")
     lines.append("    const RegSet AAPCSClobberedByCall = make_AAPCSClobberedByCall();")
     lines.append("")
+    def make_u32_mask(indices):
+        m = 0
+        for i in indices:
+            if 0 <= i < 32:
+                m |= (1 << i)
+        return m
+
+    arg_gpr_mask = make_u32_mask(arg_gprs)
+    ret_gpr_mask = make_u32_mask(ret_gprs)
+    callee_gpr_mask = make_u32_mask([r for r in callee_gprs if r != 31])
+    caller_scratch_gpr_mask = make_u32_mask(caller_gprs)
+    caller_all_gpr_mask = arg_gpr_mask | caller_scratch_gpr_mask
+    # Call boundary flush mask: ArgGPRs (X0..X8), IP0/IP1/platform (X16..X18), FP (X29), LR (X30).
+    call_flush_gpr_mask = arg_gpr_mask | make_u32_mask([16, 17, 18, 29, 30])
+    # Tail-call / entry / dispatch flush mask: ArgGPRs (X0..X8), IP0..X18, CalleeSaved (X19..X29), LR (X30).
+    tail_call_flush_gpr_mask = arg_gpr_mask | make_u32_mask([16, 17, 18]) | callee_gpr_mask | (1 << 30)
+    trace_gpr_mask = make_u32_mask([0, 1])
+
+    lines.append("    // Compact constexpr 32-bit GPR masks and FPR counts derived from AAPCS64:")
+    lines.append(f"    constexpr uint32_t kArgGprMask = 0x{arg_gpr_mask:08X}U;               // X0..X8")
+    lines.append(f"    constexpr uint32_t kRetGprMask = 0x{ret_gpr_mask:08X}U;               // X0..X7")
+    lines.append(f"    constexpr uint32_t kCalleeSavedGprMask = 0x{callee_gpr_mask:08X}U;       // X19..X29 (excl. SP)")
+    lines.append(f"    constexpr uint32_t kCallerSavedScratchGprMask = 0x{caller_scratch_gpr_mask:08X}U; // X9..X18, X30")
+    lines.append(f"    constexpr uint32_t kCallerSavedAllGprMask = 0x{caller_all_gpr_mask:08X}U;     // X0..X18, X30 (clobbered by BL/BLR)")
+    lines.append(f"    constexpr uint32_t kCallFlushGprMask = 0x{call_flush_gpr_mask:08X}U;          // X0..X8, X16..X18, X29..X30")
+    lines.append(f"    constexpr uint32_t kTailCallFlushGprMask = 0x{tail_call_flush_gpr_mask:08X}U;      // X0..X8, X16..X30")
+    lines.append(f"    constexpr uint32_t kTraceGprMask = 0x{trace_gpr_mask:08X}U;              // X0..X1")
+    lines.append(f"    constexpr unsigned kArgFprCount = {len(arg_fprs)}U;                       // V0..V7")
+    lines.append(f"    constexpr unsigned kCalleeSavedFprCount = {len(callee_fprs)}U;               // V8..V15")
+    lines.append(f"    constexpr unsigned kPreservedAndArgFprCount = {len(arg_fprs) + len(callee_fprs)}U;          // V0..V15")
+    lines.append("")
     lines.append("    // Query helper predicates:")
     lines.append("    constexpr bool is_gpr(int r) { return r >= 0 && r <= 31; }")
     lines.append("    constexpr bool is_fpr(int r) { return r >= 64 && r <= 95; }")

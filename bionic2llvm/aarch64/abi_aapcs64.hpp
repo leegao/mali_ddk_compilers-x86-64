@@ -163,6 +163,19 @@ namespace abi {
     }
     const RegSet AAPCSClobberedByCall = make_AAPCSClobberedByCall();
 
+    // Compact constexpr 32-bit GPR masks and FPR counts derived from AAPCS64:
+    constexpr uint32_t kArgGprMask = 0x000001FFU;               // X0..X8
+    constexpr uint32_t kRetGprMask = 0x000000FFU;               // X0..X7
+    constexpr uint32_t kCalleeSavedGprMask = 0x3FF80000U;       // X19..X29 (excl. SP)
+    constexpr uint32_t kCallerSavedScratchGprMask = 0x4007FE00U; // X9..X18, X30
+    constexpr uint32_t kCallerSavedAllGprMask = 0x4007FFFFU;     // X0..X18, X30 (clobbered by BL/BLR)
+    constexpr uint32_t kCallFlushGprMask = 0x600701FFU;          // X0..X8, X16..X18, X29..X30
+    constexpr uint32_t kTailCallFlushGprMask = 0x7FFF01FFU;      // X0..X8, X16..X30
+    constexpr uint32_t kTraceGprMask = 0x00000003U;              // X0..X1
+    constexpr unsigned kArgFprCount = 8U;                       // V0..V7
+    constexpr unsigned kCalleeSavedFprCount = 8U;               // V8..V15
+    constexpr unsigned kPreservedAndArgFprCount = 16U;          // V0..V15
+
     // Query helper predicates:
     constexpr bool is_gpr(int r) { return r >= 0 && r <= 31; }
     constexpr bool is_fpr(int r) { return r >= 64 && r <= 95; }
