@@ -86,7 +86,7 @@ class TestOptionalLiveDdkProbes(unittest.TestCase):
 class TestPicJumpTableRecovery(unittest.TestCase):
     def test_on_variable_pic_jump_table_mov_tracking(self):
         """Verify bionic2llvm tracks MOV idx_reg, src_reg before CMP in SPIR2LIR::on_Variable."""
-        passes_cpp = (Path(REPO_ROOT) / "bionic2llvm" / "lifting" / "pic_jump_table.cpp").read_text()
+        passes_cpp = (Path(REPO_ROOT) / "src" / "bionic2llvm" / "lifting" / "pic_jump_table.cpp").read_text()
         self.assertIn("cur_idx_reg = d_up.rm;", passes_cpp)
         self.assertIn("if (d_up.writesGpr(cur_idx_reg))", passes_cpp)
 

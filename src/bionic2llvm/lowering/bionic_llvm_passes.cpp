@@ -335,7 +335,30 @@ int runLoweringAndCodegenOnModule(LLVMModuleRef M,
         target, triple, "x86-64-v3", "", cg_lvl, LLVMRelocPIC, LLVMCodeModelDefault);
 
     if (runO2) {
+        AArch64OptPassStats optStats{};
         LLVMPassBuilderOptionsRef opts = LLVMCreatePassBuilderOptions();
+
+        if (!fastJitMode) {
+            LLVMErrorRef pre_err = LLVMRunPasses(M, "function(sroa,mem2reg)", tm, opts);
+            if (pre_err) {
+                char *emsg = LLVMGetErrorMessage(pre_err);
+                std::fprintf(stderr, "LLVMRunPasses(function(sroa,mem2reg)) failed: %s\n", emsg);
+                LLVMDisposeErrorMessage(emsg);
+                LLVMDisposePassBuilderOptions(opts);
+                LLVMDisposeTargetMachine(tm);
+                return 1;
+            }
+            AArch64OptPassConfig nzcvCfg{};
+            nzcvCfg.enable_nzcv_fusion = true;
+            nzcvCfg.enable_lr_elision = false;
+            nzcvCfg.enable_tail_call_devirt = false;
+            if (runAArch64OptimizationPasses(M, nzcvCfg, optStats) != 0) {
+                LLVMDisposePassBuilderOptions(opts);
+                LLVMDisposeTargetMachine(tm);
+                return 1;
+            }
+        }
+
         const char *pass_pipeline = (fastJitMode && !jit_o1)
                                         ? "sroa,dce"
                                         : (full_o2 ? "default<O2>" : "default<O1>");
@@ -344,6 +367,8 @@ int runLoweringAndCodegenOnModule(LLVMModuleRef M,
             char *emsg = LLVMGetErrorMessage(err);
             std::fprintf(stderr, "LLVMRunPasses(%s) failed: %s\n", pass_pipeline, emsg);
             LLVMDisposeErrorMessage(emsg);
+            LLVMDisposePassBuilderOptions(opts);
+            LLVMDisposeTargetMachine(tm);
             return 1;
         }
         LLVMDisposePassBuilderOptions(opts);
@@ -352,9 +377,11 @@ int runLoweringAndCodegenOnModule(LLVMModuleRef M,
                         pass_pipeline);
         }
         if (!fastJitMode) {
-            AArch64OptPassConfig optCfg{};
-            AArch64OptPassStats optStats{};
-            if (runAArch64OptimizationPasses(M, optCfg, optStats) != 0) {
+            AArch64OptPassConfig postCfg{};
+            postCfg.enable_nzcv_fusion = false;
+            postCfg.enable_lr_elision = true;
+            postCfg.enable_tail_call_devirt = true;
+            if (runAArch64OptimizationPasses(M, postCfg, optStats) != 0) {
                 LLVMDisposeTargetMachine(tm);
                 return 1;
             }

@@ -9,6 +9,6 @@ set_target_properties(ddk_vulkan_icd_plugins PROPERTIES
 target_compile_options(ddk_vulkan_icd_plugins PRIVATE -O2 -fPIC)
 target_include_directories(ddk_vulkan_icd_plugins PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_SOURCE_DIR}/bionic2llvm"
+    "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
     "${LLVM21_INC_DIR}"
 )

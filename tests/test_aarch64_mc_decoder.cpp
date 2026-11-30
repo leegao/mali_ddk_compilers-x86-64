@@ -205,13 +205,15 @@ int main() {
         assert(d_ubfx.valid && d_ubfx.kind == mali_bionic::AArch64OpcodeKind::Bitfield);
         assert(d_ubfx.is_64bit && d_ubfx.sub_op == 2U);
         assert(d_ubfx.bitfield_r == 3U && d_ubfx.bitfield_s == 10U);
-        assert(d_ubfx.wmask == 0xFFFFFFFFFFFFFFFFULL && d_ubfx.tmask == 0xFFULL);
+        // ARMv8 DecodeBitMasks(N=1, imms=10, immr=3): wmask=ROR(0x7FF,3)=0xE0000000000000FF, tmask=ones(8)=0xFF
+        assert(d_ubfx.wmask == 0xE0000000000000FFULL && d_ubfx.tmask == 0xFFULL);
 
         // bfi x0, x1, #8, #8 => immr=56, imms=7 => 0xb3781c20
         const auto d_bfi = dec.decode(0x3058ULL, 0xb3781c20U);
         assert(d_bfi.valid && d_bfi.kind == mali_bionic::AArch64OpcodeKind::Bitfield);
         assert(d_bfi.is_64bit && d_bfi.sub_op == 1U);
-        assert(d_bfi.wmask == 0xFF00ULL && d_bfi.tmask == 0xFFFFFFFFFFFFFFFFULL);
+        // ARMv8 DecodeBitMasks(N=1, imms=7, immr=56): wmask=ROR(0xFF,56)=0xFF00, tmask=ones((7-56)&63 + 1)=0xFFFF
+        assert(d_bfi.wmask == 0xFF00ULL && d_bfi.tmask == 0xFFFFULL);
     }
 
     std::printf("[PASS] test_aarch64_mc_decoder\n");

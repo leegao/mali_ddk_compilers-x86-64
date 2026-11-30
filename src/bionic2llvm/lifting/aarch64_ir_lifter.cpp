@@ -706,12 +706,17 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             if (!handled_by_plugin) {
                 if (foreign_reg && foreign_reg->hasRva(target)) {
                     emitCallToTarget(target, pc);
+                    builder.CreateBr("exit_ret", ctx.end_addr);
                 } else {
                     flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+                    if (instrument_calls) {
+                        builder.CreateVoidCall("aot_so_trace_fn_exit",
+                                               {IRValue::cpu_ptr(), IRValue::imm_u64(cfg.image_base + ctx.faddr),
+                                                IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(ctx.faddr))});
+                    }
                     emitCallToTarget(target, pc);
-                    reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+                    builder.CreateRetVoid(ctx.end_addr);
                 }
-                builder.CreateBr("exit_ret", ctx.end_addr);
             }
         }
         terminated = true;
@@ -748,12 +753,17 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             builder.set_insert_point(tc_bb);
             if (foreign_reg && foreign_reg->hasRva(target)) {
                 emitCallToTarget(target, pc);
+                builder.CreateBr("exit_ret", ctx.end_addr);
             } else {
                 flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+                if (instrument_calls) {
+                    builder.CreateVoidCall("aot_so_trace_fn_exit",
+                                           {IRValue::cpu_ptr(), IRValue::imm_u64(cfg.image_base + ctx.faddr),
+                                            IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(ctx.faddr))});
+                }
                 emitCallToTarget(target, pc);
-                reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+                builder.CreateRetVoid(ctx.end_addr);
             }
-            builder.CreateBr("exit_ret", ctx.end_addr);
         }
         terminated = true;
         return true;

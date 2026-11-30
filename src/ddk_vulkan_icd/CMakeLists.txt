@@ -21,13 +21,13 @@ set_target_properties(mali_kbase_emu_stub PROPERTIES
 target_compile_options(mali_kbase_emu_stub PRIVATE -O2 -fPIC)
 target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_SOURCE_DIR}/emulator"
+    "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 
 set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
-    "${CMAKE_SOURCE_DIR}/bionic2llvm/lifting/elf_callgraph.cpp"
-    "${CMAKE_SOURCE_DIR}/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
+    "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/elf_callgraph.cpp"
+    "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
 )
 
 function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_libs)
@@ -45,8 +45,8 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
     target_include_directories(${target_name} PRIVATE
-        "${CMAKE_SOURCE_DIR}/bionic2llvm"
-        "${CMAKE_SOURCE_DIR}/emulator"
+        "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
+        "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(${target_name} PRIVATE

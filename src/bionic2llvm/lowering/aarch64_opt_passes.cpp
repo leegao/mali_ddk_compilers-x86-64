@@ -66,8 +66,28 @@ bool matchSubOverflowFlag(Value *V, Value *A, Value *B, Value *R) {
     auto isXorPair = [](Value *X, Value *P, Value *Q) {
         return match(X, m_c_Xor(m_Specific(P), m_Specific(Q)));
     };
-    return (isXorPair(Lhs, A, B) && isXorPair(Rhs, A, R)) ||
-           (isXorPair(Rhs, A, B) && isXorPair(Lhs, A, R));
+    auto isNotOf = [](Value *V, Value *Orig) {
+        if (match(V, m_Not(m_Specific(Orig))))
+            return true;
+        auto *CV = dyn_cast<ConstantInt>(V);
+        auto *CO = dyn_cast<ConstantInt>(Orig);
+        return CV && CO && CV->getValue() == ~CO->getValue();
+    };
+    // Matches either `A ^ B` or the un-simplified lifter idiom `~(A ^ ~B)` (and
+    // `~(A ^ -1)` when `B == 0`), which is algebraically identical to `A ^ B`.
+    auto isXorAB = [&](Value *X) {
+        if (isXorPair(X, A, B))
+            return true;
+        Value *Inner = nullptr;
+        if (!match(X, m_Not(m_Value(Inner))))
+            return false;
+        Value *X0 = nullptr, *X1 = nullptr;
+        if (!match(Inner, m_Xor(m_Value(X0), m_Value(X1))))
+            return false;
+        return (X0 == A && isNotOf(X1, B)) || (X1 == A && isNotOf(X0, B));
+    };
+    return (isXorAB(Lhs) && isXorPair(Rhs, A, R)) ||
+           (isXorAB(Rhs) && isXorPair(Lhs, A, R));
 }
 
 /// Checks if `V` is the AArch64 `SUBS` negative flag `N = icmp slt (sub A, B), 0`,

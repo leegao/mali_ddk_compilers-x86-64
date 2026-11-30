@@ -47,9 +47,9 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    std::printf("bionic2llvm (AArch64-to-LLVM-IR & Native Object Lifter for Android Bionic libGLES_mali.so)\n"
+    std::printf("bionic2llvm (Generic AArch64-Bionic -> LLVM IR -> x86-64 Lifter Core)\n"
                 "Usage:\n"
-                "  %s --lift-so <libGLES_mali.so> <out_dir> [--hook-Vulkan-calls] [--emit-ll-only] [--verify-jtables] [-j N]\n"
+                "  %s --lift-so <guest.so> <out_dir> [--plugin <ddk_compiler|ddk_vulkan_icd>] [--emit-ll-only] [--verify-jtables] [-j N]\n"
                 "  %s --lift-libcpp <libc++_shared.so> <out_dir> [--emit-ll-only] [-j N]\n"
                 "  %s --dump-fn <libGLES_mali.so> <rva> [--asm-only] [--ir-only] [--opt]\n"
                 "  %s --verify-jtables <libGLES_mali.so> [--seed-file <file>] [--closure-mode minimal|full]\n"

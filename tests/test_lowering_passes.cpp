@@ -64,6 +64,20 @@ entry:
   %hi = and i1 %c, %ne
   ret i1 %hi
 }
+
+define i1 @test_nzcv_ge_unsimplified_not(i32 %a, i32 %b) {
+entry:
+  %r = sub i32 %a, %b
+  %nb = xor i32 %b, -1
+  %n = icmp slt i32 %r, 0
+  %axb = xor i32 %a, %nb
+  %naxb = xor i32 %axb, -1
+  %axr = xor i32 %a, %r
+  %vand = and i32 %naxb, %axr
+  %v = icmp slt i32 %vand, 0
+  %ge = icmp eq i1 %n, %v
+  ret i1 %ge
+}
 )IR";
 
     llvm::LLVMContext Ctx;

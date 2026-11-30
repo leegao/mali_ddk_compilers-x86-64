@@ -40,7 +40,7 @@ class TestSeedsTool(unittest.TestCase):
     def test_google_r54p3_rcc_recall(self):
         so = os.path.join(REPO_ROOT, "ddk", "libGLES_mali.so")
         gt = os.path.join(REPO_ROOT, "aot_seeds.txt")
-        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_google_r54p3.txt")
+        bs = os.path.join(REPO_ROOT, "src", "ddk_compiler", "profiles", "bootstrap_seeds_google_r54p3.txt")
         if not (os.path.isfile(so) and os.path.isfile(gt)):
             self.skipTest("google_r54p3 .so or aot_seeds.txt not present")
         elf = load_elf(so)
@@ -54,7 +54,7 @@ class TestSeedsTool(unittest.TestCase):
 
     def test_stripped_mtk_r54p1_X6871_vtable_recovery(self):
         so = os.path.join(REPO_ROOT, "ddk", "libGLES_mali-X6871-mtk-r54p1.so")
-        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_mtk-r54p1-X6871.txt")
+        bs = os.path.join(REPO_ROOT, "src", "ddk_compiler", "profiles", "bootstrap_seeds_mtk-r54p1-X6871.txt")
         if not os.path.isfile(so):
             self.skipTest("mtk-r54p1-X6871 .so not present")
         proc = subprocess.run(
@@ -71,7 +71,7 @@ class TestSeedsTool(unittest.TestCase):
 
     def test_vtable_hops_monotonicity(self):
         so = os.path.join(REPO_ROOT, "ddk", "libGLES_mali.so")
-        bs = os.path.join(REPO_ROOT, "oracle_runtime", "profiles", "bootstrap_seeds_google_r54p3.txt")
+        bs = os.path.join(REPO_ROOT, "src", "ddk_compiler", "profiles", "bootstrap_seeds_google_r54p3.txt")
         if not os.path.isfile(so):
             self.skipTest("google_r54p3 .so not present")
         elf = load_elf(so)

@@ -74,7 +74,7 @@ def generate_inc(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag: str) -> str
         "#pragma once",
         "#include <cstddef>",
         "#include <cstdint>",
-        '#include "../../oracle_runtime/ddk_profile.h"',
+        '#include "../../src/ddk_compiler/ddk_profile.h"',
         "",
         "namespace mali_oracle {",
         "",
@@ -192,7 +192,7 @@ def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str
         default_gpu_id = 0x110001 if is_jm else 0x1c0000
     enable_5th_gen = "false" if is_jm else "true"
 
-    inc_prof = "../../oracle_runtime/ddk_profile.h" if runtime == "bifrost" else "../ddk_profile.h"
+    inc_prof = "../../src/ddk_compiler/ddk_profile.h" if runtime == "bifrost" else "../ddk_profile.h"
     return f"""#include "{inc_prof}"
 #include "pass_hooks_{ddk_tag}.inc"
 
@@ -252,7 +252,7 @@ def main() -> int:
         return 2
     rec = recover_passes(args.so_path)
     if args.out_dir is None:
-        args.out_dir = os.path.join("bifrost_oracle_runtime" if args.runtime == "bifrost" else "oracle_runtime", "profiles")
+        args.out_dir = os.path.join("bifrost_oracle_runtime" if args.runtime == "bifrost" else "src/ddk_compiler", "profiles")
     os.makedirs(args.out_dir, exist_ok=True)
 
     so_rel = os.path.join("ddk", os.path.basename(args.so_path))

@@ -133,19 +133,19 @@ endif()
 
 if(LLVM21_LINK_LIBS)
     set(BIONIC2LLVM_PASS_SRCS
-        bionic2llvm/lifting/aarch64_mc_decoder.cpp
-        bionic2llvm/lifting/elf_callgraph.cpp
-        bionic2llvm/lifting/pic_jump_table.cpp
-        bionic2llvm/lifting/wrapper_emitter.cpp
-        bionic2llvm/lifting/aarch64_ir_lifter.cpp
-        bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
-        bionic2llvm/lowering/bionic_llvm_passes.cpp
-        bionic2llvm/lowering/aarch64_opt_passes.cpp
-        bionic2llvm/lowering/passes.cpp
-        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
-        bionic2llvm/mali_jit_api.cpp
-        bionic2llvm/mali_llvm_passes.cpp
-        bionic2llvm/llvm_backend.cpp
+        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
+        src/bionic2llvm/lifting/elf_callgraph.cpp
+        src/bionic2llvm/lifting/pic_jump_table.cpp
+        src/bionic2llvm/lifting/wrapper_emitter.cpp
+        src/bionic2llvm/lifting/aarch64_ir_lifter.cpp
+        src/bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
+        src/bionic2llvm/lowering/bionic_llvm_passes.cpp
+        src/bionic2llvm/lowering/aarch64_opt_passes.cpp
+        src/bionic2llvm/lowering/passes.cpp
+        src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp
+        src/bionic2llvm/mali_jit_api.cpp
+        src/bionic2llvm/mali_llvm_passes.cpp
+        src/bionic2llvm/llvm_backend.cpp
     )
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -160,13 +160,13 @@ if(LLVM21_LINK_LIBS)
 
     # 1. bionic2llvm (trimmed .so AArch64->x86-64 AOT lifter)
     add_executable(bionic2llvm
-        bionic2llvm/main.cpp
+        src/bionic2llvm/main.cpp
         ${BIONIC2LLVM_PASS_SRCS}
     )
     set_target_properties(bionic2llvm PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(bionic2llvm PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(bionic2llvm PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
@@ -176,7 +176,7 @@ if(LLVM21_LINK_LIBS)
     set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(mali_jit PRIVATE -O2 -fPIC)
     target_include_directories(mali_jit PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${LLVM21_INC_DIR}"
     )
     target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
@@ -188,7 +188,7 @@ if(LLVM21_LINK_LIBS)
     endif()
 
     # Shared Bionic runtime helper module compiled once from lifting/bionic_runtime_helpers.ll
-    set(BIONIC_RUNTIME_HELPERS_LL "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/bionic_runtime_helpers.ll")
+    set(BIONIC_RUNTIME_HELPERS_LL "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm/lifting/bionic_runtime_helpers.ll")
     set(BIONIC_RUNTIME_HELPERS_OBJ "${CMAKE_CURRENT_BINARY_DIR}/bionic_runtime_helpers.o")
     add_custom_command(
         OUTPUT "${BIONIC_RUNTIME_HELPERS_OBJ}"
@@ -200,7 +200,7 @@ if(LLVM21_LINK_LIBS)
 
     # 1a-abi. Canonical LiftedKbaseCPU ABI static library (imported by panthor2kbase and bionic2llvm_ko tests)
     add_library(lifted_kbase_abi STATIC
-        emulator/lifted_kbase_runtime.c
+        src/mali_kbase_abi/lifted_kbase_runtime.c
     )
     set_target_properties(lifted_kbase_abi PROPERTIES
         C_STANDARD 11
@@ -209,23 +209,23 @@ if(LLVM21_LINK_LIBS)
     )
     target_compile_options(lifted_kbase_abi PRIVATE -O2 -fPIC)
     target_include_directories(lifted_kbase_abi PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
     )
 
     # 1b. bionic2llvm_ko (unified AArch64 IR lifter + ET_REL .ko loader/plugin preserving panthor2kbase ABI)
     set(BIONIC2LLVM_KO_SRCS
-        bionic2llvm/lifting/aarch64_mc_decoder.cpp
-        bionic2llvm/lifting/elf_callgraph.cpp
-        bionic2llvm/lifting/pic_jump_table.cpp
-        bionic2llvm/lifting/wrapper_emitter.cpp
-        bionic2llvm/lifting/aarch64_ir_lifter.cpp
-        bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
+        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
+        src/bionic2llvm/lifting/elf_callgraph.cpp
+        src/bionic2llvm/lifting/pic_jump_table.cpp
+        src/bionic2llvm/lifting/wrapper_emitter.cpp
+        src/bionic2llvm/lifting/aarch64_ir_lifter.cpp
+        src/bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
         src/mali_kbase_plugins/elf_ko_loader.cpp
         src/mali_kbase_plugins/ko_lifter_plugin.cpp
         src/mali_kbase_plugins/ko_lifter.cpp
-        bionic2llvm/lowering/passes.cpp
-        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
-        bionic2llvm/llvm_backend.cpp
+        src/bionic2llvm/lowering/passes.cpp
+        src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp
+        src/bionic2llvm/llvm_backend.cpp
     )
     add_executable(bionic2llvm_ko
         src/mali_kbase_plugins/ko_main.cpp
@@ -234,9 +234,9 @@ if(LLVM21_LINK_LIBS)
     set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm_ko PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(bionic2llvm_ko PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
@@ -246,12 +246,12 @@ if(LLVM21_LINK_LIBS)
 
     add_executable(test_lowering_passes
         tests/test_lowering_passes.cpp
-        bionic2llvm/lowering/aarch64_opt_passes.cpp
+        src/bionic2llvm/lowering/aarch64_opt_passes.cpp
     )
     set_target_properties(test_lowering_passes PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_lowering_passes PRIVATE -O2 -fPIC)
     target_include_directories(test_lowering_passes PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(test_lowering_passes PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
@@ -267,9 +267,9 @@ if(LLVM21_LINK_LIBS)
     set_target_properties(test_ko_lifter PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
     target_include_directories(test_ko_lifter PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(test_ko_lifter PRIVATE lifted_kbase_abi ${LLVM21_LINK_LIBS} ${_ext_libs})
@@ -324,12 +324,12 @@ if(LLVM21_LINK_LIBS)
 
     add_executable(test_aarch64_mc_decoder
         tests/test_aarch64_mc_decoder.cpp
-        bionic2llvm/lifting/aarch64_mc_decoder.cpp
+        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
     )
     set_target_properties(test_aarch64_mc_decoder PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_aarch64_mc_decoder PRIVATE -O2 -fPIC)
     target_include_directories(test_aarch64_mc_decoder PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(test_aarch64_mc_decoder PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
@@ -376,7 +376,7 @@ if(LLVM21_LINK_LIBS)
 
         set(LIFTED_OBJ "${AOT_GEN_DIR}/r54p3_lifted.o")
         set(AOT_INC_DIR "${AOT_GEN_DIR}")
-        set(_LIFT_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime/profiles/bootstrap_seeds_google_r54p3.txt" --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
+        set(_LIFT_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler/profiles/bootstrap_seeds_google_r54p3.txt" --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
         set(_LIFT_DEPS bionic2llvm "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
         if(MALI_ORACLE_FULL_CLOSURE)
             set(_LIFT_CLOSURE_ARGS --closure-mode full)
@@ -403,7 +403,7 @@ if(LLVM21_LINK_LIBS)
         add_custom_target(r54p3_lift_cmpbe DEPENDS "${LIFTED_OBJ}")
 
         # 3b. Lift libc++_shared.so -> r54p3_libcpp_{plt_imports,exports}.inc
-        #     (consumed by oracle_runtime/mali_plt_dispatch.cpp). Mirrors the
+        #     (consumed by src/ddk_compiler/mali_plt_dispatch.cpp). Mirrors the
         #     runtime lookup order in mali_icd_internal.h: $MALI_AOT_LIBCPP_SO,
         #     then <oracles>/ddk/libc++_shared.so, then <oracles>/libc++_shared.so.
         if(NOT DEFINED MALI_LIBCPP_SO)
@@ -488,14 +488,14 @@ if(LLVM21_LINK_LIBS)
 
     # 4. ddk_google_r54p3_compiler (embedded AOT cmpbe + MBS2 oracle)
     add_executable(ddk_google_r54p3_compiler
-        oracle_runtime/panthor_r54p3_oracle.cpp
-        oracle_runtime/profiles/ddk_profile_google_r54p3.cpp
-        oracle_runtime/r54p3_pass_hooks.cpp
-        oracle_runtime/mali_icd_internal.cpp
-        oracle_runtime/mali_plt_dispatch.cpp
-        oracle_runtime/host_dispatcher.cpp
-        oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
-        oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+        src/ddk_compiler/panthor_r54p3_oracle.cpp
+        src/ddk_compiler/profiles/ddk_profile_google_r54p3.cpp
+        src/ddk_compiler/r54p3_pass_hooks.cpp
+        src/ddk_compiler/mali_icd_internal.cpp
+        src/ddk_compiler/mali_plt_dispatch.cpp
+        src/ddk_compiler/host_dispatcher.cpp
+        src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
+        src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
         "${LIFTED_OBJ}"
         "${BIONIC_RUNTIME_HELPERS_OBJ}"
         ${PANTHOR_LIBCPP_OBJ}
@@ -527,8 +527,8 @@ if(LLVM21_LINK_LIBS)
         target_compile_options(ddk_google_r54p3_compiler PRIVATE -O2)
     endif()
     target_include_directories(ddk_google_r54p3_compiler PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
-        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${AOT_INC_DIR}"
         "${VULKAN_INCLUDE_DIR}"
     )
@@ -556,7 +556,7 @@ if(LLVM21_LINK_LIBS)
             if(MALI_ORACLE_FULL_CLOSURE)
                 set(_CLOSURE_ARGS --closure-mode full)
             else()
-                set(_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime/profiles/bootstrap_seeds_${DDK_TAG}.txt")
+                set(_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler/profiles/bootstrap_seeds_${DDK_TAG}.txt")
                 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
                     list(APPEND _CLOSURE_ARGS --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
                     list(APPEND _DEPS "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_${DDK_TAG}.txt")
@@ -583,14 +583,14 @@ if(LLVM21_LINK_LIBS)
             endif()
 
             add_executable(ddk_${DDK_TAG}_compiler
-                oracle_runtime/panthor_r54p3_oracle.cpp
+                src/ddk_compiler/panthor_r54p3_oracle.cpp
                 "${PROFILE_SRC}"
-                oracle_runtime/r54p3_pass_hooks.cpp
-                oracle_runtime/mali_icd_internal.cpp
-                oracle_runtime/mali_plt_dispatch.cpp
-                oracle_runtime/host_dispatcher.cpp
-                oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
-                oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+                src/ddk_compiler/r54p3_pass_hooks.cpp
+                src/ddk_compiler/mali_icd_internal.cpp
+                src/ddk_compiler/mali_plt_dispatch.cpp
+                src/ddk_compiler/host_dispatcher.cpp
+                src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
+                src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
                 "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
@@ -623,8 +623,8 @@ if(LLVM21_LINK_LIBS)
             endif()
             target_include_directories(ddk_${DDK_TAG}_compiler PRIVATE
                 "${_GEN_DIR}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
-                "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
                 "${AOT_INC_DIR}"
                 "${VULKAN_INCLUDE_DIR}"
             )
@@ -633,14 +633,14 @@ if(LLVM21_LINK_LIBS)
         endif()
     endfunction()
 
-    add_mali_ddk_oracle(mtk_r32p1_jm-ares       MALI_AOT_MTK_R32P1_JM_SO       "ddk/libGLES_mali-ares-mtk-r32p1-jm.so"  oracle_runtime/profiles/ddk_profile_mtk_r32p1_jm-ares.cpp       32)
-    add_mali_ddk_oracle(mtk_r38p1-corat          MALI_AOT_MTK_R38P1_SO          "ddk/libGLES_mali-corat-mtk-r38p1.so"    oracle_runtime/profiles/ddk_profile_mtk_r38p1-corat.cpp          38)
-    add_mali_ddk_oracle(mtk_r44p1-nice          MALI_AOT_MTK_R44P1_SO          "ddk/libGLES_mali.r44p1.so"              oracle_runtime/profiles/ddk_profile_mtk_r44p1-nice.cpp          44)
-    add_mali_ddk_oracle(mtk_r44p1-lava     MALI_AOT_MTK_R44P1_LAVA_SO     "ddk/libGLES_mali-lava-mtk-r44p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r44p1-lava.cpp     44)
-    add_mali_ddk_oracle(mtk_r44p1-rothko   MALI_AOT_MTK_R44P1_ROTHKO_SO   "ddk/libGLES_mali-rothko-mtk-r44p1.so"   oracle_runtime/profiles/ddk_profile_mtk_r44p1-rothko.cpp   44)
-    add_mali_ddk_oracle(mtk_r49p1-dash          MALI_AOT_MTK_R49P1_SO          "ddk/libGLES_mali-dash-mtk-r49p1.so"     oracle_runtime/profiles/ddk_profile_mtk_r49p1-dash.cpp          49)
-    add_mali_ddk_oracle(mtk_r49p1-op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" oracle_runtime/profiles/ddk_profile_mtk_r49p1-op5aa5l1.cpp 49)
-    add_mali_ddk_oracle(mtk-r54p1-X6871          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    oracle_runtime/profiles/ddk_profile_mtk-r54p1-X6871.cpp          54)
+    add_mali_ddk_oracle(mtk_r32p1_jm-ares       MALI_AOT_MTK_R32P1_JM_SO       "ddk/libGLES_mali-ares-mtk-r32p1-jm.so"  src/ddk_compiler/profiles/ddk_profile_mtk_r32p1_jm-ares.cpp       32)
+    add_mali_ddk_oracle(mtk_r38p1-corat          MALI_AOT_MTK_R38P1_SO          "ddk/libGLES_mali-corat-mtk-r38p1.so"    src/ddk_compiler/profiles/ddk_profile_mtk_r38p1-corat.cpp          38)
+    add_mali_ddk_oracle(mtk_r44p1-nice          MALI_AOT_MTK_R44P1_SO          "ddk/libGLES_mali.r44p1.so"              src/ddk_compiler/profiles/ddk_profile_mtk_r44p1-nice.cpp          44)
+    add_mali_ddk_oracle(mtk_r44p1-lava     MALI_AOT_MTK_R44P1_LAVA_SO     "ddk/libGLES_mali-lava-mtk-r44p1.so"     src/ddk_compiler/profiles/ddk_profile_mtk_r44p1-lava.cpp     44)
+    add_mali_ddk_oracle(mtk_r44p1-rothko   MALI_AOT_MTK_R44P1_ROTHKO_SO   "ddk/libGLES_mali-rothko-mtk-r44p1.so"   src/ddk_compiler/profiles/ddk_profile_mtk_r44p1-rothko.cpp   44)
+    add_mali_ddk_oracle(mtk_r49p1-dash          MALI_AOT_MTK_R49P1_SO          "ddk/libGLES_mali-dash-mtk-r49p1.so"     src/ddk_compiler/profiles/ddk_profile_mtk_r49p1-dash.cpp          49)
+    add_mali_ddk_oracle(mtk_r49p1-op5aa5l1 MALI_AOT_MTK_R49P1_OP5AA5L1_SO "ddk/libGLES_mali-OP5AA5L1-mtk-r49p1.so" src/ddk_compiler/profiles/ddk_profile_mtk_r49p1-op5aa5l1.cpp 49)
+    add_mali_ddk_oracle(mtk-r54p1-X6871          MALI_AOT_MTK_R54P1_SO          "ddk/libGLES_mali-X6871-mtk-r54p1.so"    src/ddk_compiler/profiles/ddk_profile_mtk-r54p1-X6871.cpp          54)
 
     function(add_mali_bifrost_ddk_oracle DDK_TAG SO_ENV_VAR SO_DEFAULT_REL PROFILE_SRC CHUNKS_VER)
         set(_SO_VAR "MALI_${DDK_TAG}_SO")
@@ -690,12 +690,12 @@ if(LLVM21_LINK_LIBS)
             add_executable(ddk_${DDK_TAG}_compiler
                 bifrost_oracle_runtime/bifrost_oracle.cpp
                 "${PROFILE_SRC}"
-                oracle_runtime/r54p3_pass_hooks.cpp
-                oracle_runtime/mali_icd_internal.cpp
-                oracle_runtime/mali_plt_dispatch.cpp
-                oracle_runtime/host_dispatcher.cpp
-                oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
-                oracle_runtime/generated/mali_plt_thunks_autogen.cpp
+                src/ddk_compiler/r54p3_pass_hooks.cpp
+                src/ddk_compiler/mali_icd_internal.cpp
+                src/ddk_compiler/mali_plt_dispatch.cpp
+                src/ddk_compiler/host_dispatcher.cpp
+                src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
+                src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
                 "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
@@ -734,8 +734,8 @@ if(LLVM21_LINK_LIBS)
                 "${_GEN_DIR}"
                 "${CMAKE_CURRENT_SOURCE_DIR}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
-                "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
-                "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
                 "${AOT_INC_DIR}"
                 "${VULKAN_INCLUDE_DIR}"
             )
@@ -763,13 +763,13 @@ foreach(_BIF_VER 32 38)
 endforeach()
 
 add_library(mali_trace STATIC
-    oracle_runtime/trace/trace_classifier.cpp
-    oracle_runtime/trace/trace_recorder.cpp
-    oracle_runtime/trace/trace_model.cpp
-    oracle_runtime/trace/trace_emitters.cpp
+    src/ddk_compiler/trace/trace_classifier.cpp
+    src/ddk_compiler/trace/trace_recorder.cpp
+    src/ddk_compiler/trace/trace_model.cpp
+    src/ddk_compiler/trace/trace_emitters.cpp
 )
 target_include_directories(mali_trace PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
 )
 target_compile_options(mali_trace PRIVATE -O2 -Wall -fPIC)
 
@@ -783,14 +783,14 @@ add_test(NAME test_mali_trace COMMAND test_mali_trace)
 add_executable(test_driver_image_locator
     tests/test_driver_image_locator.cpp
 )
-target_include_directories(test_driver_image_locator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+target_include_directories(test_driver_image_locator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler")
 target_link_libraries(test_driver_image_locator PRIVATE dl)
 add_test(NAME test_driver_image_locator COMMAND test_driver_image_locator)
 
 add_executable(test_embedded_guest_image
     tests/test_embedded_guest_image.cpp
 )
-target_include_directories(test_embedded_guest_image PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+target_include_directories(test_embedded_guest_image PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler")
 target_compile_definitions(test_embedded_guest_image PRIVATE
     MALI_EMBED_SCRIPT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py"
 )
@@ -800,9 +800,9 @@ add_test(NAME test_embedded_guest_image COMMAND test_embedded_guest_image)
 foreach(_TAG google_r54p3 mtk_r32p1_jm-ares mtk_r38p1-corat mtk_r44p1-nice mtk_r44p1-lava mtk_r44p1-rothko mtk_r49p1-dash mtk_r49p1-op5aa5l1 mtk-r54p1-X6871)
     add_executable(test_ddk_profile_${_TAG}
         tests/test_ddk_profile.cpp
-        oracle_runtime/profiles/ddk_profile_${_TAG}.cpp
+        src/ddk_compiler/profiles/ddk_profile_${_TAG}.cpp
     )
-    target_include_directories(test_ddk_profile_${_TAG} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+    target_include_directories(test_ddk_profile_${_TAG} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler")
     add_test(NAME test_ddk_profile_${_TAG} COMMAND test_ddk_profile_${_TAG})
 endforeach()
 
@@ -818,7 +818,7 @@ add_executable(test_ddk_profile_mtk_r32p1_bifrost-flare
     bifrost_oracle_runtime/profiles/ddk_profile_mtk_r32p1_bifrost-flare.cpp
 )
 target_include_directories(test_ddk_profile_mtk_r32p1_bifrost-flare PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
     "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
 )
 add_test(NAME test_ddk_profile_mtk_r32p1_bifrost-flare COMMAND test_ddk_profile_mtk_r32p1_bifrost-flare)
@@ -834,7 +834,7 @@ add_executable(test_ddk_profile_exynos_r38p1_bifrost-starlte
     bifrost_oracle_runtime/profiles/ddk_profile_exynos_r38p1_bifrost-starlte.cpp
 )
 target_include_directories(test_ddk_profile_exynos_r38p1_bifrost-starlte PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
     "${CMAKE_CURRENT_SOURCE_DIR}/bifrost_oracle_runtime"
 )
 add_test(NAME test_ddk_profile_exynos_r38p1_bifrost-starlte COMMAND test_ddk_profile_exynos_r38p1_bifrost-starlte)

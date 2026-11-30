@@ -3,7 +3,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#include "../../oracle_runtime/ddk_profile.h"
+#include "../../src/ddk_compiler/ddk_profile.h"
 
 namespace mali_oracle {
 

@@ -336,8 +336,14 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 cfg.bootstrap_seeds_file = argv[++i];
             } else if (std::strncmp(argv[i], "--bootstrap-seeds=", 18) == 0) {
                 cfg.bootstrap_seeds_file = argv[i] + 18;
-            } else if (std::strcmp(argv[i], "--cmpbe-only") == 0) {
+            } else if (std::strcmp(argv[i], "--cmpbe-only") == 0 ||
+                       std::strcmp(argv[i], "--plugin=ddk_compiler") == 0) {
                 cfg.cmpbe_only = true;
+            } else if (std::strcmp(argv[i], "--plugin=ddk_vulkan_icd") == 0) {
+                cfg.cmpbe_only = false;
+            } else if (std::strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) {
+                const char *pname = argv[++i];
+                cfg.cmpbe_only = (std::strcmp(pname, "ddk_compiler") == 0);
             }
         }
 

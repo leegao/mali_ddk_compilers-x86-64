@@ -48,14 +48,14 @@
 
 #include "mali_csf_uapi_types.h"
 #include "valhall_spirv_lifter.h"
-#include "../emulator/mali_kbase_emu.h"
+#include "../mali_kbase_abi/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "aot_so_profiler.hpp"
 #include "ddk_profile.h"
 #include "driver_image_locator.hpp"
 #include "embedded_guest_image.h"
 #include "guest_heap_allocator.hpp"
-#include "../emulator/lifted_kbase_ko.h"
+#include "../mali_kbase_abi/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
 #include "generated/mali_vk_dispatch_table_autogen.h"
 
@@ -74,7 +74,7 @@ static constexpr uint64_t HLE_VK_ALLOC_MAGIC = 0xF000FFFCULL;
 static constexpr uint64_t BIONIC_STACK_GUARD_CANARY = 0xDEADBEEFCAFEBABEULL;
 static constexpr uintptr_t ICD_LOADER_MAGIC = 0x01CDC0DEULL;
 
-#include "../emulator/aot_cpu_state.h"
+#include "../mali_kbase_abi/aot_cpu_state.h"
 
 extern "C" {
     __attribute__((weak)) uint64_t aot_get_ctx_malloc_offset() { return 0x78; }

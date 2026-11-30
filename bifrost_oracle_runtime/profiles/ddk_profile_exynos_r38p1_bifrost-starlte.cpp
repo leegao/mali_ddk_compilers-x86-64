@@ -1,4 +1,4 @@
-#include "../../oracle_runtime/ddk_profile.h"
+#include "../../src/ddk_compiler/ddk_profile.h"
 #include "pass_hooks_exynos_r38p1_bifrost-starlte.inc"
 
 #include <cstddef>

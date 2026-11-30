@@ -1,4 +1,4 @@
-#include "../../oracle_runtime/ddk_profile.h"
+#include "../../src/ddk_compiler/ddk_profile.h"
 #include "pass_hooks_mtk_r32p1_bifrost-flare.inc"
 
 #include <cstddef>
