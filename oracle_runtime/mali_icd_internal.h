@@ -52,6 +52,7 @@
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "aot_so_profiler.hpp"
 #include "ddk_profile.h"
+#include "driver_image_locator.hpp"
 #include "guest_heap_allocator.hpp"
 #include "../emulator/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
@@ -699,6 +700,7 @@ struct MaliIcdImageMapper {
     std::vector<uint8_t> elf;
     std::string driver_version = "r54p3-00eac0";
     std::string so_path_loaded;
+    std::string build_id_hex;
 
     static int64_t readSLEB128(const uint8_t* buf, size_t& pos) {
         int64_t res = 0;
@@ -721,6 +723,7 @@ struct MaliIcdImageMapper {
         image_size = map_size;
         elf.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (elf.size() < 0x1000 || elf[0] != 0x7f || elf[4] != 2) return false;
+        mali_oracle::parse_elf_gnu_build_id(elf.data(), elf.size(), build_id_hex);
 
         for (size_t i = 0; i + 16 < elf.size(); ++i) {
             if (elf[i] == 'r' && elf[i + 1] >= '0' && elf[i + 1] <= '9') {
@@ -1102,33 +1105,14 @@ struct MaliAotGlobalRuntime {
 
         mali_init_plt_tables();
 
-        std::string libcpp_dir_so, libcpp_up1_so, libcpp_up2_so, libcpp_up3_so;
-        {
-            Dl_info lc_dli{};
-            if (dladdr(reinterpret_cast<void*>(&mali_aot_icd_onload), &lc_dli) && lc_dli.dli_fname) {
-                std::string p(lc_dli.dli_fname);
-                size_t sl = p.find_last_of('/');
-                if (sl != std::string::npos) {
-                    std::string d = p.substr(0, sl);
-                    libcpp_dir_so = d + "/ddk/libc++_shared.so";
-                    libcpp_up1_so = d + "/../ddk/libc++_shared.so";
-                    libcpp_up2_so = d + "/../../ddk/libc++_shared.so";
-                    libcpp_up3_so = d + "/../../../ddk/libc++_shared.so";
-                }
-            }
-        }
-        const char* libcpp_cands[] = {
-            getenv("MALI_AOT_LIBCPP_SO"),
-            "ddk/libc++_shared.so",
-            "libc++_shared.so",
-            libcpp_dir_so.empty() ? nullptr : libcpp_dir_so.c_str(),
-            libcpp_up1_so.empty() ? nullptr : libcpp_up1_so.c_str(),
-            libcpp_up2_so.empty() ? nullptr : libcpp_up2_so.c_str(),
-            libcpp_up3_so.empty() ? nullptr : libcpp_up3_so.c_str()
-        };
+        const auto self_dirs = mali_oracle::resolve_self_dirs(
+            reinterpret_cast<const void*>(&mali_aot_icd_onload));
+
+        const auto libcpp_cands = mali_oracle::build_libcpp_candidates(
+            getenv("MALI_AOT_LIBCPP_SO"), self_dirs);
         bool libcpp_mapped = false;
-        for (const char* lc : libcpp_cands) {
-            if (lc && lc[0] && libcpp_mapper.loadAndRelocate(lc, LIBCPP_IMAGE_BASE, 0x00400000)) {
+        for (const auto& lc : libcpp_cands) {
+            if (libcpp_mapper.loadAndRelocate(lc.c_str(), LIBCPP_IMAGE_BASE, 0x00400000)) {
                 libcpp_mapped = true;
                 break;
             }
@@ -1136,63 +1120,44 @@ struct MaliAotGlobalRuntime {
         if (!libcpp_mapped) {
             std::fprintf(stderr,
                 "[MALI_ICD] ERROR: Failed to locate/map libc++_shared.so at 0x%llx. "
-                "Set MALI_AOT_LIBCPP_SO or place it at ddk/libc++_shared.so.\n",
+                "Place libc++_shared.so next to the binary, in ddk/libc++_shared.so, or set MALI_AOT_LIBCPP_SO.\n",
                 static_cast<unsigned long long>(LIBCPP_IMAGE_BASE));
             return false;
         }
 
-        const char* env_ddk = getenv("MALI_DDK_LIB");
-        const char* env_so = getenv("MALI_AOT_DRIVER_SO");
         const auto& ddk_prof = mali_oracle::get_ddk_profile();
-        std::string prof_rel = ddk_prof.default_so_path ? ddk_prof.default_so_path : "ddk/libGLES_mali.so";
-        std::string icd_dir_so, icd_aot_so, icd_repo_so, icd_repo_up_so, icd_root_r44_so;
-        std::string exe_prof_so, exe_up_prof_so;
-        Dl_info dli{};
-        if (dladdr(reinterpret_cast<void*>(&mali_aot_icd_onload), &dli) && dli.dli_fname) {
-            std::string p(dli.dli_fname);
-            size_t sl = p.find_last_of('/');
-            if (sl != std::string::npos) {
-                std::string d = p.substr(0, sl);
-                exe_prof_so     = d + "/" + prof_rel;
-                exe_up_prof_so  = d + "/../" + prof_rel;
-                icd_dir_so      = d + "/ddk/libGLES_mali.so";
-                icd_aot_so      = d + "/../ddk/libGLES_mali.so";
-                icd_repo_so     = d + "/../../ddk/libGLES_mali.so";
-                icd_repo_up_so  = d + "/../../../ddk/libGLES_mali.so";
-                icd_root_r44_so = d + "/../../../ddk/libGLES_mali.r44p1.so";
-            }
-        }
-        const char* candidates[] = {
-            (env_ddk && env_ddk[0]) ? env_ddk : nullptr,
-            (env_so && env_so[0]) ? env_so : nullptr,
-            prof_rel.c_str(),
-            exe_prof_so.empty() ? nullptr : exe_prof_so.c_str(),
-            exe_up_prof_so.empty() ? nullptr : exe_up_prof_so.c_str(),
-            "./libGLES_mali.so",
-            "./ddk/libGLES_mali.so",
-            "ddk/libGLES_mali.so",
-            "libGLES_mali.so",
-            "libGLES_mali.r44p1.so",
-            "libGLES_mali.r44.so",
-            "../libGLES_mali.so",
-            "src/aot/libGLES_mali.so",
-            "src/aot/driver/r54p3-00eac0-6eda07/lib64/egl/libGLES_mali.so",
-            icd_dir_so.empty() ? nullptr : icd_dir_so.c_str(),
-            icd_aot_so.empty() ? nullptr : icd_aot_so.c_str(),
-            icd_repo_so.empty() ? nullptr : icd_repo_so.c_str(),
-            icd_repo_up_so.empty() ? nullptr : icd_repo_up_so.c_str(),
-            icd_root_r44_so.empty() ? nullptr : icd_root_r44_so.c_str()
-        };
+        const char* allow_mismatch_env = getenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
+        const bool allow_mismatch = (allow_mismatch_env && allow_mismatch_env[0] && allow_mismatch_env[0] != '0');
+        const auto resolve_res = mali_oracle::resolve_driver_image(
+            ddk_prof.ddk_tag,
+            ddk_prof.build_id_short,
+            ddk_prof.default_so_path,
+            getenv("MALI_DDK_LIB"),
+            getenv("MALI_AOT_DRIVER_SO"),
+            self_dirs,
+            allow_mismatch);
+
         volatile bool mapped_ok = false;
-        for (const char* cand : candidates) {
-            if (cand && mapper.loadAndRelocate(cand)) {
+        if (resolve_res.ok) {
+            if (mapper.loadAndRelocate(resolve_res.selected_path.c_str())) {
                 mapped_ok = true;
-                break;
+            } else {
+                std::fprintf(stderr,
+                    "[MALI_ICD] ERROR: Failed to map/relocate guest driver '%s' at 0x%llx.\n",
+                    resolve_res.selected_path.c_str(),
+                    static_cast<unsigned long long>(IMAGE_BASE));
+                return false;
             }
         }
         if (!mapped_ok) {
-            // Standalone fallback when external 45 MB libGLES_mali.so is not present on disk:
-            // Map IMAGE_BASE and synthesize a valid MBS2/VEHW header so AOT ICD still runs standalone.
+            const char* allow_synth_env = getenv("MALI_AOT_ALLOW_SYNTH_FALLBACK");
+            const bool allow_synth = (allow_synth_env && allow_synth_env[0] && allow_synth_env[0] != '0');
+            if (!allow_synth || resolve_res.explicit_env_used || !resolve_res.mismatched_candidates.empty()) {
+                std::fprintf(stderr, "%s", resolve_res.error_message.c_str());
+                return false;
+            }
+            // Opt-in standalone fallback when no guest libGLES_mali*.so is present on disk:
+            // map IMAGE_BASE and synthesize a valid MBS2/VEHW header.
             void* mapped = mmap(reinterpret_cast<void*>(IMAGE_BASE), mapper.image_size,
                                 PROT_READ | PROT_WRITE,
                                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);

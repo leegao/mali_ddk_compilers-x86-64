@@ -495,6 +495,13 @@ add_executable(test_mali_trace
 target_link_libraries(test_mali_trace PRIVATE mali_trace pthread)
 add_test(NAME test_mali_trace COMMAND test_mali_trace)
 
+add_executable(test_driver_image_locator
+    tests/test_driver_image_locator.cpp
+)
+target_include_directories(test_driver_image_locator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+target_link_libraries(test_driver_image_locator PRIVATE dl)
+add_test(NAME test_driver_image_locator COMMAND test_driver_image_locator)
+
 foreach(_TAG google_r54p3 mtk_r32p1_jm-ares mtk_r38p1-corat mtk_r44p1-nice mtk_r44p1-lava mtk_r44p1-rothko mtk_r49p1-dash mtk_r49p1-op5aa5l1 mtk-r54p1-X6871)
     add_executable(test_ddk_profile_${_TAG}
         tests/test_ddk_profile.cpp

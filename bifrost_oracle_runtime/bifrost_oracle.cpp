@@ -20,6 +20,7 @@
 #endif
 #include "mali_icd_internal.h"
 #include "aot_debug_line.hpp"
+#include "crash_diagnostics.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
 #include "r54p3_pass_hooks.h"
 #include "trace/trace_classifier.h"
@@ -120,10 +121,39 @@ static void shim_new_aligned(AOTCPUState* st) {
 
 static void on_segv(int sig, siginfo_t* si, void* ucv) {
     void* bt[32]; int n = backtrace(bt, 32);
-    std::fprintf(stderr, "CRASH sig=%d addr=%p\n", sig, si ? si->si_addr : nullptr);
+    const int si_code = si ? si->si_code : 0;
+    std::fprintf(stderr, "CRASH sig=%d (%s) si_code=%d (%s) addr=%p\n",
+                 sig, mali_oracle::crash_signal_name(sig),
+                 si_code, mali_oracle::crash_si_code_name(sig, si_code),
+                 si ? si->si_addr : nullptr);
+    const auto& prof = mali_oracle::get_ddk_profile();
+    std::fprintf(stderr, "[DRIVER] tag=%s loaded=%s build_id=%s expected_build_id=%s\n",
+                 prof.ddk_tag ? prof.ddk_tag : "<none>",
+                 g_aot_rt.mapper.so_path_loaded.empty() ? "<unmapped>" : g_aot_rt.mapper.so_path_loaded.c_str(),
+                 g_aot_rt.mapper.build_id_hex.empty() ? "<none>" : g_aot_rt.mapper.build_id_hex.c_str(),
+                 prof.build_id_short ? prof.build_id_short : "<any>");
+    mali_oracle::X64CrashRegs crash_regs{};
+    const mali_oracle::X64CrashRegs* regs_ptr = nullptr;
     if (ucv) {
         auto* uc = reinterpret_cast<ucontext_t*>(ucv);
         auto* g = uc->uc_mcontext.gregs;
+        crash_regs.values[0]  = static_cast<uint64_t>(g[REG_RAX]);
+        crash_regs.values[1]  = static_cast<uint64_t>(g[REG_RBX]);
+        crash_regs.values[2]  = static_cast<uint64_t>(g[REG_RCX]);
+        crash_regs.values[3]  = static_cast<uint64_t>(g[REG_RDX]);
+        crash_regs.values[4]  = static_cast<uint64_t>(g[REG_RSI]);
+        crash_regs.values[5]  = static_cast<uint64_t>(g[REG_RDI]);
+        crash_regs.values[6]  = static_cast<uint64_t>(g[REG_RBP]);
+        crash_regs.values[7]  = static_cast<uint64_t>(g[REG_RSP]);
+        crash_regs.values[8]  = static_cast<uint64_t>(g[REG_R8]);
+        crash_regs.values[9]  = static_cast<uint64_t>(g[REG_R9]);
+        crash_regs.values[10] = static_cast<uint64_t>(g[REG_R10]);
+        crash_regs.values[11] = static_cast<uint64_t>(g[REG_R11]);
+        crash_regs.values[12] = static_cast<uint64_t>(g[REG_R12]);
+        crash_regs.values[13] = static_cast<uint64_t>(g[REG_R13]);
+        crash_regs.values[14] = static_cast<uint64_t>(g[REG_R14]);
+        crash_regs.values[15] = static_cast<uint64_t>(g[REG_R15]);
+        regs_ptr = &crash_regs;
         std::fprintf(stderr,
             "  RAX=%016llx RBX=%016llx RCX=%016llx RDX=%016llx\n"
             "  RSI=%016llx RDI=%016llx RBP=%016llx RSP=%016llx\n"
@@ -141,15 +171,14 @@ static void on_segv(int sig, siginfo_t* si, void* ucv) {
             (unsigned long long)g[REG_RIP], (unsigned long long)g[REG_EFL]);
     }
     uint64_t fault_addr = si ? reinterpret_cast<uint64_t>(si->si_addr) : 0ULL;
-    if (fault_addr >= IMAGE_BASE && fault_addr < IMAGE_BASE + 0x04000000ULL && !g_aot_rt.mapper.base) {
-        std::fprintf(stderr, "[DIAG] Fault address 0x%llx is in libGLES_mali.so VA range (0x%llx), which is NOT mapped.\n",
-                     static_cast<unsigned long long>(fault_addr), static_cast<unsigned long long>(IMAGE_BASE));
-    } else if (fault_addr >= LIBCPP_IMAGE_BASE && fault_addr < LIBCPP_IMAGE_BASE + 0x00400000ULL && !g_aot_rt.libcpp_mapper.base) {
-        std::fprintf(stderr, "[DIAG] Fault address 0x%llx is in libc++_shared.so VA range (0x%llx), which is NOT mapped.\n",
-                     static_cast<unsigned long long>(fault_addr), static_cast<unsigned long long>(LIBCPP_IMAGE_BASE));
-    } else if (fault_addr < 0x1000ULL) {
-        std::fprintf(stderr, "[DIAG] Low-address fault (0x%llx): likely null/small-integer pointer dereference.\n",
-                     static_cast<unsigned long long>(fault_addr));
+    char diag_buf[512];
+    mali_oracle::format_fault_diagnosis(
+        sig, si_code, fault_addr, regs_ptr,
+        g_aot_rt.mapper.base != nullptr, IMAGE_BASE,
+        g_aot_rt.libcpp_mapper.base != nullptr, LIBCPP_IMAGE_BASE,
+        diag_buf, sizeof(diag_buf));
+    if (diag_buf[0] != '\0') {
+        std::fprintf(stderr, "%s", diag_buf);
     }
     if (ucv) {
         auto* uc = reinterpret_cast<ucontext_t*>(ucv);
