@@ -95,6 +95,12 @@ endif()
 if(LLVM21_LINK_LIBS)
     file(GLOB BIONIC2LLVM_LOWERING_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lowering/*.cpp")
     set(BIONIC2LLVM_PASS_SRCS
+        bionic2llvm/aarch64_mc_decoder.cpp
+        bionic2llvm/elf_callgraph.cpp
+        bionic2llvm/aarch64_ir_lifter.cpp
+        bionic2llvm/aarch64_ir_lifter_simd.cpp
+        bionic2llvm/bionic_llvm_passes.cpp
+        bionic2llvm/mali_jit_api.cpp
         bionic2llvm/mali_llvm_passes.cpp
         bionic2llvm/llvm_backend.cpp
         bionic2llvm/aarch64/aarch64_lifter.cpp
@@ -137,6 +143,19 @@ if(LLVM21_LINK_LIBS)
     )
     target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
     target_link_libraries(mali_jit PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+
+    add_executable(test_aarch64_mc_decoder
+        tests/test_aarch64_mc_decoder.cpp
+        bionic2llvm/aarch64_mc_decoder.cpp
+    )
+    set_target_properties(test_aarch64_mc_decoder PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_options(test_aarch64_mc_decoder PRIVATE -O2 -fPIC)
+    target_include_directories(test_aarch64_mc_decoder PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_libraries(test_aarch64_mc_decoder PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    add_test(NAME test_aarch64_mc_decoder COMMAND test_aarch64_mc_decoder)
 
     # 3. Lift r54p3 cmpbe closure from libGLES_mali.so -> r54p3_lifted.o
     set(AOT_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/aot_gen")
