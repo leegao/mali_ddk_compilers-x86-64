@@ -90,21 +90,56 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
+        set -x
         LLVM_STAGE="stage/third_party/prebuilts/llvm-21"
         mkdir -p "${LLVM_STAGE}/include" "${LLVM_STAGE}/lib" "${LLVM_STAGE}/bin"
 
-        # Copy LLVM 21 C/C++ headers
-        cp -a /usr/lib/llvm-21/include/llvm "${LLVM_STAGE}/include/"
-        cp -a /usr/lib/llvm-21/include/llvm-c "${LLVM_STAGE}/include/"
+        # Report what the package actually installed so failures are diagnosable.
+        echo "=== llvm-21-dev file inventory ==="
+        dpkg -L llvm-21-dev 2>/dev/null | grep -E 'IRBuilder\.h|libLLVM.*\.so' | head -20 || true
+        echo "=== /usr/lib/llvm-21 ==="
+        ls -la /usr/lib/llvm-21/ 2>/dev/null || echo "no /usr/lib/llvm-21"
+        ls -la /usr/lib/llvm-21/include/ 2>/dev/null || echo "no /usr/lib/llvm-21/include"
+        ls -la /usr/lib/x86_64-linux-gnu/libLLVM* 2>/dev/null || echo "no libLLVM in multiarch dir"
+
+        # Copy LLVM 21 C/C++ headers (path varies by package layout).
+        LLVM_INC_ROOT=""
+        for cand in /usr/lib/llvm-21/include /usr/include/llvm-21 /usr/include; do
+          if [ -f "${cand}/llvm/IR/IRBuilder.h" ]; then LLVM_INC_ROOT="${cand}"; break; fi
+        done
+        if [ -z "${LLVM_INC_ROOT}" ]; then
+          echo "ERROR: could not find llvm/IR/IRBuilder.h in any candidate include root" >&2
+          exit 1
+        fi
+        cp -aL "${LLVM_INC_ROOT}/llvm"   "${LLVM_STAGE}/include/"
+        cp -aL "${LLVM_INC_ROOT}/llvm-c" "${LLVM_STAGE}/include/"
         test -f "${LLVM_STAGE}/include/llvm/IR/IRBuilder.h"
 
-        # Resolve and stage libLLVM.so.21.1 + compatibility symlinks
-        REAL_LIBLLVM="$(readlink -f /usr/lib/llvm-21/lib/libLLVM.so.21.1 || readlink -f /usr/lib/x86_64-linux-gnu/libLLVM-21.so.1)"
-        test -f "${REAL_LIBLLVM}"
+        # Resolve and stage libLLVM.so.21.1 + compatibility symlinks.
+        REAL_LIBLLVM=""
+        for cand in \
+          /usr/lib/llvm-21/lib/libLLVM.so.21.1 \
+          /usr/lib/llvm-21/lib/libLLVM-21.so.1 \
+          /usr/lib/x86_64-linux-gnu/libLLVM-21.so.1 \
+          /usr/lib/x86_64-linux-gnu/libLLVM.so.21.1; do
+          if [ -e "${cand}" ]; then REAL_LIBLLVM="$(readlink -f "${cand}")"; break; fi
+        done
+        if [ -z "${REAL_LIBLLVM}" ] || [ ! -f "${REAL_LIBLLVM}" ]; then
+          echo "ERROR: could not find libLLVM shared object in any candidate path" >&2
+          exit 1
+        fi
         cp -L "${REAL_LIBLLVM}" "${LLVM_STAGE}/lib/libLLVM.so.21.1"
         ln -sf libLLVM.so.21.1 "${LLVM_STAGE}/lib/libLLVM-21.so.1"
         ln -sf libLLVM.so.21.1 "${LLVM_STAGE}/lib/libLLVM.so"
-        cp -L /usr/lib/llvm-21/bin/llvm-config "${LLVM_STAGE}/bin/llvm-config-21" || true
+
+        # llvm-config is optional (only needed for re-configuration inside the sandbox).
+        LLVM_CONFIG_BIN=""
+        for cand in /usr/lib/llvm-21/bin/llvm-config /usr/bin/llvm-config-21; do
+          if [ -x "${cand}" ]; then LLVM_CONFIG_BIN="${cand}"; break; fi
+        done
+        if [ -n "${LLVM_CONFIG_BIN}" ]; then
+          cp -L "${LLVM_CONFIG_BIN}" "${LLVM_STAGE}/bin/llvm-config-21"
+        fi
 
     - name: Stage SPIRV-Tools and Vulkan headers
       shell: bash
@@ -118,9 +153,9 @@ jobs:
           chmod +x "stage/tools/spirv-tools/bin/${tool}"
         done
 
-        cp -a /usr/include/vulkan stage/tools/vulkan-headers/include/
+        cp -aL /usr/include/vulkan stage/tools/vulkan-headers/include/
         if [ -d /usr/include/vk_video ]; then
-          cp -a /usr/include/vk_video stage/tools/vulkan-headers/include/
+          cp -aL /usr/include/vk_video stage/tools/vulkan-headers/include/
         fi
 
     - name: Optionally download r54p3 DDK shared libraries
