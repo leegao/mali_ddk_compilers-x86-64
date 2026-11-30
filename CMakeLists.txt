@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(mali_oracles LANGUAGES C CXX)
+project(mali_oracles LANGUAGES C CXX ASM)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 17)
@@ -12,6 +12,9 @@ option(MALI_ORACLE_OPTIMIZED
 option(MALI_ORACLE_FULL_CLOSURE
     "Lift full call-graph closure instead of minimal seed closure and strip runtime JIT"
     OFF)
+option(MALI_ORACLE_EMBED_GUEST_SO
+    "Embed guest libGLES_mali*.so and libc++_shared.so into compiler binaries (strips .text when MALI_ORACLE_FULL_CLOSURE=ON)"
+    ON)
 
 # Parallelism for the bionic2llvm lift/compile steps. The lift step (MALI_AOT_JOBS
 # env) is RAM-heavy, so it defaults lower than the compile step (-j on
@@ -93,7 +96,6 @@ if(NOT LLVM21_LINK_LIBS)
 endif()
 
 if(LLVM21_LINK_LIBS)
-    file(GLOB BIONIC2LLVM_LOWERING_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lowering/*.cpp")
     set(BIONIC2LLVM_PASS_SRCS
         bionic2llvm/aarch64_mc_decoder.cpp
         bionic2llvm/elf_callgraph.cpp
@@ -103,9 +105,8 @@ if(LLVM21_LINK_LIBS)
         bionic2llvm/mali_jit_api.cpp
         bionic2llvm/mali_llvm_passes.cpp
         bionic2llvm/llvm_backend.cpp
-        bionic2llvm/aarch64/aarch64_lifter.cpp
         bionic2llvm/passes.cpp
-        ${BIONIC2LLVM_LOWERING_SRCS}
+        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
     )
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -264,6 +265,47 @@ if(LLVM21_LINK_LIBS)
         endif()
     endif()
 
+    # Helper to pack a guest AArch64 .so into a zlib-compressed .incbin .S file.
+    # Non-JIT full-closure builds strip .text/.plt/.eh_frame* to keep binary size
+    # small; JIT builds keep .text so libmali_jit.so can lift directly from memfd.
+    function(mali_embed_guest_so TARGET_TAG INPUT_SO SYMBOL_PREFIX OUT_DIR OUT_ASM_VAR OUT_DEP_VAR)
+        set(_BIN "${OUT_DIR}/${SYMBOL_PREFIX}.zlib")
+        set(_ASM "${OUT_DIR}/${SYMBOL_PREFIX}.S")
+        if(MALI_ORACLE_FULL_CLOSURE)
+            set(_MODE_FLAG --strip-text)
+        else()
+            set(_MODE_FLAG --keep-text)
+        endif()
+        add_custom_command(
+            OUTPUT "${_BIN}" "${_ASM}"
+            COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py"
+                --input "${INPUT_SO}"
+                --symbol-prefix "${SYMBOL_PREFIX}"
+                --out-bin "${_BIN}"
+                --out-asm "${_ASM}"
+                ${_MODE_FLAG}
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py" "${INPUT_SO}"
+            COMMENT "Embedding guest library ${INPUT_SO} for ${TARGET_TAG} (${_MODE_FLAG})"
+        )
+        add_custom_target(${TARGET_TAG}_embed_${SYMBOL_PREFIX} DEPENDS "${_BIN}" "${_ASM}")
+        set(${OUT_ASM_VAR} "${_ASM}" PARENT_SCOPE)
+        set(${OUT_DEP_VAR} "${TARGET_TAG}_embed_${SYMBOL_PREFIX}" PARENT_SCOPE)
+    endfunction()
+
+    set(PANTHOR_EMBED_LIBCPP_ASM "")
+    set(PANTHOR_EMBED_LIBCPP_DEP "")
+    if(MALI_ORACLE_EMBED_GUEST_SO AND EXISTS "${MALI_LIBCPP_SO}")
+        mali_embed_guest_so(common "${MALI_LIBCPP_SO}" mali_embedded_libcpp_so "${AOT_GEN_DIR}"
+            PANTHOR_EMBED_LIBCPP_ASM PANTHOR_EMBED_LIBCPP_DEP)
+    endif()
+
+    set(R54P3_EMBED_DRIVER_ASM "")
+    set(R54P3_EMBED_DRIVER_DEP "")
+    if(MALI_ORACLE_EMBED_GUEST_SO AND EXISTS "${MALI_DDK_SO}")
+        mali_embed_guest_so(r54p3 "${MALI_DDK_SO}" mali_embedded_driver_so "${AOT_GEN_DIR}"
+            R54P3_EMBED_DRIVER_ASM R54P3_EMBED_DRIVER_DEP)
+    endif()
+
     # 4. ddk_google_r54p3_compiler (embedded AOT cmpbe + MBS2 oracle)
     add_executable(ddk_google_r54p3_compiler
         oracle_runtime/panthor_r54p3_oracle.cpp
@@ -276,7 +318,15 @@ if(LLVM21_LINK_LIBS)
         oracle_runtime/generated/mali_plt_thunks_autogen.cpp
         "${LIFTED_OBJ}"
         ${PANTHOR_LIBCPP_OBJ}
+        ${R54P3_EMBED_DRIVER_ASM}
+        ${PANTHOR_EMBED_LIBCPP_ASM}
     )
+    if(R54P3_EMBED_DRIVER_DEP)
+        add_dependencies(ddk_google_r54p3_compiler ${R54P3_EMBED_DRIVER_DEP})
+    endif()
+    if(PANTHOR_EMBED_LIBCPP_DEP)
+        add_dependencies(ddk_google_r54p3_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
+    endif()
     if(MALI_ORACLE_FULL_CLOSURE)
         add_dependencies(ddk_google_r54p3_compiler r54p3_lift_cmpbe)
     else()
@@ -343,6 +393,13 @@ if(LLVM21_LINK_LIBS)
             )
             add_custom_target(${DDK_TAG}_lift_cmpbe DEPENDS "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc")
 
+            set(_EMBED_DRIVER_ASM "")
+            set(_EMBED_DRIVER_DEP "")
+            if(MALI_ORACLE_EMBED_GUEST_SO)
+                mali_embed_guest_so(${DDK_TAG} "${_SO_PATH}" mali_embedded_driver_so "${_GEN_DIR}"
+                    _EMBED_DRIVER_ASM _EMBED_DRIVER_DEP)
+            endif()
+
             add_executable(ddk_${DDK_TAG}_compiler
                 oracle_runtime/panthor_r54p3_oracle.cpp
                 "${PROFILE_SRC}"
@@ -354,7 +411,15 @@ if(LLVM21_LINK_LIBS)
                 oracle_runtime/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
+                ${_EMBED_DRIVER_ASM}
+                ${PANTHOR_EMBED_LIBCPP_ASM}
             )
+            if(_EMBED_DRIVER_DEP)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${_EMBED_DRIVER_DEP})
+            endif()
+            if(PANTHOR_EMBED_LIBCPP_DEP)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
+            endif()
             if(MALI_ORACLE_FULL_CLOSURE)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe)
             else()
@@ -431,6 +496,13 @@ if(LLVM21_LINK_LIBS)
             )
             add_custom_target(${DDK_TAG}_lift_cmpbe DEPENDS "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc")
 
+            set(_EMBED_DRIVER_ASM "")
+            set(_EMBED_DRIVER_DEP "")
+            if(MALI_ORACLE_EMBED_GUEST_SO)
+                mali_embed_guest_so(${DDK_TAG} "${_SO_PATH}" mali_embedded_driver_so "${_GEN_DIR}"
+                    _EMBED_DRIVER_ASM _EMBED_DRIVER_DEP)
+            endif()
+
             add_executable(ddk_${DDK_TAG}_compiler
                 bifrost_oracle_runtime/bifrost_oracle.cpp
                 "${PROFILE_SRC}"
@@ -442,7 +514,15 @@ if(LLVM21_LINK_LIBS)
                 oracle_runtime/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
+                ${_EMBED_DRIVER_ASM}
+                ${PANTHOR_EMBED_LIBCPP_ASM}
             )
+            if(_EMBED_DRIVER_DEP)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${_EMBED_DRIVER_DEP})
+            endif()
+            if(PANTHOR_EMBED_LIBCPP_DEP)
+                add_dependencies(ddk_${DDK_TAG}_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
+            endif()
             if(MALI_ORACLE_FULL_CLOSURE)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe)
             else()
@@ -520,6 +600,16 @@ add_executable(test_driver_image_locator
 target_include_directories(test_driver_image_locator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
 target_link_libraries(test_driver_image_locator PRIVATE dl)
 add_test(NAME test_driver_image_locator COMMAND test_driver_image_locator)
+
+add_executable(test_embedded_guest_image
+    tests/test_embedded_guest_image.cpp
+)
+target_include_directories(test_embedded_guest_image PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/oracle_runtime")
+target_compile_definitions(test_embedded_guest_image PRIVATE
+    MALI_EMBED_SCRIPT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py"
+)
+target_link_libraries(test_embedded_guest_image PRIVATE z)
+add_test(NAME test_embedded_guest_image COMMAND test_embedded_guest_image)
 
 foreach(_TAG google_r54p3 mtk_r32p1_jm-ares mtk_r38p1-corat mtk_r44p1-nice mtk_r44p1-lava mtk_r44p1-rothko mtk_r49p1-dash mtk_r49p1-op5aa5l1 mtk-r54p1-X6871)
     add_executable(test_ddk_profile_${_TAG}

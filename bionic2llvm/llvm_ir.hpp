@@ -54,13 +54,10 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #else
-#include "llvm_compat_standalone.hpp"
+#error "bionic2llvm requires system LLVM headers (HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)"
 #endif
 
 namespace ultrs::llvm_ir {
-#if !defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) || !HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
-namespace llvm = ultrs::llvm_compat;
-#endif
 
 // Portable alias so callers outside this namespace can name the atomic ordering
 // enum without depending on the compat-layer namespace.

@@ -154,16 +154,20 @@ void AArch64MCDecoder::buildRegisterTable() {
             info.kind = AArch64RegKind::Nzcv;
             info.index = 0;
         } else {
+            // Strip tuple suffix (e.g. Q0_Q1, D0_D1_D2_D3, X0_X1) so LLVM super-register
+            // tuples used by LD2/LD3/LD4/ST2/ST3/ST4/TBL/CASP classify cleanly.
+            const size_t us = name.find('_');
+            const std::string_view head = (us == std::string_view::npos) ? name : name.substr(0, us);
             uint8_t idx = 0;
-            if (name[0] == 'X' && parseTrailingRegNumber(name, 1, 30, idx)) {
+            if (head[0] == 'X' && parseTrailingRegNumber(head, 1, 30, idx)) {
                 info.kind = AArch64RegKind::Gpr64;
                 info.index = idx;
-            } else if (name[0] == 'W' && parseTrailingRegNumber(name, 1, 30, idx)) {
+            } else if (head[0] == 'W' && parseTrailingRegNumber(head, 1, 30, idx)) {
                 info.kind = AArch64RegKind::Gpr32;
                 info.index = idx;
-            } else if ((name[0] == 'B' || name[0] == 'H' || name[0] == 'S' ||
-                        name[0] == 'D' || name[0] == 'Q' || name[0] == 'V') &&
-                       parseTrailingRegNumber(name, 1, 31, idx)) {
+            } else if ((head[0] == 'B' || head[0] == 'H' || head[0] == 'S' ||
+                        head[0] == 'D' || head[0] == 'Q' || head[0] == 'V') &&
+                       parseTrailingRegNumber(head, 1, 31, idx)) {
                 info.kind = AArch64RegKind::Vec;
                 info.index = idx;
             }

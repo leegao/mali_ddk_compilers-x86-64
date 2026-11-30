@@ -3,6 +3,7 @@
 // Uses LLVM 21 C++ APIs (`llvm::IRBuilder<llvm::NoFolder>`, `llvm::Module`, `llvm::Function`,
 // `llvm::BasicBlock`, `llvm::Instruction`) via `PassLLVMBuilder`.
 
+#include <numeric>
 #include "passes.hpp"
 #include "passes_llvm_utils.hpp"
 

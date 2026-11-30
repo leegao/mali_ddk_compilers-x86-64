@@ -53,6 +53,7 @@
 #include "aot_so_profiler.hpp"
 #include "ddk_profile.h"
 #include "driver_image_locator.hpp"
+#include "embedded_guest_image.h"
 #include "guest_heap_allocator.hpp"
 #include "../emulator/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
@@ -701,6 +702,16 @@ struct MaliIcdImageMapper {
     std::string driver_version = "r54p3-00eac0";
     std::string so_path_loaded;
     std::string build_id_hex;
+    bool loaded_from_embedded = false;
+    bool embedded_text_stripped = false;
+    int  embedded_memfd = -1;
+
+    ~MaliIcdImageMapper() {
+        if (embedded_memfd >= 0) {
+            close(embedded_memfd);
+            embedded_memfd = -1;
+        }
+    }
 
     static int64_t readSLEB128(const uint8_t* buf, size_t& pos) {
         int64_t res = 0;
@@ -719,9 +730,74 @@ struct MaliIcdImageMapper {
     bool loadAndRelocate(const char* so_path, uint64_t fixed_base = IMAGE_BASE, size_t map_size = 0x04000000) {
         std::ifstream in(so_path, std::ios::binary);
         if (!in) return false;
-        so_path_loaded = so_path;
+        std::vector<uint8_t> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        loaded_from_embedded = false;
+        embedded_text_stripped = false;
+        return loadAndRelocateFromElfBuffer(std::move(buf), so_path, fixed_base, map_size);
+    }
+
+    // Decompresses an embedded guest ELF64 payload, optionally verifies its
+    // GNU Build-ID and materializes it to an in-memory memfd for JIT mode,
+    // then maps and relocates it identically to an on-disk shared library.
+    bool loadAndRelocateFromEmbedded(const mali_oracle::EmbeddedImageView& view,
+                                     const char* source_label,
+                                     const char* expected_build_id_short,
+                                     bool allow_mismatch,
+                                     bool materialize_for_jit,
+                                     uint64_t fixed_base = IMAGE_BASE,
+                                     size_t map_size = 0x04000000,
+                                     std::string* err_out = nullptr) {
+        std::vector<uint8_t> buf;
+        std::string derr;
+        if (!mali_oracle::decompress_embedded_image(view, buf, &derr)) {
+            if (err_out) *err_out = std::string("failed to decompress embedded ") + source_label + ": " + derr;
+            return false;
+        }
+        std::string actual_bid;
+        mali_oracle::parse_elf_gnu_build_id(buf.data(), buf.size(), actual_bid);
+        if (expected_build_id_short && expected_build_id_short[0] && !allow_mismatch &&
+            !mali_oracle::build_id_matches(actual_bid, expected_build_id_short)) {
+            if (err_out) {
+                *err_out = std::string("embedded ") + source_label + " Build-ID mismatch: got '" +
+                           (actual_bid.empty() ? "<none>" : actual_bid) + "', expected prefix '" +
+                           expected_build_id_short + "'";
+            }
+            return false;
+        }
+
+        std::string effective_path = std::string("<embedded:") + source_label + ">";
+        if (materialize_for_jit && !view.text_stripped) {
+            if (embedded_memfd >= 0) {
+                close(embedded_memfd);
+                embedded_memfd = -1;
+            }
+            std::string memfd_path;
+            std::string merr;
+            embedded_memfd = mali_oracle::materialize_elf_to_memfd(buf, source_label, memfd_path, &merr);
+            if (embedded_memfd >= 0) {
+                effective_path = memfd_path;
+            } else {
+                std::fprintf(stderr, "[MALI_ICD] Warning: could not materialize embedded %s to memfd (%s); JIT may fail.\n",
+                             source_label, merr.c_str());
+            }
+        }
+
+        loaded_from_embedded = true;
+        embedded_text_stripped = view.text_stripped;
+        if (!loadAndRelocateFromElfBuffer(std::move(buf), effective_path.c_str(), fixed_base, map_size)) {
+            if (err_out) *err_out = std::string("failed to map/relocate embedded ") + source_label;
+            return false;
+        }
+        return true;
+    }
+
+    bool loadAndRelocateFromElfBuffer(std::vector<uint8_t>&& elf_buf,
+                                      const char* source_label,
+                                      uint64_t fixed_base = IMAGE_BASE,
+                                      size_t map_size = 0x04000000) {
+        so_path_loaded = source_label ? source_label : "";
         image_size = map_size;
-        elf.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        elf = std::move(elf_buf);
         if (elf.size() < 0x1000 || elf[0] != 0x7f || elf[4] != 2) return false;
         mali_oracle::parse_elf_gnu_build_id(elf.data(), elf.size(), build_id_hex);
 
@@ -1108,13 +1184,28 @@ struct MaliAotGlobalRuntime {
         const auto self_dirs = mali_oracle::resolve_self_dirs(
             reinterpret_cast<const void*>(&mali_aot_icd_onload));
 
-        const auto libcpp_cands = mali_oracle::build_libcpp_candidates(
-            getenv("MALI_AOT_LIBCPP_SO"), self_dirs);
+        const char* env_libcpp = getenv("MALI_AOT_LIBCPP_SO");
+        const bool has_env_libcpp = (env_libcpp && env_libcpp[0]);
         bool libcpp_mapped = false;
-        for (const auto& lc : libcpp_cands) {
-            if (libcpp_mapper.loadAndRelocate(lc.c_str(), LIBCPP_IMAGE_BASE, 0x00400000)) {
+        if (!has_env_libcpp && mali_oracle::has_embedded_libcpp_image()) {
+            std::string emb_err;
+            const auto emb_view = mali_oracle::get_embedded_libcpp_image();
+            if (libcpp_mapper.loadAndRelocateFromEmbedded(
+                    emb_view, "libc++_shared.so", nullptr, true, false,
+                    LIBCPP_IMAGE_BASE, 0x00400000, &emb_err)) {
                 libcpp_mapped = true;
-                break;
+            } else {
+                std::fprintf(stderr, "[MALI_ICD] ERROR: %s\n", emb_err.c_str());
+                return false;
+            }
+        }
+        if (!libcpp_mapped) {
+            const auto libcpp_cands = mali_oracle::build_libcpp_candidates(env_libcpp, self_dirs);
+            for (const auto& lc : libcpp_cands) {
+                if (libcpp_mapper.loadAndRelocate(lc.c_str(), LIBCPP_IMAGE_BASE, 0x00400000)) {
+                    libcpp_mapped = true;
+                    break;
+                }
             }
         }
         if (!libcpp_mapped) {
@@ -1128,25 +1219,49 @@ struct MaliAotGlobalRuntime {
         const auto& ddk_prof = mali_oracle::get_ddk_profile();
         const char* allow_mismatch_env = getenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
         const bool allow_mismatch = (allow_mismatch_env && allow_mismatch_env[0] && allow_mismatch_env[0] != '0');
-        const auto resolve_res = mali_oracle::resolve_driver_image(
-            ddk_prof.ddk_tag,
-            ddk_prof.build_id_short,
-            ddk_prof.default_so_path,
-            getenv("MALI_DDK_LIB"),
-            getenv("MALI_AOT_DRIVER_SO"),
-            self_dirs,
-            allow_mismatch);
+        const char* env_ddk_lib = getenv("MALI_DDK_LIB");
+        const char* env_driver_so = getenv("MALI_AOT_DRIVER_SO");
+        const bool has_env_driver = (env_ddk_lib && env_ddk_lib[0]) || (env_driver_so && env_driver_so[0]);
 
         volatile bool mapped_ok = false;
-        if (resolve_res.ok) {
-            if (mapper.loadAndRelocate(resolve_res.selected_path.c_str())) {
+        if (!has_env_driver && mali_oracle::has_embedded_driver_image()) {
+            const auto emb_view = mali_oracle::get_embedded_driver_image();
+#ifdef MALI_AOT_NO_JIT
+            const bool need_jit_memfd = false;
+#else
+            const bool need_jit_memfd = true;
+#endif
+            std::string emb_err;
+            if (mapper.loadAndRelocateFromEmbedded(
+                    emb_view, ddk_prof.ddk_tag, ddk_prof.build_id_short,
+                    allow_mismatch, need_jit_memfd, IMAGE_BASE, 0x04000000, &emb_err)) {
                 mapped_ok = true;
             } else {
-                std::fprintf(stderr,
-                    "[MALI_ICD] ERROR: Failed to map/relocate guest driver '%s' at 0x%llx.\n",
-                    resolve_res.selected_path.c_str(),
-                    static_cast<unsigned long long>(IMAGE_BASE));
+                std::fprintf(stderr, "[MALI_ICD] ERROR: %s\n", emb_err.c_str());
                 return false;
+            }
+        }
+
+        mali_oracle::DriverResolveResult resolve_res;
+        if (!mapped_ok) {
+            resolve_res = mali_oracle::resolve_driver_image(
+                ddk_prof.ddk_tag,
+                ddk_prof.build_id_short,
+                ddk_prof.default_so_path,
+                env_ddk_lib,
+                env_driver_so,
+                self_dirs,
+                allow_mismatch);
+            if (resolve_res.ok) {
+                if (mapper.loadAndRelocate(resolve_res.selected_path.c_str())) {
+                    mapped_ok = true;
+                } else {
+                    std::fprintf(stderr,
+                        "[MALI_ICD] ERROR: Failed to map/relocate guest driver '%s' at 0x%llx.\n",
+                        resolve_res.selected_path.c_str(),
+                        static_cast<unsigned long long>(IMAGE_BASE));
+                    return false;
+                }
             }
         }
         if (!mapped_ok) {

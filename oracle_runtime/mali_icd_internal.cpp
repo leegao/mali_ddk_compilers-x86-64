@@ -1168,6 +1168,13 @@ static bool mali_jit_ensure_loaded_locked() {
         return false;
     }
 
+    if (g_aot_rt.mapper.loaded_from_embedded && g_aot_rt.mapper.embedded_text_stripped) {
+        std::fprintf(stderr,
+            "[MALI_JIT] Warning: guest driver was loaded from a .text-stripped embedded image; "
+            "JIT disassembly is unavailable (set MALI_AOT_DRIVER_SO to a full on-disk .so or rebuild with MALI_ORACLE_FULL_CLOSURE=OFF).\n");
+        g_pfn_jit_compile_subgraph = nullptr;
+        return false;
+    }
     const char* so_path = !g_aot_rt.mapper.so_path_loaded.empty()
                               ? g_aot_rt.mapper.so_path_loaded.c_str()
                               : mali_oracle::get_ddk_profile().default_so_path;
