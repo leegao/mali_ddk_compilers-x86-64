@@ -11,7 +11,8 @@ name: gVisor Bookworm Build Environment Bundle
 #   * third_party/prebuilts/llvm-21/ : LLVM 21 headers + libLLVM.so.21.1 (from apt.llvm.org bookworm)
 #   * tools/cmake/                   : CMake + CTest (Kitware Linux x86-64 release)
 #   * tools/ninja/                   : Ninja build binary
-#   * tools/spirv-tools/             : spirv-as, spirv-val, spirv-dis, spirv-opt
+#   * tools/spirv-tools/             : spirv-as, spirv-val, spirv-dis, spirv-opt (from SPIRV-Tools bookworm release)
+#   * third_party/prebuilts/        : SPIRV-Tools static libs + spirv-fuzz/spirv-reduce (from SPIRV-Tools bookworm release)
 #   * tools/vulkan-headers/          : Khronos Vulkan + vk_video headers (libvulkan-dev)
 #   * ddk/ (optional, default true)  : libGLES_mali.so + libc++_shared.so for r54p3 AOT builds
 #   * env.sh                         : Sourceable environment setup script for gVisor sandboxes
@@ -40,6 +41,7 @@ permissions:
 
 env:
   DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
+  SPIRV_TOOLS_BASE_URL: https://github.com/leegao/SPIRV-Tools/releases/download/spirv-fuzz-bookworm
 
 jobs:
   package-build-env:
@@ -141,17 +143,49 @@ jobs:
           cp -L "${LLVM_CONFIG_BIN}" "${LLVM_STAGE}/bin/llvm-config-21"
         fi
 
-    - name: Stage SPIRV-Tools and Vulkan headers
+    - name: Download SPIRV-Tools static libs, spirv-fuzz, and spirv-reduce
       shell: bash
       run: |
         set -euo pipefail
-        mkdir -p stage/tools/spirv-tools/bin stage/tools/vulkan-headers/include
+        mkdir -p stage/tools/spirv-tools/bin stage/third_party/prebuilts dl
 
-        for tool in spirv-as spirv-val spirv-dis spirv-opt; do
-          BIN_PATH="$(command -v "${tool}")"
-          cp -L "${BIN_PATH}" "stage/tools/spirv-tools/bin/${tool}"
-          chmod +x "stage/tools/spirv-tools/bin/${tool}"
-        done
+        # 1. SPIRV-Tools prebuilt tools (spirv-as, spirv-val, spirv-dis, spirv-opt,
+        #    spirv-fuzz, spirv-reduce, ...) — native Bookworm build.
+        #    NOTE: this tarball unpacks the binaries FLAT at the archive root
+        #    (./spirv-as, ./spirv-fuzz, ...), with no bin/ subdirectory.
+        curl -fsSL -L -o dl/spirv-tools-bookworm-x86_64.tar.xz \
+          "${SPIRV_TOOLS_BASE_URL}/spirv-tools-bookworm-x86_64.tar.xz"
+        tar -xJf dl/spirv-tools-bookworm-x86_64.tar.xz -C stage/tools/spirv-tools
+
+        # Flatten: move any nested bin/ contents up to stage/tools/spirv-tools/bin/.
+        if [ ! -x stage/tools/spirv-tools/bin/spirv-as ]; then
+          NESTED_BIN="$(find stage/tools/spirv-tools -mindepth 2 -maxdepth 3 -type d -name bin | head -1)"
+          if [ -n "${NESTED_BIN}" ]; then
+            cp -a "${NESTED_BIN}/." stage/tools/spirv-tools/bin/
+          else
+            # Binaries are flat at the root — move them into bin/.
+            find stage/tools/spirv-tools -maxdepth 1 -type f -exec mv {} stage/tools/spirv-tools/bin/ \;
+          fi
+        fi
+        chmod +x stage/tools/spirv-tools/bin/* 2>/dev/null || true
+        test -x stage/tools/spirv-tools/bin/spirv-as
+        test -x stage/tools/spirv-tools/bin/spirv-fuzz
+        test -x stage/tools/spirv-tools/bin/spirv-reduce
+
+        # 2. LLVM static libraries (libLLVM*.a) consumed by spirv-fuzz/spirv-reduce
+        #    and other third_party consumers.
+        #    NOTE: this tarball already contains the third_party/prebuilts/llvm-21/
+        #    prefix, so extract straight into stage/ (not stage/third_party/prebuilts).
+        curl -fsSL -L -o dl/third_party_prebuilts_llvm-21.tar.xz \
+          "${SPIRV_TOOLS_BASE_URL}/third_party_prebuilts_llvm-21.tar.xz"
+        tar -xJf dl/third_party_prebuilts_llvm-21.tar.xz -C stage
+        test -n "$(find stage/third_party/prebuilts -name 'libLLVM*.a' -print -quit)"
+
+    - name: Stage SPIRV-Tools Vulkan headers
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p stage/tools/vulkan-headers/include
 
         cp -aL /usr/include/vulkan stage/tools/vulkan-headers/include/
         if [ -d /usr/include/vk_video ]; then
@@ -182,6 +216,8 @@ jobs:
         export PATH="${_BUNDLE_DIR}/tools/cmake/bin:${_BUNDLE_DIR}/tools/ninja:${_BUNDLE_DIR}/tools/spirv-tools/bin:${PATH}"
         export CPATH="${_BUNDLE_DIR}/tools/vulkan-headers/include${CPATH:+:${CPATH}}"
         export LD_LIBRARY_PATH="${_BUNDLE_DIR}/third_party/prebuilts/llvm-21/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+        export SPIRV_TOOLS_DIR="${_BUNDLE_DIR}/tools/spirv-tools"
+        export SPIRV_TOOLS_BIN_DIR="${_BUNDLE_DIR}/tools/spirv-tools/bin"
         EOF
         chmod +x stage/env.sh
 
@@ -204,9 +240,11 @@ jobs:
         | `ddk/*.so` *(if bundled)* | `<REPO>/ddk/` (`libGLES_mali.so`, `libc++_shared.so`) | `mkdir -p <REPO>/ddk && cp -a <ENV>/ddk/*.so <REPO>/ddk/` |
         | `tools/cmake/bin/{cmake,ctest}` | Added to `PATH` via `<ENV>/env.sh` | `export PATH="<ENV>/tools/cmake/bin:$PATH"` |
         | `tools/ninja/ninja` | Added to `PATH` via `<ENV>/env.sh` | `export PATH="<ENV>/tools/ninja:$PATH"` |
-        | `tools/spirv-tools/bin/*` | Added to `PATH` via `<ENV>/env.sh` (`spirv-as`, `spirv-val`, `spirv-dis`, `spirv-opt`) | `export PATH="<ENV>/tools/spirv-tools/bin:$PATH"` |
+        | `tools/spirv-tools/bin/*` | Added to `PATH` via `<ENV>/env.sh` (`spirv-as`, `spirv-val`, `spirv-dis`, `spirv-opt`, `spirv-fuzz`, `spirv-reduce`) | `export PATH="<ENV>/tools/spirv-tools/bin:$PATH"` |
+        | `tools/spirv-tools/` (SPIRV-Tools install tree) | Exposed via `SPIRV_TOOLS_DIR` / `SPIRV_TOOLS_BIN_DIR` in `<ENV>/env.sh` | `export SPIRV_TOOLS_DIR="<ENV>/tools/spirv-tools"` |
         | `tools/vulkan-headers/include/` | Added to `CPATH` via `<ENV>/env.sh` (`vulkan/`, `vk_video/`) | `export CPATH="<ENV>/tools/vulkan-headers/include${CPATH:+:$CPATH}"` |
         | `third_party/prebuilts/llvm-21/lib/` | Added to `LD_LIBRARY_PATH` via `<ENV>/env.sh` (CMake also sets `BUILD_RPATH`) | `export LD_LIBRARY_PATH="<ENV>/third_party/prebuilts/llvm-21/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"` |
+        | `third_party/prebuilts/` (LLVM static libs `libLLVM*.a`) | Symlinked into `<REPO>/third_party/prebuilts/` for static linking of spirv-fuzz/spirv-reduce consumers | `mkdir -p <REPO>/third_party/prebuilts && ln -sfn <ENV>/third_party/prebuilts/llvm-21 <REPO>/third_party/prebuilts/llvm-21` |
 
         ## 3. Configure, Build, and Test
         ```bash
@@ -239,9 +277,15 @@ jobs:
           ctest --version
           ninja --version
           spirv-as --version
+          spirv-val --version
+          spirv-fuzz --version || true
+          spirv-reduce --version || true
           test -f verify_extract/third_party/prebuilts/llvm-21/include/llvm/IR/IRBuilder.h
           test -f verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1
           test -f verify_extract/tools/vulkan-headers/include/vulkan/vulkan.h
+          test -n "$(find verify_extract/third_party/prebuilts -name 'libLLVM*.a' -print -quit)"
+          test -x verify_extract/tools/spirv-tools/bin/spirv-fuzz
+          test -x verify_extract/tools/spirv-tools/bin/spirv-reduce
           ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1
           if ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1 | grep -q "not found"; then
             echo "ERROR: unresolved shared library dependency in libLLVM.so.21.1" >&2
