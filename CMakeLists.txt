@@ -846,3 +846,10 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
+
+# Standalone `libmali_kbase_emu` and decoupled full-Vulkan ICD subprojects (Checkpoint v20).
+# Registered after `enable_testing()` so `test_kbase_emu` and `test_vulkan_icd_e2e` join CTest.
+if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase_husky_r54p1_ko_archive)
+    add_subdirectory(kbase_emu)
+    add_subdirectory(vulkan_icd)
+endif()
