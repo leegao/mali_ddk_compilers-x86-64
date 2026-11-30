@@ -2,7 +2,7 @@
 
 #include <llvm-c/Core.h>
 
-#include "lifter_config.h"
+#include "lifting/lifter_config.h"
 
 namespace mali_bionic {
 

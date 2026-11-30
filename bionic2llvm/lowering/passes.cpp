@@ -1,6 +1,6 @@
 // Scoped AArch64 -> LLVM IR Lowering Pass Implementation
 
-#include "passes.hpp"
+#include "lowering/passes.hpp"
 
 namespace ultrs::passes {
 

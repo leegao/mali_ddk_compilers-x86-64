@@ -27,7 +27,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS && __has_include("llvm/IR/IRBuilder.h")
 #include "llvm/IR/ModuleSlotTracker.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -53,9 +52,6 @@
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
-#else
-#error "bionic2llvm requires system LLVM headers (HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)"
-#endif
 
 namespace ultrs::llvm_ir {
 
@@ -210,12 +206,8 @@ inline TypeKind vec_int_type(unsigned sz) {
 inline std::string format_llvm_inst(const llvm::Value* v) {
     std::string s;
     llvm::raw_string_ostream os(s);
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
     static thread_local llvm::ModuleSlotTracker null_mst(nullptr, false);
     v->print(os, null_mst);
-#else
-    v->print(os);
-#endif
     os.flush();
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
         s.erase(s.begin());
@@ -1070,7 +1062,6 @@ private:
     std::vector<std::unique_ptr<ModulePass>> passes_;
 };
 
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
 // Parse a textual vector literal such as "<i32 32, i32 32, i32 32, i32 32>"
 // into a real llvm::ConstantVector. Returns nullptr if the literal cannot be
 // parsed (caller falls back to zeroinitializer).
@@ -1112,7 +1103,6 @@ inline llvm::Constant* parse_vector_literal(llvm::Type* ty, const std::string& r
     if (elems.size() > n) elems.resize(n);
     return llvm::ConstantVector::get(elems);
 }
-#endif
 
 // -----------------------------------------------------------------------------
 // Thin IRBuilder API on top of llvm::IRBuilder<llvm::NoFolder>
@@ -1167,16 +1157,8 @@ public:
                 return llvm::UndefValue::get(ty);
             }
             if (!v.repr.empty() && v.repr.front() == '<') {
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
                 if (auto* cv = parse_vector_literal(ty, v.repr, ctx)) return cv;
                 return llvm::Constant::getNullValue(ty);
-#else
-                // The compat Value carries its textual form directly, so keep the
-                // literal text instead of collapsing every vector splat to
-                // zeroinitializer. Collapsing silently broke USHL/SSHL, SHL/USHR,
-                // SQXTN/UQXTN bounds, and SHA1SU1.
-                return context().alloc_val<llvm::Value>(ty, v.repr);
-#endif
             }
             if (v.type == TypeKind::Pointer && !v.repr.empty() && v.repr[0] == '@') {
                 std::string gname = v.repr.substr(1);
@@ -1671,7 +1653,6 @@ public:
         llvm::Value* pv = resolve_llvm_value(ptr_val);
         llvm::Value* vv = resolve_llvm_value(val);
         llvm::Instruction* raw_i = nullptr;
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
         llvm::AtomicRMWInst::BinOp op = llvm::AtomicRMWInst::Add;
         if (std::strcmp(rmw_op, "xchg") == 0) op = llvm::AtomicRMWInst::Xchg;
         else if (std::strcmp(rmw_op, "add") == 0) op = llvm::AtomicRMWInst::Add;
@@ -1685,9 +1666,6 @@ public:
         raw_i = builder_.CreateAtomicRMW(op, pv, vv, llvm::MaybeAlign(align),
                                          llvm::AtomicOrdering::SequentiallyConsistent);
         raw_i->setName(strip_ssa_pct(r));
-#else
-        raw_i = builder_.CreateAtomicRMWStr(rmw_op, pv, vv, llvm::MaybeAlign(align), strip_ssa_pct(r));
-#endif
         fn_->register_ssa_value(r, raw_i);
 
         Instruction inst;

@@ -4,8 +4,8 @@
 // `llvm::BasicBlock`, `llvm::Instruction`) via `PassLLVMBuilder`.
 
 #include <numeric>
-#include "passes.hpp"
-#include "passes_llvm_utils.hpp"
+#include "lowering/passes.hpp"
+#include "lowering/passes_llvm_utils.hpp"
 
 namespace ultrs::passes {
 

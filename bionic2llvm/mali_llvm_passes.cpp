@@ -4,11 +4,11 @@
 // IR lifting to aarch64_ir_lifter.{h,cpp} / aarch64_ir_lifter_simd.cpp,
 // and Bionic-to-glibc LLVM passes to bionic_llvm_passes.{h,cpp}.
 
-#include "aarch64_ir_lifter.h"
-#include "aarch64_mc_decoder.h"
-#include "bionic_llvm_passes.h"
-#include "elf_callgraph.h"
-#include "lifter_config.h"
+#include "lifting/aarch64_ir_lifter.h"
+#include "lifting/aarch64_mc_decoder.h"
+#include "lowering/bionic_llvm_passes.h"
+#include "lifting/elf_callgraph.h"
+#include "lifting/lifter_config.h"
 #include "mali_jit_api.h"
 #include "llvm_backend.hpp"
 #include "llvm_ir.hpp"

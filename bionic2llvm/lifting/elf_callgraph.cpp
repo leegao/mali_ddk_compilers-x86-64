@@ -1,6 +1,6 @@
-#include "elf_callgraph.h"
+#include "lifting/elf_callgraph.h"
 
-#include "aarch64_mc_decoder.h"
+#include "lifting/aarch64_mc_decoder.h"
 
 #include <algorithm>
 #include <cstdio>

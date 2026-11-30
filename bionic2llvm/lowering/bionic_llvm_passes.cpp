@@ -1,4 +1,4 @@
-#include "bionic_llvm_passes.h"
+#include "lowering/bionic_llvm_passes.h"
 
 #include <cstdio>
 #include <cstdlib>

@@ -49,32 +49,62 @@ add_executable(mali_r55p0_pass_runner
 target_compile_options(mali_r55p0_pass_runner PRIVATE -Wall -Wextra -O2)
 target_link_libraries(mali_r55p0_pass_runner PRIVATE valhall_disasm ${CMAKE_DL_LIBS} pthread)
 
+set(LLVM21_RPATH_DIR "")
 if(NOT LLVM21_LINK_LIBS)
-    if(NOT DEFINED LLVM_DIR)
-        find_program(LLVM21_CONFIG NAMES llvm-config-21 llvm-config)
-        if(LLVM21_CONFIG)
-            execute_process(COMMAND "${LLVM21_CONFIG}" --cmakedir
-                OUTPUT_VARIABLE LLVM21_CMAKE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET)
-            if(LLVM21_CMAKE_DIR AND EXISTS "${LLVM21_CMAKE_DIR}/LLVMConfig.cmake")
-                set(LLVM_DIR "${LLVM21_CMAKE_DIR}")
+    # 1. Prefer bundled third_party/prebuilts/llvm-21 (from static/shared LLVM-21 bundle).
+    foreach(_cand
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/prebuilts/llvm-21"
+        "${CMAKE_SOURCE_DIR}/third_party/prebuilts/llvm-21"
+    )
+        if(NOT LLVM21_LINK_LIBS AND EXISTS "${_cand}/include/llvm/IR/IRBuilder.h")
+            if(EXISTS "${_cand}/lib/libLLVM.so.21.1")
+                set(LLVM21_INC_DIR "${_cand}/include")
+                set(LLVM21_LINK_LIBS "${_cand}/lib/libLLVM.so.21.1")
+                set(LLVM21_RPATH_DIR "${_cand}/lib")
+                message(STATUS "Found bundled LLVM 21 shared library (${LLVM21_LINK_LIBS})")
+            elseif(EXISTS "${_cand}/lib/libLLVM.so")
+                set(LLVM21_INC_DIR "${_cand}/include")
+                set(LLVM21_LINK_LIBS "${_cand}/lib/libLLVM.so")
+                set(LLVM21_RPATH_DIR "${_cand}/lib")
+                message(STATUS "Found bundled LLVM 21 shared library (${LLVM21_LINK_LIBS})")
+            else()
+                file(GLOB _prebuilt_static_libs "${_cand}/lib/*.a")
+                list(SORT _prebuilt_static_libs)
+                if(_prebuilt_static_libs AND EXISTS "${_cand}/lib/libLLVMX86CodeGen.a")
+                    set(LLVM21_INC_DIR "${_cand}/include")
+                    set(LLVM21_LINK_LIBS -Wl,--start-group ${_prebuilt_static_libs} -Wl,--end-group)
+                    message(STATUS "Found bundled static LLVM 21 libraries (${_cand}/lib)")
+                endif()
             endif()
         endif()
-    endif()
-    find_package(LLVM CONFIG QUIET)
-    if(LLVM_FOUND AND NOT LLVM_VERSION_MAJOR EQUAL 21)
-        set(LLVM_FOUND FALSE)
-    endif()
-    if(LLVM_FOUND)
-        set(LLVM21_INC_DIR "${LLVM_INCLUDE_DIRS}")
-        # Prefer the monolithic dylib (matches `llvm-config --libs` -> -lLLVM-21).
-        # Fall back to the full component list when LLVM was built without it.
-        if(TARGET LLVM)
-            set(LLVM21_LINK_LIBS LLVM)
-        else()
-            set(LLVM21_LINK_LIBS ${LLVM_AVAILABLE_LIBS})
+    endforeach()
+
+    # 2. Fall back to system LLVM 21 via CMake package finder or llvm-config-21.
+    if(NOT LLVM21_LINK_LIBS)
+        if(NOT DEFINED LLVM_DIR)
+            find_program(LLVM21_CONFIG NAMES llvm-config-21 llvm-config)
+            if(LLVM21_CONFIG)
+                execute_process(COMMAND "${LLVM21_CONFIG}" --cmakedir
+                    OUTPUT_VARIABLE LLVM21_CMAKE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+                if(LLVM21_CMAKE_DIR AND EXISTS "${LLVM21_CMAKE_DIR}/LLVMConfig.cmake")
+                    set(LLVM_DIR "${LLVM21_CMAKE_DIR}")
+                endif()
+            endif()
         endif()
-        message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION} via CMake package (${LLVM_INSTALL_PREFIX})")
+        find_package(LLVM CONFIG QUIET)
+        if(LLVM_FOUND AND NOT LLVM_VERSION_MAJOR EQUAL 21)
+            set(LLVM_FOUND FALSE)
+        endif()
+        if(LLVM_FOUND)
+            set(LLVM21_INC_DIR "${LLVM_INCLUDE_DIRS}")
+            if(TARGET LLVM)
+                set(LLVM21_LINK_LIBS LLVM)
+            else()
+                set(LLVM21_LINK_LIBS ${LLVM_AVAILABLE_LIBS})
+            endif()
+            message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION} via CMake package (${LLVM_INSTALL_PREFIX})")
+        endif()
     endif()
 
     if(NOT LLVM21_LINK_LIBS)
@@ -82,31 +112,39 @@ if(NOT LLVM21_LINK_LIBS)
             find_program(LLVM21_CONFIG NAMES llvm-config-21 llvm-config)
         endif()
         if(LLVM21_CONFIG)
-            execute_process(COMMAND "${LLVM21_CONFIG}" --includedir
-                OUTPUT_VARIABLE LLVM21_INC_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
-            execute_process(COMMAND "${LLVM21_CONFIG}" --libs
-                OUTPUT_VARIABLE LLVM21_LINK_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
-            separate_arguments(LLVM21_LINK_LIBS NATIVE_COMMAND "${LLVM21_LINK_LIBS}")
-            message(STATUS "Found LLVM via ${LLVM21_CONFIG} (${LLVM21_LINK_LIBS})")
-        else()
-            message(STATUS "LLVM 21 not found (no LLVM21_LINK_LIBS, no CMake package, no llvm-config-21); "
-                "panthor2kbase r54p3 oracle targets will be skipped")
+            execute_process(COMMAND "${LLVM21_CONFIG}" --version
+                OUTPUT_VARIABLE LLVM21_SYS_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            if(LLVM21_SYS_VERSION MATCHES "^21\.")
+                execute_process(COMMAND "${LLVM21_CONFIG}" --includedir
+                    OUTPUT_VARIABLE LLVM21_INC_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+                execute_process(COMMAND "${LLVM21_CONFIG}" --libs
+                    OUTPUT_VARIABLE LLVM21_LINK_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE)
+                separate_arguments(LLVM21_LINK_LIBS NATIVE_COMMAND "${LLVM21_LINK_LIBS}")
+                message(STATUS "Found LLVM ${LLVM21_SYS_VERSION} via ${LLVM21_CONFIG} (${LLVM21_LINK_LIBS})")
+            endif()
         endif()
+    endif()
+
+    if(NOT LLVM21_LINK_LIBS)
+        message(STATUS "LLVM 21 not found (no third_party/prebuilts/llvm-21, no CMake package, no llvm-config-21); "
+            "panthor2kbase r54p3 oracle targets will be skipped")
     endif()
 endif()
 
 if(LLVM21_LINK_LIBS)
     set(BIONIC2LLVM_PASS_SRCS
-        bionic2llvm/aarch64_mc_decoder.cpp
-        bionic2llvm/elf_callgraph.cpp
-        bionic2llvm/aarch64_ir_lifter.cpp
-        bionic2llvm/aarch64_ir_lifter_simd.cpp
-        bionic2llvm/bionic_llvm_passes.cpp
+        bionic2llvm/lifting/aarch64_mc_decoder.cpp
+        bionic2llvm/lifting/elf_callgraph.cpp
+        bionic2llvm/lifting/pic_jump_table.cpp
+        bionic2llvm/lifting/wrapper_emitter.cpp
+        bionic2llvm/lifting/aarch64_ir_lifter.cpp
+        bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
+        bionic2llvm/lowering/bionic_llvm_passes.cpp
+        bionic2llvm/lowering/passes.cpp
+        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
         bionic2llvm/mali_jit_api.cpp
         bionic2llvm/mali_llvm_passes.cpp
         bionic2llvm/llvm_backend.cpp
-        bionic2llvm/passes.cpp
-        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
     )
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -125,7 +163,6 @@ if(LLVM21_LINK_LIBS)
         ${BIONIC2LLVM_PASS_SRCS}
     )
     set_target_properties(bionic2llvm PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_definitions(bionic2llvm PRIVATE HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)
     target_compile_options(bionic2llvm PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
@@ -136,7 +173,6 @@ if(LLVM21_LINK_LIBS)
     # 2. libmali_jit.so (runtime fallback JIT)
     add_library(mali_jit SHARED ${BIONIC2LLVM_PASS_SRCS})
     set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_definitions(mali_jit PRIVATE HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS=1)
     target_compile_options(mali_jit PRIVATE -O2 -fPIC)
     target_include_directories(mali_jit PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
@@ -145,9 +181,69 @@ if(LLVM21_LINK_LIBS)
     target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
     target_link_libraries(mali_jit PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
 
+    if(LLVM21_RPATH_DIR)
+        set_target_properties(bionic2llvm PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+        set_target_properties(mali_jit PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+    endif()
+
+    # Shared Bionic runtime helper module compiled once from lifting/bionic_runtime_helpers.ll
+    set(BIONIC_RUNTIME_HELPERS_LL "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/bionic_runtime_helpers.ll")
+    set(BIONIC_RUNTIME_HELPERS_OBJ "${CMAKE_CURRENT_BINARY_DIR}/bionic_runtime_helpers.o")
+    add_custom_command(
+        OUTPUT "${BIONIC_RUNTIME_HELPERS_OBJ}"
+        COMMAND $<TARGET_FILE:bionic2llvm> --compile-ir "${BIONIC_RUNTIME_HELPERS_LL}" "${BIONIC_RUNTIME_HELPERS_OBJ}" -O2
+        DEPENDS bionic2llvm "${BIONIC_RUNTIME_HELPERS_LL}"
+        COMMENT "Compiling shared bionic_runtime_helpers.ll -> bionic_runtime_helpers.o"
+    )
+    add_custom_target(bionic_runtime_helpers DEPENDS "${BIONIC_RUNTIME_HELPERS_OBJ}")
+
+    # 1b. bionic2llvm_ko (split-out Linux kernel module .ko ET_REL lifter preserving panthor2kbase ABI)
+    set(BIONIC2LLVM_KO_SRCS
+        bionic2llvm/lifting/ko_lifter.cpp
+        bionic2llvm/lowering/passes.cpp
+        bionic2llvm/lowering/pass_guest_stack_alignment.cpp
+        bionic2llvm/llvm_backend.cpp
+    )
+    add_executable(bionic2llvm_ko
+        bionic2llvm/ko_main.cpp
+        ${BIONIC2LLVM_KO_SRCS}
+    )
+    set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(bionic2llvm_ko PRIVATE
+        BIONIC2LLVM_KO_FLAG_HELPERS_LL="${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/ko_flag_helpers.ll"
+    )
+    target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
+    target_include_directories(bionic2llvm_ko PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_libraries(bionic2llvm_ko PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    if(LLVM21_RPATH_DIR)
+        set_target_properties(bionic2llvm_ko PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+    endif()
+
+    add_executable(test_ko_lifter
+        tests/test_ko_lifter.cpp
+        ${BIONIC2LLVM_KO_SRCS}
+    )
+    set_target_properties(test_ko_lifter PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(test_ko_lifter PRIVATE
+        BIONIC2LLVM_KO_FLAG_HELPERS_LL="${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/ko_flag_helpers.ll"
+    )
+    target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
+    target_include_directories(test_ko_lifter PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_libraries(test_ko_lifter PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    if(LLVM21_RPATH_DIR)
+        set_target_properties(test_ko_lifter PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+    endif()
+    add_test(NAME test_ko_lifter COMMAND test_ko_lifter)
+
     add_executable(test_aarch64_mc_decoder
         tests/test_aarch64_mc_decoder.cpp
-        bionic2llvm/aarch64_mc_decoder.cpp
+        bionic2llvm/lifting/aarch64_mc_decoder.cpp
     )
     set_target_properties(test_aarch64_mc_decoder PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_aarch64_mc_decoder PRIVATE -O2 -fPIC)
@@ -156,6 +252,9 @@ if(LLVM21_LINK_LIBS)
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(test_aarch64_mc_decoder PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    if(LLVM21_RPATH_DIR)
+        set_target_properties(test_aarch64_mc_decoder PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+    endif()
     add_test(NAME test_aarch64_mc_decoder COMMAND test_aarch64_mc_decoder)
 
     # 3. Lift r54p3 cmpbe closure from libGLES_mali.so -> r54p3_lifted.o
@@ -317,6 +416,7 @@ if(LLVM21_LINK_LIBS)
         oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
         oracle_runtime/generated/mali_plt_thunks_autogen.cpp
         "${LIFTED_OBJ}"
+        "${BIONIC_RUNTIME_HELPERS_OBJ}"
         ${PANTHOR_LIBCPP_OBJ}
         ${R54P3_EMBED_DRIVER_ASM}
         ${PANTHOR_EMBED_LIBCPP_ASM}
@@ -327,6 +427,7 @@ if(LLVM21_LINK_LIBS)
     if(PANTHOR_EMBED_LIBCPP_DEP)
         add_dependencies(ddk_google_r54p3_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
     endif()
+    add_dependencies(ddk_google_r54p3_compiler bionic_runtime_helpers)
     if(MALI_ORACLE_FULL_CLOSURE)
         add_dependencies(ddk_google_r54p3_compiler r54p3_lift_cmpbe)
     else()
@@ -410,6 +511,7 @@ if(LLVM21_LINK_LIBS)
                 oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
                 oracle_runtime/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
+                "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
                 ${_EMBED_DRIVER_ASM}
                 ${PANTHOR_EMBED_LIBCPP_ASM}
@@ -420,6 +522,7 @@ if(LLVM21_LINK_LIBS)
             if(PANTHOR_EMBED_LIBCPP_DEP)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
             endif()
+            add_dependencies(ddk_${DDK_TAG}_compiler bionic_runtime_helpers)
             if(MALI_ORACLE_FULL_CLOSURE)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe)
             else()
@@ -513,6 +616,7 @@ if(LLVM21_LINK_LIBS)
                 oracle_runtime/generated/mali_aot_forwarders_autogen.cpp
                 oracle_runtime/generated/mali_plt_thunks_autogen.cpp
                 "${_LIFTED_OBJ}"
+                "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
                 ${_EMBED_DRIVER_ASM}
                 ${PANTHOR_EMBED_LIBCPP_ASM}
@@ -523,6 +627,7 @@ if(LLVM21_LINK_LIBS)
             if(PANTHOR_EMBED_LIBCPP_DEP)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${PANTHOR_EMBED_LIBCPP_DEP})
             endif()
+            add_dependencies(ddk_${DDK_TAG}_compiler bionic_runtime_helpers)
             if(MALI_ORACLE_FULL_CLOSURE)
                 add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe)
             else()

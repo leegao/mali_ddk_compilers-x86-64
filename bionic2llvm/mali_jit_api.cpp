@@ -1,10 +1,10 @@
 #include "mali_jit_api.h"
 
-#include "aarch64_ir_lifter.h"
-#include "aarch64_mc_decoder.h"
-#include "bionic_llvm_passes.h"
-#include "elf_callgraph.h"
-#include "lifter_config.h"
+#include "lifting/aarch64_ir_lifter.h"
+#include "lifting/aarch64_mc_decoder.h"
+#include "lowering/bionic_llvm_passes.h"
+#include "lifting/elf_callgraph.h"
+#include "lifting/lifter_config.h"
 
 #include <algorithm>
 #include <chrono>
@@ -55,16 +55,12 @@ JitLiftResult liftOneFunction(const ELF64LoaderAndCallGraphPass &loader,
     auto *fn = M.create_function(res.fn_symbol, faddr, faddr + 4);
     lifter.liftFunction(faddr, M, fn);
     fn->ssa_values.clear();
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
     for (auto &bb : fn->blocks) {
         bb->llvm_bb = nullptr;
         for (auto &inst : bb->insts) inst.llvm_inst = nullptr;
     }
     if (fn->llvm_fn) fn->llvm_fn->deleteBody();
     fn->synthetic_ssa_vals.clear();
-#else
-    fn->synthetic_ssa_vals.clear();
-#endif
     std::set<uint64_t> def_set = {faddr};
     lifter.populateModuleHeader(M, def_set, false);
     AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(M);
@@ -525,16 +521,12 @@ int mali_jit_compile_subgraph(
             auto *fn = M.create_function(cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr), faddr, faddr + 4);
             lifter.liftFunction(faddr, M, fn);
             fn->ssa_values.clear();
-#if defined(HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS) && HORIZON2LLVM_USE_SYSTEM_LLVM_HEADERS
             for (auto &bb : fn->blocks) {
                 bb->llvm_bb = nullptr;
                 for (auto &inst : bb->insts) inst.llvm_inst = nullptr;
             }
             if (fn->llvm_fn) fn->llvm_fn->deleteBody();
             fn->synthetic_ssa_vals.clear();
-#else
-            fn->synthetic_ssa_vals.clear();
-#endif
         }
         lifter.populateModuleHeader(M, sub_set, false);
         AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(M);

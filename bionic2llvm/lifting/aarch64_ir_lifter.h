@@ -11,9 +11,11 @@
 #include <vector>
 
 #include "aarch64/abi_aapcs64.hpp"
-#include "aarch64_mc_decoder.h"
-#include "elf_callgraph.h"
-#include "lifter_config.h"
+#include "lifting/aarch64_mc_decoder.h"
+#include "lifting/elf_callgraph.h"
+#include "lifting/lifter_config.h"
+#include "lifting/pic_jump_table.h"
+#include "lifting/wrapper_emitter.h"
 #include "llvm_ir.hpp"
 
 namespace mali_bionic {
@@ -45,13 +47,7 @@ public:
         int atomic_ops_lifted = 0;
     };
 
-    struct JtVerifyFinding {
-        uint64_t fn_rva = 0;
-        uint64_t br_rva = 0;
-        bool resolved = false;
-        bool looks_like_pic_jt = false;
-        size_t target_count = 0;
-    };
+    using JtVerifyFinding = mali_bionic::JtVerifyFinding;
 
     /// Per-function lifting state passed to control-flow visitor methods.
     struct FunctionLiftContext {
