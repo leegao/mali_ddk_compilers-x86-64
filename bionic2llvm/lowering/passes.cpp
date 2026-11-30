@@ -156,7 +156,8 @@ bool AArch64SysBarrierLoweringPass::run(Module& M) {
                     }
                     case OpTag::GuestMemLoad:
                     case OpTag::GuestMemStore: {
-                        if (inst.text.find("!noalias") == std::string::npos) {
+                        if (mode_ != LoweringMode::KernelModuleKo && M.needs_noalias_md &&
+                            inst.text.find("!noalias") == std::string::npos) {
                             inst.text += ", !alias.scope !4, !noalias !3";
                             changed = true;
                         }

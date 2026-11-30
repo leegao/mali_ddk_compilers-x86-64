@@ -362,6 +362,8 @@ struct Module;
 struct Function {
     std::string name;           // e.g. "f_800004000"
     std::string linkage = "dso_local"; // e.g. "dso_local" or "internal alwaysinline"
+    TypeKind return_type = TypeKind::Void;
+    bool cpu_param_noalias = true;
     uint64_t entry_pc = 0;
     uint64_t end_pc = 0;
     std::string hle_symbol;     // Non-empty if overridden by --hle
@@ -525,15 +527,19 @@ struct Module {
                target_triple.find("amd64") != std::string::npos;
     }
 
-    Function* create_function(const std::string& fname, uint64_t entry, uint64_t end) {
+    Function* create_function(const std::string& fname, uint64_t entry, uint64_t end,
+                              TypeKind ret_type = TypeKind::Void, bool param_noalias = true) {
         auto fn = std::make_unique<Function>();
         fn->name = fname;
+        fn->return_type = ret_type;
+        fn->cpu_param_noalias = param_noalias;
         fn->entry_pc = entry;
         fn->end_pc = end;
         fn->parent_mod = this;
 
         auto* ptr_ty = llvm::PointerType::getUnqual(*llvm_ctx);
-        auto* fn_ty = llvm::FunctionType::get(llvm::Type::getVoidTy(*llvm_ctx), {ptr_ty}, false);
+        auto* ret_ty = to_llvm_type(*llvm_ctx, ret_type);
+        auto* fn_ty = llvm::FunctionType::get(ret_ty, {ptr_ty}, false);
         auto callee = llvm_mod->getOrInsertFunction(fname, fn_ty);
         fn->llvm_fn = llvm::dyn_cast<llvm::Function>(callee.getCallee());
         if (fn->llvm_fn) {
@@ -542,11 +548,15 @@ struct Module {
             if (!fn->llvm_fn->arg_empty()) {
                 llvm::Argument* arg0 = fn->llvm_fn->getArg(0);
                 arg0->setName("c");
-                arg0->addAttr(llvm::Attribute::NoAlias);
+                if (param_noalias) {
+                    arg0->addAttr(llvm::Attribute::NoAlias);
+                }
                 arg0->addAttr(llvm::Attribute::NoUndef);
                 arg0->addAttr(llvm::Attribute::NonNull);
                 arg0->addAttr(llvm::Attribute::getWithAlignment(*llvm_ctx, llvm::Align(16)));
-                arg0->addAttr(llvm::Attribute::getWithDereferenceableBytes(*llvm_ctx, 1024));
+                if (param_noalias) {
+                    arg0->addAttr(llvm::Attribute::getWithDereferenceableBytes(*llvm_ctx, 1024));
+                }
                 fn->ssa_values["%c"] = arg0;
             }
         }
@@ -889,8 +899,10 @@ struct Module {
                     ", spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !" + std::to_string(dbg_cu_id) + ")");
             }
 
-            os << "define " << fn->linkage << " void @" << fn->name
-               << "(ptr noalias noundef nonnull align 16 dereferenceable(1024) %c)"
+            os << "define " << fn->linkage << " " << type_str(fn->return_type) << " @" << fn->name
+               << (fn->cpu_param_noalias
+                       ? "(ptr noalias noundef nonnull align 16 dereferenceable(1024) %c)"
+                       : "(ptr noundef nonnull align 16 %c)")
                << (fn->is_inline_clone ? " alwaysinline nounwind" : " nounwind");
             if (sp_id >= 0) os << " !dbg !" << sp_id;
             os << " {\n";
@@ -1451,6 +1463,10 @@ public:
         return cast("inttoptr", addr_i64, TypeKind::Pointer, prefix);
     }
 
+    Value CreatePtrToInt(const Value& ptr_val, const char* prefix = "p2i") {
+        return cast("ptrtoint", ptr_val, TypeKind::Int64, prefix);
+    }
+
     Value CreateExtractElementDyn(TypeKind vt, TypeKind et, const Value& vec, const Value& idx, const char* prefix = "el") {
         std::string r = fn_->next_reg(prefix);
         Instruction inst;
@@ -1558,7 +1574,7 @@ public:
         inst.dst_type = mt;
         inst.op0 = ptr_val;
         inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(ld) + (guest_noalias_md ? ", !alias.scope !4, !noalias !3" : "");
+        inst.text = format_llvm_inst(ld) + ((guest_noalias_md && fn_->parent_mod->needs_noalias_md) ? ", !alias.scope !4, !noalias !3" : "");
         bb_->insts.push_back(std::move(inst));
         return Value::reg(mt, r, ld);
     }
@@ -1576,7 +1592,7 @@ public:
         inst.op0 = ptr_val;
         inst.op1 = val;
         inst.llvm_inst = st;
-        inst.text = format_llvm_inst(st) + (guest_noalias_md ? ", !alias.scope !4, !noalias !3" : "");
+        inst.text = format_llvm_inst(st) + ((guest_noalias_md && fn_->parent_mod->needs_noalias_md) ? ", !alias.scope !4, !noalias !3" : "");
         bb_->insts.push_back(std::move(inst));
     }
 
@@ -1992,6 +2008,26 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
+    void CreateRet(const Value& val, uint64_t pc = 0) {
+        llvm::ReturnInst* ret = builder_.CreateRet(resolve_llvm_value(val));
+        Instruction inst;
+        inst.tag = OpTag::Return;
+        inst.guest_pc = pc;
+        inst.op0 = val;
+        inst.llvm_inst = ret;
+        inst.text = format_llvm_inst(ret);
+        bb_->insts.push_back(std::move(inst));
+    }
+
+    void CreateFence(AtomicOrdering ord = AtomicOrdering::SequentiallyConsistent) {
+        llvm::FenceInst* fence = builder_.CreateFence(ord);
+        Instruction inst;
+        inst.tag = OpTag::MemBarrier;
+        inst.llvm_inst = fence;
+        inst.text = format_llvm_inst(fence);
+        bb_->insts.push_back(std::move(inst));
+    }
+
     void CreateTailCallRet(const std::string& callee_name, llvm::CallInst::TailCallKind tck,
                            OpTag tag = OpTag::Return, uint64_t target_pc = 0) {
         std::string clean_name = (!callee_name.empty() && callee_name[0] == '@')
@@ -2152,7 +2188,7 @@ public:
         inst.dst_type = storage_t;
         inst.llvm_inst = ld;
         inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(ld) + ", !alias.scope !3, !noalias !4";
+                    format_llvm_inst(ld) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
         bb_->insts.push_back(std::move(inst));
 
         Value val = Value::reg(storage_t, r, ld);
@@ -2212,7 +2248,7 @@ public:
         inst.prefix_ir = std::move(prefix);
         inst.llvm_inst = st;
         std::string store_ir = format_llvm_inst(gep) + "\n  " +
-                               format_llvm_inst(st) + ", !alias.scope !3, !noalias !4";
+                               format_llvm_inst(st) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
         inst.text = inst.prefix_ir.empty() ? store_ir : (inst.prefix_ir + "\n  " + store_ir);
         bb_->insts.push_back(std::move(inst));
     }
@@ -2231,7 +2267,7 @@ public:
         inst.tag = OpTag::RawIR;
         inst.llvm_inst = st;
         inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(st) + ", !alias.scope !3, !noalias !4";
+                    format_llvm_inst(st) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
         bb_->insts.push_back(std::move(inst));
     }
 
@@ -2252,7 +2288,7 @@ public:
         inst.dst_type = TypeKind::Int64;
         inst.llvm_inst = ld;
         inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(ld) + ", !alias.scope !3, !noalias !4";
+                    format_llvm_inst(ld) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
         bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int64, r, ld);
     }

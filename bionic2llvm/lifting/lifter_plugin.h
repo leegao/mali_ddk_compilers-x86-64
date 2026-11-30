@@ -1,0 +1,156 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "aarch64/abi_aapcs64.hpp"
+#include "lifting/aarch64_mc_decoder.h"
+#include "lifting/foreign_function_registry.h"
+#include "lifting/lifter_config.h"
+#include "llvm_ir.hpp"
+
+namespace mali_bionic {
+
+/// Typed emission handle passed to AArch64LifterPlugin hooks so plugins emit
+/// SSA LLVM IR through the core lifter's IRBuilder and register file without
+/// touching private lifter fields or writing raw IR text lines.
+struct LifterEmitContext {
+    using IRValue = ultrs::llvm_ir::Value;
+    using IRType = ultrs::llvm_ir::TypeKind;
+    using IRBuilder = ultrs::llvm_ir::IRBuilder;
+    using IRFunction = ultrs::llvm_ir::Function;
+    using IRBasicBlock = ultrs::llvm_ir::BasicBlock;
+
+    IRBuilder *builder = nullptr;
+    IRFunction *fn = nullptr;
+    const LifterConfig *cfg = nullptr;
+    const ForeignFunctionRegistry *foreign_reg = nullptr;
+
+    uint64_t faddr = 0;
+    uint64_t end_addr = 0;
+    uint64_t b_stop = 0;
+    uint32_t used_gpr_mask = 0;
+    bool cur_uses_vec = false;
+    bool instrument_calls = true;
+    const std::map<uint64_t, std::vector<uint64_t>> *jtables = nullptr;
+    const std::set<uint64_t> *valid_pcs = nullptr;
+
+    std::function<IRValue(unsigned, bool)> load_gpr;
+    std::function<IRValue(unsigned, bool)> load_gpr_or_sp;
+    std::function<void(unsigned, const IRValue &, bool)> store_gpr;
+    std::function<void(unsigned, const IRValue &, bool)> store_gpr_or_sp;
+    std::function<void(uint32_t, bool, unsigned)> flush_state;
+    std::function<void(uint32_t, bool, unsigned)> reload_state;
+    std::function<std::string(uint64_t)> bb_label_for_pc;
+};
+
+/// Extension interface decoupling target-environment lifting policies (userspace
+/// Bionic `.so` vs Linux kernel `.ko`) from the shared AArch64 ISA lifting core.
+///
+/// Default implementations preserve the standard userspace `.so` behavior; a
+/// concrete plugin (such as `KoLifterPlugin`) overrides only the hooks where
+/// its target environment legitimately differs.
+class AArch64LifterPlugin {
+public:
+    virtual ~AArch64LifterPlugin() = default;
+
+    /// LLVM IR return type of lifted functions (`Void` for `.so`, `Int64` for `.ko`).
+    virtual ultrs::llvm_ir::TypeKind functionReturnType() const {
+        return ultrs::llvm_ir::TypeKind::Void;
+    }
+
+    /// Whether the `%c` CPU state pointer may carry `noalias` (`true` for `.so`,
+    /// `false` for `.ko` because kernel stack/heap/globals live inside `LiftedKbaseCPU`).
+    virtual bool cpuParamNoAlias() const { return true; }
+
+    /// When true, every instruction PC in a function is treated as a basic-block
+    /// leader so indirect branches can dispatch to arbitrary PCs.
+    virtual bool forceFullIndirectDispatch() const { return false; }
+
+    /// Formats the basic-block label for guest address `pc`.
+    virtual std::string formatBlockLabel(uint64_t pc) const {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "bb_%08llx", static_cast<unsigned long long>(pc));
+        return buf;
+    }
+
+    /// Returns the GPR mask to reload from `%c` on function entry.
+    virtual uint32_t entryReloadGprMask() const {
+        return ultrs::aarch64::abi::kTailCallFlushGprMask;
+    }
+
+    /// Invoked once at the end of the function entry block before branching to the
+    /// first guest basic block (e.g. for function-entry tracing hooks).
+    virtual void onFunctionEntry(LifterEmitContext &ctx, uint64_t faddr, const std::string &fn_name) {
+        (void)ctx;
+        (void)faddr;
+        (void)fn_name;
+    }
+
+    /// Invoked at the start of each guest basic block before lifting its instructions.
+    virtual void onBasicBlockStart(LifterEmitContext &ctx, uint64_t b_start) {
+        (void)ctx;
+        (void)b_start;
+    }
+
+    /// Pre-instruction hook invoked before the core AArch64 visitor.
+    /// Returns true if the plugin completely lifted `inst` (e.g. relocated `ADRP`
+    /// or `ADD_LO12`, kernel `MRS`, or `BRK`). Sets `terminated = true` if the
+    /// plugin emitted a block terminator.
+    virtual bool tryLiftInstruction(LifterEmitContext &ctx, const DecodedAArch64Insn &inst, bool &terminated) {
+        (void)ctx;
+        (void)inst;
+        (void)terminated;
+        return false;
+    }
+
+    /// Invoked immediately after an instruction is decoded/lifted (e.g. per-BB insn counters).
+    virtual void onInstructionLifted(LifterEmitContext &ctx, const DecodedAArch64Insn &inst) {
+        (void)ctx;
+        (void)inst;
+    }
+
+    /// Invoked immediately before emitting a block terminator (branch, switch, or return)
+    /// so plugins can flush per-BB counters or state.
+    virtual void onBeforeBlockTerminator(LifterEmitContext &ctx) {
+        (void)ctx;
+    }
+
+    /// Overrides lowering of direct calls (`BL`) and out-of-function tail calls (`B`).
+    /// Returns true if handled by the plugin.
+    virtual bool tryEmitCall(LifterEmitContext &ctx, const DecodedAArch64Insn &inst, bool is_tail_call) {
+        (void)ctx;
+        (void)inst;
+        (void)is_tail_call;
+        return false;
+    }
+
+    /// Overrides lowering of indirect calls (`BLR`). Returns true if handled.
+    virtual bool tryEmitIndirectCall(LifterEmitContext &ctx, const DecodedAArch64Insn &inst) {
+        (void)ctx;
+        (void)inst;
+        return false;
+    }
+
+    /// Overrides lowering of indirect branches (`BR`). Returns true if handled.
+    virtual bool tryEmitIndirectBranch(LifterEmitContext &ctx, const DecodedAArch64Insn &inst, bool &terminated) {
+        (void)ctx;
+        (void)inst;
+        (void)terminated;
+        return false;
+    }
+
+    /// Overrides emission of the `exit_ret` epilogue block. Returns true if handled.
+    virtual bool tryEmitFunctionExit(LifterEmitContext &ctx, uint64_t faddr, uint64_t end_addr) {
+        (void)ctx;
+        (void)faddr;
+        (void)end_addr;
+        return false;
+    }
+};
+
+} // namespace mali_bionic

@@ -212,8 +212,16 @@ if(LLVM21_LINK_LIBS)
         "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
     )
 
-    # 1b. bionic2llvm_ko (split-out Linux kernel module .ko ET_REL lifter preserving panthor2kbase ABI)
+    # 1b. bionic2llvm_ko (unified AArch64 IR lifter + ET_REL .ko loader/plugin preserving panthor2kbase ABI)
     set(BIONIC2LLVM_KO_SRCS
+        bionic2llvm/lifting/aarch64_mc_decoder.cpp
+        bionic2llvm/lifting/elf_callgraph.cpp
+        bionic2llvm/lifting/pic_jump_table.cpp
+        bionic2llvm/lifting/wrapper_emitter.cpp
+        bionic2llvm/lifting/aarch64_ir_lifter.cpp
+        bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
+        bionic2llvm/lifting/elf_ko_loader.cpp
+        bionic2llvm/lifting/ko_lifter_plugin.cpp
         bionic2llvm/lifting/ko_lifter.cpp
         bionic2llvm/lowering/passes.cpp
         bionic2llvm/lowering/pass_guest_stack_alignment.cpp
@@ -224,9 +232,6 @@ if(LLVM21_LINK_LIBS)
         ${BIONIC2LLVM_KO_SRCS}
     )
     set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_definitions(bionic2llvm_ko PRIVATE
-        BIONIC2LLVM_KO_FLAG_HELPERS_LL="${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/ko_flag_helpers.ll"
-    )
     target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm_ko PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
@@ -259,9 +264,6 @@ if(LLVM21_LINK_LIBS)
         ${BIONIC2LLVM_KO_SRCS}
     )
     set_target_properties(test_ko_lifter PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_definitions(test_ko_lifter PRIVATE
-        BIONIC2LLVM_KO_FLAG_HELPERS_LL="${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm/lifting/ko_flag_helpers.ll"
-    )
     target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
     target_include_directories(test_ko_lifter PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"

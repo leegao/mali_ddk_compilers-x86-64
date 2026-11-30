@@ -18,14 +18,128 @@
 
 namespace mali_bionic {
 
+namespace {
+
+// Adapts ELF64LoaderAndCallGraphPass (ET_DYN .so) to AArch64GuestImageView,
+// transparently inlining Cortex-A53 Erratum 843419 2-instruction veneers.
+class SoGuestImageView final : public AArch64GuestImageView {
+public:
+    explicit SoGuestImageView(const ELF64LoaderAndCallGraphPass &ld) : ld_(ld) {}
+
+    uint32_t readInsn(uint64_t pc) const override {
+        const uint32_t insn = readU32(ld_.elf, pc);
+        const auto &mc_dec = AArch64MCDecoder::instance();
+        const auto d = mc_dec.decode(pc, insn);
+        if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
+            const uint64_t tgt = d.branch_target;
+            if (tgt != pc && tgt + 8 <= ld_.elf.size()) {
+                const auto d1 = mc_dec.decode(tgt + 4, readU32(ld_.elf, tgt + 4));
+                if (d1.kind == AArch64OpcodeKind::BranchUncond && d1.has_branch_target && d1.branch_target == pc + 4) {
+                    const uint32_t v0 = readU32(ld_.elf, tgt);
+                    const auto d0 = mc_dec.decode(tgt, v0);
+                    if (d0.valid &&
+                        d0.kind != AArch64OpcodeKind::Adr &&
+                        d0.kind != AArch64OpcodeKind::Adrp &&
+                        d0.kind != AArch64OpcodeKind::LoadLiteral &&
+                        d0.kind != AArch64OpcodeKind::BranchUncond &&
+                        d0.kind != AArch64OpcodeKind::BranchLink) {
+                        return v0;
+                    }
+                }
+            }
+        }
+        return insn;
+    }
+
+    uint64_t getFuncExtent(uint64_t faddr) const override {
+        return ld_.getFuncExtent(faddr);
+    }
+
+    uint64_t findFuncStart(uint64_t addr) const override {
+        return ld_.findFuncStart(addr);
+    }
+
+    std::string getFuncName(uint64_t faddr) const override {
+        auto it = ld_.func_by_addr.find(faddr);
+        return (it != ld_.func_by_addr.end()) ? it->second.first : "";
+    }
+
+    std::vector<uint64_t> detectJumpTable(
+        uint64_t faddr, uint64_t end_addr, uint64_t pc,
+        const std::vector<uint64_t> &sorted_leaders,
+        const std::map<uint64_t, std::vector<uint64_t>> &preds) const override {
+        return mali_bionic::detectPicJumpTable(ld_, faddr, end_addr, pc, sorted_leaders, preds);
+    }
+
+private:
+    const ELF64LoaderAndCallGraphPass &ld_;
+};
+
+} // namespace
+
 AArch64ToLLVMIRLiftingPass::AArch64ToLLVMIRLiftingPass(const ELF64LoaderAndCallGraphPass &ld,
                                                        const LifterConfig &config,
                                                        const std::map<std::string, size_t> &plt_idx,
                                                        bool inst_calls)
-        : loader(ld), cfg(config), plt_index_map(plt_idx),
-          func_set(ld.closure_funcs.begin(), ld.closure_funcs.end()), instrument_calls(inst_calls) {
+        : so_loader(&ld),
+          cfg(config),
+          plt_index_map(&plt_idx),
+          func_set(ld.closure_funcs.begin(), ld.closure_funcs.end()),
+          instrument_calls(inst_calls),
+          owned_image_view_(std::make_unique<SoGuestImageView>(ld)),
+          owned_foreign_reg_(std::make_unique<ForeignFunctionRegistry>(
+              ForeignFunctionRegistry::forBionicSo(ld.closure_plts, plt_idx))) {
+        image_view = owned_image_view_.get();
+        foreign_reg = owned_foreign_reg_.get();
         stats.total_functions = static_cast<int>(ld.closure_funcs.size());
     }
+
+AArch64ToLLVMIRLiftingPass::AArch64ToLLVMIRLiftingPass(const AArch64GuestImageView &img,
+                                                       const LifterConfig &config,
+                                                       const ForeignFunctionRegistry &foreign,
+                                                       AArch64LifterPlugin *lifter_plugin,
+                                                       bool inst_calls)
+        : so_loader(nullptr),
+          image_view(&img),
+          foreign_reg(&foreign),
+          plugin(lifter_plugin),
+          cfg(config),
+          plt_index_map(nullptr),
+          instrument_calls(inst_calls) {}
+
+AArch64ToLLVMIRLiftingPass::~AArch64ToLLVMIRLiftingPass() = default;
+
+std::string AArch64ToLLVMIRLiftingPass::bbLabel(uint64_t pc) const {
+    return plugin ? plugin->formatBlockLabel(pc) : ("bb_" + hex8(pc));
+}
+
+LifterEmitContext AArch64ToLLVMIRLiftingPass::makeEmitContext(const FunctionLiftContext &ctx) {
+    LifterEmitContext ec;
+    ec.builder = B.get();
+    ec.fn = ctx.fn;
+    ec.cfg = &cfg;
+    ec.foreign_reg = foreign_reg;
+    ec.faddr = ctx.faddr;
+    ec.end_addr = ctx.end_addr;
+    ec.b_stop = ctx.b_stop;
+    ec.used_gpr_mask = ctx.used_gpr_mask;
+    ec.cur_uses_vec = cur_uses_vec;
+    ec.instrument_calls = instrument_calls;
+    ec.jtables = ctx.jtables;
+    ec.valid_pcs = ctx.valid_pcs;
+    ec.load_gpr = [this](unsigned r, bool is64) { return loadGpr(r, is64); };
+    ec.load_gpr_or_sp = [this](unsigned r, bool is64) { return loadGprOrSp(r, is64); };
+    ec.store_gpr = [this](unsigned r, const IRValue &v, bool is64) { storeGpr(r, v, is64); };
+    ec.store_gpr_or_sp = [this](unsigned r, const IRValue &v, bool is64) { storeGprOrSp(r, v, is64); };
+    ec.flush_state = [this, mask = ctx.used_gpr_mask](uint32_t gpr_mask, bool include_sp, unsigned vec_count) {
+        flushState(*B, gpr_mask, include_sp, vec_count, mask);
+    };
+    ec.reload_state = [this, mask = ctx.used_gpr_mask](uint32_t gpr_mask, bool include_sp, unsigned vec_count) {
+        reloadState(*B, gpr_mask, include_sp, vec_count, mask);
+    };
+    ec.bb_label_for_pc = [this](uint64_t pc) { return bbLabel(pc); };
+    return ec;
+}
 
 std::string AArch64ToLLVMIRLiftingPass::escapeIrString(const std::string &str) {
         std::ostringstream oss;
@@ -259,7 +373,7 @@ AArch64ToLLVMIRLiftingPass::IRValue AArch64ToLLVMIRLiftingPass::emitShiftReg(con
         return B->CreateCall(ty, "llvm.fshr." + intTyStr(is64), {val, val, amt}, "sh", IROpTag::RawIR);
     }
 
-void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const std::string &sym) {
+void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const ForeignCallTarget &target) {
         IRValue cpu = IRValue::cpu_ptr();
         for (unsigned r = 0; r <= 8; ++r) {
             IRValue rv = loadGpr(r, true);
@@ -281,13 +395,12 @@ void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const std::string &sym) {
                 B->CreateStore(vv, pv, 16);
             }
         }
-        auto it = plt_index_map.find(sym);
-        if (!isHotInlinePltSym(sym) && it != plt_index_map.end()) {
-            IRValue slot_p = B->CreateGEP_ptr(IRValue::global_sym(cfg.plt_table_name), IRValue::imm_u64(it->second), "plt_slot");
+        if (target.kind == ForeignCallKind::BionicIndexedPlt) {
+            IRValue slot_p = B->CreateGEP_ptr(IRValue::global_sym(cfg.plt_table_name), IRValue::imm_u64(target.table_index), "plt_slot");
             IRValue fn_p = B->CreateLoad(IRType::Pointer, slot_p, 8, IROpTag::RawIR, "plt_fn");
             B->CreateVoidCallPtr(fn_p, {cpu}, IROpTag::IndirectCall);
         } else {
-            B->CreateVoidCall("llvm.mali.bionic.plt64." + sym, {cpu}, IROpTag::IndirectCall);
+            B->CreateVoidCall(target.ir_symbol, {cpu}, IROpTag::IndirectCall);
         }
         if (cur_uses_vec) {
             IRValue pv0 = B->CreateGEP_i8(cpu, 272, "plt_vout");
@@ -302,13 +415,13 @@ void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const std::string &sym) {
     }
 
 void AArch64ToLLVMIRLiftingPass::emitCallToTarget(uint64_t target_rva, uint64_t pc) {
-        if (loader.closure_plts.count(target_rva)) {
-            emitBionicPltCall(loader.closure_plts.at(target_rva));
+        if (const ForeignCallTarget *ft = foreign_reg ? foreign_reg->lookupByRva(target_rva) : nullptr) {
+            emitBionicPltCall(*ft);
         } else if (func_set.count(target_rva) || (cfg.is_jit_module && cfg.aot_known_funcs.count(target_rva))) {
             called_guest_fns.insert(target_rva);
             B->CreateDirectCall(cfg.prefix + "_sub_" + hex8(target_rva), pc, target_rva);
         } else {
-            uint64_t fst = loader.findFuncStart(target_rva);
+            uint64_t fst = image_view ? image_view->findFuncStart(target_rva) : 0ULL;
             if (fst != 0 && fst == target_rva &&
                 (func_set.count(fst) || (cfg.is_jit_module && cfg.aot_known_funcs.count(fst)))) {
                 called_guest_fns.insert(fst);
@@ -334,43 +447,18 @@ std::vector<uint64_t> AArch64ToLLVMIRLiftingPass::detectPicJumpTable(
         uint64_t faddr, uint64_t end_addr, uint64_t pc,
         const std::vector<uint64_t> &sorted_leaders,
         const std::map<uint64_t, std::vector<uint64_t>> &preds) {
-    return mali_bionic::detectPicJumpTable(loader, faddr, end_addr, pc, sorted_leaders, preds);
+    return image_view ? image_view->detectJumpTable(faddr, end_addr, pc, sorted_leaders, preds)
+                      : std::vector<uint64_t>{};
 }
 
 std::vector<AArch64ToLLVMIRLiftingPass::JtVerifyFinding>
 AArch64ToLLVMIRLiftingPass::verifyJumpTablesInFunction(uint64_t faddr) {
-    return mali_bionic::verifyJumpTablesInFunction(loader, faddr);
+    return so_loader ? mali_bionic::verifyJumpTablesInFunction(*so_loader, faddr)
+                     : std::vector<JtVerifyFinding>{};
 }
 
-    // Inline 2-instruction AArch64 Cortex-A53 Erratum 843419 linker veneers:
-    //   pc:     B target
-    //   target: <single non-PC-rel load/store insn>
-    //   target+4: B (pc + 4)
-    // Without inlining, B target is treated as an out-of-function tail call that
-    // loses SIMD/V-register state (e.g., D0 in SmallPtrSet init on mtk_r49p1-dash).
 uint32_t AArch64ToLLVMIRLiftingPass::readInsnResolveVeneer(uint64_t pc) const {
-    const uint32_t insn = readU32(loader.elf, pc);
-    const auto &mc_dec = AArch64MCDecoder::instance();
-    const auto d = mc_dec.decode(pc, insn);
-    if (d.kind == AArch64OpcodeKind::BranchUncond && d.has_branch_target) {
-        const uint64_t tgt = d.branch_target;
-        if (tgt != pc && tgt + 8 <= loader.elf.size()) {
-            const auto d1 = mc_dec.decode(tgt + 4, readU32(loader.elf, tgt + 4));
-            if (d1.kind == AArch64OpcodeKind::BranchUncond && d1.has_branch_target && d1.branch_target == pc + 4) {
-                const uint32_t v0 = readU32(loader.elf, tgt);
-                const auto d0 = mc_dec.decode(tgt, v0);
-                if (d0.valid &&
-                    d0.kind != AArch64OpcodeKind::Adr &&
-                    d0.kind != AArch64OpcodeKind::Adrp &&
-                    d0.kind != AArch64OpcodeKind::LoadLiteral &&
-                    d0.kind != AArch64OpcodeKind::BranchUncond &&
-                    d0.kind != AArch64OpcodeKind::BranchLink) {
-                    return v0;
-                }
-            }
-        }
-    }
-    return insn;
+    return image_view ? image_view->readInsn(pc) : 0xD503201FU;
 }
 
 void AArch64ToLLVMIRLiftingPass::flushState(IRBuilder &builder, uint32_t gpr_mask,
@@ -425,6 +513,12 @@ void AArch64ToLLVMIRLiftingPass::reloadState(IRBuilder &builder, uint32_t gpr_ma
 
 bool AArch64ToLLVMIRLiftingPass::lift_instruction(IRBuilder &builder, const DecodedAArch64Insn &inst,
                                                   const FunctionLiftContext &ctx, bool &terminated) {
+    if (plugin) {
+        LifterEmitContext ec = makeEmitContext(ctx);
+        if (plugin->tryLiftInstruction(ec, inst, terminated)) {
+            return true;
+        }
+    }
     switch (inst.group) {
         case AArch64InsnGroup::DataProcImm:
             return lift_dp_imm(builder, inst);
@@ -584,7 +678,11 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
         const uint64_t target = inst.branch_target;
         if (inst.kind == AArch64OpcodeKind::BranchLink) {
             storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
-            if (loader.closure_plts.count(target)) {
+            if (plugin) {
+                LifterEmitContext ec = makeEmitContext(ctx);
+                if (plugin->tryEmitCall(ec, inst, false)) return true;
+            }
+            if (foreign_reg && foreign_reg->hasRva(target)) {
                 emitCallToTarget(target, pc);
             } else {
                 flushState(builder, abi::kCallFlushGprMask, true, abi::kArgFprCount, ctx.used_gpr_mask);
@@ -594,16 +692,27 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             return true;
         }
         if (target >= ctx.faddr && target < ctx.end_addr) {
-            builder.CreateBr("bb_" + hex8(target), target);
-        } else {
-            if (loader.closure_plts.count(target)) {
-                emitCallToTarget(target, pc);
-            } else {
-                flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
-                emitCallToTarget(target, pc);
-                reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+            if (plugin) {
+                LifterEmitContext ec = makeEmitContext(ctx);
+                plugin->onBeforeBlockTerminator(ec);
             }
-            builder.CreateBr("exit_ret", ctx.end_addr);
+            builder.CreateBr(bbLabel(target), target);
+        } else {
+            bool handled_by_plugin = false;
+            if (plugin) {
+                LifterEmitContext ec = makeEmitContext(ctx);
+                handled_by_plugin = plugin->tryEmitCall(ec, inst, true);
+            }
+            if (!handled_by_plugin) {
+                if (foreign_reg && foreign_reg->hasRva(target)) {
+                    emitCallToTarget(target, pc);
+                } else {
+                    flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
+                    emitCallToTarget(target, pc);
+                    reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
+                }
+                builder.CreateBr("exit_ret", ctx.end_addr);
+            }
         }
         terminated = true;
         return true;
@@ -623,15 +732,21 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             const IRValue masked = builder.binop("and", IRType::Int64, v, IRValue::imm(IRType::Int64, 1ULL << inst.shift_amount), "tbz_m");
             cval = builder.icmp(inst.is_non_zero_branch ? "ne" : "eq", IRType::Int64, masked, IRValue::imm(IRType::Int64, 0), "tbz_c");
         }
-        const std::string fallthrough_lbl = (pc + 4 < ctx.end_addr) ? ("bb_" + hex8(pc + 4)) : "exit_ret";
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            plugin->onBeforeBlockTerminator(ec);
+        }
+        const std::string fallthrough_lbl = (pc + 4 < ctx.end_addr) ? bbLabel(pc + 4) : "exit_ret";
         if (target >= ctx.faddr && target < ctx.end_addr) {
-            builder.CreateCondBr(cval, "bb_" + hex8(target), fallthrough_lbl, target, pc + 4);
+            builder.CreateCondBr(cval, bbLabel(target), fallthrough_lbl, target, pc + 4);
+        } else if (plugin) {
+            builder.CreateCondBr(cval, "exit_ret", fallthrough_lbl, target, pc + 4);
         } else {
             const std::string tc_lbl = "tailcall_" + hex8(pc) + "_" + std::to_string(++tmp_id);
             builder.CreateCondBr(cval, tc_lbl, fallthrough_lbl, target, pc + 4);
             IRBasicBlock *tc_bb = ctx.fn->create_block(tc_lbl, pc);
             builder.set_insert_point(tc_bb);
-            if (loader.closure_plts.count(target)) {
+            if (foreign_reg && foreign_reg->hasRva(target)) {
                 emitCallToTarget(target, pc);
             } else {
                 flushState(builder, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, ctx.used_gpr_mask);
@@ -648,12 +763,20 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
         if (inst.is_retaa) {
             builder.CreateVoidCall("llvm.mali.arm64.retaa", {});
         }
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            plugin->onBeforeBlockTerminator(ec);
+        }
         builder.CreateBr("exit_ret", ctx.end_addr);
         terminated = true;
         return true;
     }
 
     if (inst.kind == AArch64OpcodeKind::IndirectCall) {
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            if (plugin->tryEmitIndirectCall(ec, inst)) return true;
+        }
         const IRValue tgt = loadGpr(inst.rn, true);
         storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
         flushState(builder, abi::kCallFlushGprMask, true, abi::kArgFprCount, ctx.used_gpr_mask);
@@ -663,6 +786,13 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
     }
 
     if (inst.kind == AArch64OpcodeKind::IndirectBranch) {
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            if (plugin->tryEmitIndirectBranch(ec, inst, terminated)) {
+                stats.jump_tables_lowered++;
+                return true;
+            }
+        }
         const auto jtit = ctx.jtables ? ctx.jtables->find(pc) : std::map<uint64_t, std::vector<uint64_t>>::const_iterator{};
         if (ctx.jtables && jtit != ctx.jtables->end()) {
             stats.jump_tables_lowered++;
@@ -671,7 +801,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             std::set<uint64_t> seen;
             for (uint64_t t_rva : jtit->second) {
                 if (seen.insert(t_rva).second) {
-                    cases.emplace_back(cfg.image_base + t_rva, "bb_" + hex8(t_rva));
+                    cases.emplace_back(cfg.image_base + t_rva, bbLabel(t_rva));
                 }
             }
             const std::string def_lbl = "jt_def_" + hex8(pc);
@@ -1185,7 +1315,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         (void)M;
         namespace abi = ultrs::aarch64::abi;
         stats.total_functions++;
-        uint64_t fsize = loader.getFuncExtent(faddr);
+        uint64_t fsize = image_view ? image_view->getFuncExtent(faddr) : 4ULL;
         if (fsize == 0) fsize = 4;
         const uint64_t end_addr = faddr + fsize;
 
@@ -1194,12 +1324,14 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         std::vector<DecodedAArch64Insn> decoded_insns;
         decoded_insns.reserve(num_insns);
 
+        std::set<uint64_t> valid_pcs;
         std::set<uint64_t> leaders = {faddr};
         std::vector<uint64_t> br_pcs;
         bool uses_vec = false;
         uint32_t used_gpr_mask = (1U << ultrs::aarch64::regs::X0) | (1U << ultrs::aarch64::regs::LR);
 
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
+            valid_pcs.insert(pc);
             const uint32_t insn = readInsnResolveVeneer(pc);
             decoded_insns.push_back(mc_dec.decode(pc, insn));
             const auto &d = decoded_insns.back();
@@ -1210,7 +1342,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             used_gpr_mask |= (d.gpr_def_mask | d.gpr_use_mask) & 0x7FFFFFFFU;
 
             if (d.kind == AArch64OpcodeKind::BranchLink || d.kind == AArch64OpcodeKind::BranchUncond) {
-                if (d.has_branch_target && loader.closure_plts.count(d.branch_target)) {
+                if (d.has_branch_target && foreign_reg && foreign_reg->hasRva(d.branch_target)) {
                     used_gpr_mask |= abi::kArgGprMask;
                 }
             }
@@ -1221,12 +1353,17 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             } else if (d.is_conditional_branch && d.has_branch_target) {
                 if (d.branch_target >= faddr && d.branch_target < end_addr) leaders.insert(d.branch_target);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
-            } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return) {
+            } else if (d.kind == AArch64OpcodeKind::IndirectBranch || d.kind == AArch64OpcodeKind::Return ||
+                       (plugin && d.kind == AArch64OpcodeKind::Brk)) {
                 if (d.kind == AArch64OpcodeKind::IndirectBranch) br_pcs.push_back(pc);
                 if (pc + 4 < end_addr) leaders.insert(pc + 4);
             }
         }
         cur_uses_vec = uses_vec;
+
+        if (plugin && plugin->forceFullIndirectDispatch()) {
+            leaders = valid_pcs;
+        }
 
         // Build CFG predecessor map for multi-BB jump table recovery.
         std::vector<uint64_t> cfg_leaders(leaders.begin(), leaders.end());
@@ -1259,6 +1396,10 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             if (!tgts.empty()) {
                 jtables[bpc] = tgts;
                 for (uint64_t t : tgts) leaders.insert(t);
+            } else if (plugin) {
+                // Fallback for unresolved indirect branches in kernel modules: allow
+                // dispatching to any known block leader in the function.
+                jtables[bpc].assign(leaders.begin(), leaders.end());
             }
         }
 
@@ -1290,27 +1431,8 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_c_alloca, 1);
         B->CreateStore(IRValue::imm(IRType::Int1, 0), flag_v_alloca, 1);
 
-        reloadState(*B, abi::kTailCallFlushGprMask, true, abi::kPreservedAndArgFprCount, used_gpr_mask);
-
-        const IRValue cpu = IRValue::cpu_ptr();
-        if (cfg.is_jit_module) {
-            B->CreateVoidCall("mali_jit_on_enter", {cpu, IRValue::imm_u64(faddr)});
-        }
-        std::string bb_trace_flag_reg;
-        if (instrument_calls) {
-            B->CreateVoidCall("aot_so_trace_fn_enter",
-                              {cpu, IRValue::imm_u64(cfg.image_base + faddr),
-                               IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
-            const std::string tr_val = fn->next_reg("bb_tr_v");
-            const std::string tr_eq  = fn->next_reg("bb_tr_eq");
-            const std::string tr_all = fn->next_reg("bb_tr_all");
-            bb_trace_flag_reg  = fn->next_reg("bb_tr_on");
-            B->emit_raw(tr_val + " = load i64, ptr @g_aot_so_trace_bb_target, align 8");
-            B->emit_raw(tr_eq + " = icmp eq i64 " + tr_val + ", " + std::to_string(cfg.image_base + faddr));
-            B->emit_raw(tr_all + " = icmp eq i64 " + tr_val + ", -1");
-            B->emit_raw(bb_trace_flag_reg + " = or i1 " + tr_eq + ", " + tr_all);
-        }
-        B->CreateBr("bb_" + hex8(faddr), faddr);
+        const uint32_t entry_mask = plugin ? plugin->entryReloadGprMask() : abi::kTailCallFlushGprMask;
+        reloadState(*B, entry_mask, true, abi::kPreservedAndArgFprCount, used_gpr_mask);
 
         FunctionLiftContext ctx;
         ctx.fn = fn;
@@ -1318,16 +1440,45 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         ctx.end_addr = end_addr;
         ctx.used_gpr_mask = used_gpr_mask;
         ctx.jtables = &jtables;
+        ctx.valid_pcs = &valid_pcs;
+
+        const IRValue cpu = IRValue::cpu_ptr();
+        std::string bb_trace_flag_reg;
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            plugin->onFunctionEntry(ec, faddr, image_view ? image_view->getFuncName(faddr) : "");
+        } else {
+            if (cfg.is_jit_module) {
+                B->CreateVoidCall("mali_jit_on_enter", {cpu, IRValue::imm_u64(faddr)});
+            }
+            if (instrument_calls) {
+                B->CreateVoidCall("aot_so_trace_fn_enter",
+                                  {cpu, IRValue::imm_u64(cfg.image_base + faddr),
+                                   IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
+                const std::string tr_val = fn->next_reg("bb_tr_v");
+                const std::string tr_eq  = fn->next_reg("bb_tr_eq");
+                const std::string tr_all = fn->next_reg("bb_tr_all");
+                bb_trace_flag_reg  = fn->next_reg("bb_tr_on");
+                B->emit_raw(tr_val + " = load i64, ptr @g_aot_so_trace_bb_target, align 8");
+                B->emit_raw(tr_eq + " = icmp eq i64 " + tr_val + ", " + std::to_string(cfg.image_base + faddr));
+                B->emit_raw(tr_all + " = icmp eq i64 " + tr_val + ", -1");
+                B->emit_raw(bb_trace_flag_reg + " = or i1 " + tr_eq + ", " + tr_all);
+            }
+        }
+        B->CreateBr(bbLabel(faddr), faddr);
 
         for (size_t bi = 0; bi < sorted_leaders.size(); ++bi) {
             const uint64_t b_start = sorted_leaders[bi];
             const uint64_t b_stop = (bi + 1 < sorted_leaders.size()) ? sorted_leaders[bi + 1] : end_addr;
             ctx.b_stop = b_stop;
-            IRBasicBlock *cur_bb = fn->create_block("bb_" + hex8(b_start), b_start);
+            IRBasicBlock *cur_bb = fn->create_block(bbLabel(b_start), b_start);
             B->set_insert_point(cur_bb);
-            if (instrument_calls) {
-                const std::string tr_lbl = "bb_" + hex8(b_start) + "_tr";
-                const std::string body_lbl = "bb_" + hex8(b_start) + "_body";
+            if (plugin) {
+                LifterEmitContext ec = makeEmitContext(ctx);
+                plugin->onBasicBlockStart(ec, b_start);
+            } else if (instrument_calls) {
+                const std::string tr_lbl = bbLabel(b_start) + "_tr";
+                const std::string body_lbl = bbLabel(b_start) + "_body";
                 B->emit_raw("br i1 " + bb_trace_flag_reg + ", label %" + tr_lbl + ", label %" + body_lbl, IROpTag::CondBranch);
                 IRBasicBlock *tr_bb = fn->create_block(tr_lbl, b_start);
                 B->set_insert_point(tr_bb);
@@ -1344,33 +1495,48 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             for (uint64_t pc = b_start; pc < b_stop; pc += 4) {
                 stats.total_instructions++;
                 const auto &d = decoded_insns[static_cast<size_t>((pc - faddr) / 4)];
+                if (plugin) {
+                    LifterEmitContext ec = makeEmitContext(ctx);
+                    plugin->onInstructionLifted(ec, d);
+                }
                 lift_instruction(*B, d, ctx, terminated);
                 if (terminated) break;
             }
 
             if (!terminated) {
-                if (b_stop < end_addr) B->CreateBr("bb_" + hex8(b_stop), b_stop);
+                if (plugin) {
+                    LifterEmitContext ec = makeEmitContext(ctx);
+                    plugin->onBeforeBlockTerminator(ec);
+                }
+                if (b_stop < end_addr) B->CreateBr(bbLabel(b_stop), b_stop);
                 else B->CreateBr("exit_ret", end_addr);
             }
         }
 
         IRBasicBlock *exit_bb = fn->create_block("exit_ret", end_addr);
         B->set_insert_point(exit_bb);
-        flushState(*B, abi::kArgGprMask, true, abi::kArgFprCount, used_gpr_mask);
-        if (instrument_calls) {
-            B->CreateVoidCall("aot_so_trace_fn_exit",
-                              {cpu, IRValue::imm_u64(cfg.image_base + faddr),
-                               IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
+        bool exit_handled = false;
+        if (plugin) {
+            LifterEmitContext ec = makeEmitContext(ctx);
+            exit_handled = plugin->tryEmitFunctionExit(ec, faddr, end_addr);
         }
-        B->CreateRetVoid(end_addr);
+        if (!exit_handled) {
+            flushState(*B, abi::kArgGprMask, true, abi::kArgFprCount, used_gpr_mask);
+            if (instrument_calls) {
+                B->CreateVoidCall("aot_so_trace_fn_exit",
+                                  {cpu, IRValue::imm_u64(cfg.image_base + faddr),
+                                   IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
+            }
+            B->CreateRetVoid(end_addr);
+        }
     }
 
 void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::set<uint64_t> &defined_funcs, bool is_runtime_chunk) {
         M.emit_horizon_runtime_decls = false;
         M.emit_debug_info = !is_runtime_chunk && cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
-        if (loader.has_dwarf_lines) {
-            M.debug_line_map = loader.dwarf_lines;
+        if (so_loader && so_loader->has_dwarf_lines) {
+            M.debug_line_map = so_loader->dwarf_lines;
         }
         M.needs_noalias_md = true;
         M.target_triple = "x86_64-pc-linux-gnu";
@@ -1524,20 +1690,20 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
         for (const char *d : kFixedDecls) M.extra_decls.emplace_back(d);
 
         std::set<std::string> plt_syms = {"malloc", "free"};
-        for (const auto &kv : loader.closure_plts) {
+        if (so_loader) for (const auto &kv : so_loader->closure_plts) {
             if (isHotInlinePltSym(kv.second)) plt_syms.insert(kv.second);
         }
         for (const auto &sym : plt_syms) {
             M.extra_decls.push_back("declare void @llvm.mali.bionic.plt64." + sym + "(ptr)");
         }
-        if (!plt_index_map.empty()) {
+        if (plt_index_map && !plt_index_map->empty()) {
             M.global_defs.push_back("@" + cfg.plt_table_name + " = external global ptr, align 8");
         }
         if (!is_runtime_chunk) {
             M.extra_decls.push_back("declare void @" + cfg.prefix + "_indirect_dispatch(ptr, i64)");
         }
         const std::set<uint64_t> &needed_decls = is_runtime_chunk
-            ? std::set<uint64_t>(loader.closure_funcs.begin(), loader.closure_funcs.end())
+            ? (so_loader ? std::set<uint64_t>(so_loader->closure_funcs.begin(), so_loader->closure_funcs.end()) : std::set<uint64_t>{})
             : called_guest_fns;
         for (uint64_t faddr : needed_decls) {
             if (!defined_funcs.count(faddr)) {
@@ -1546,7 +1712,7 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
         }
         if (instrument_calls && !defined_funcs.empty()) {
             for (uint64_t faddr : defined_funcs) {
-                auto fname_sz = loader.func_by_addr.count(faddr) ? loader.func_by_addr.at(faddr) : std::make_pair("sub_" + hex8(faddr), uint64_t(4));
+                auto fname_sz = (so_loader && so_loader->func_by_addr.count(faddr)) ? so_loader->func_by_addr.at(faddr) : std::make_pair("sub_" + hex8(faddr), uint64_t(4));
                 std::string fn_label = fname_sz.first.empty() ? ("sub_" + hex8(faddr)) : fname_sz.first;
                 M.global_defs.push_back("@." + cfg.prefix + "_fn_str_" + hex8(faddr) + " = private unnamed_addr constant [" +
                                         std::to_string(fn_label.size() + 1) + " x i8] c\"" + escapeIrString(fn_label) + "\\00\", align 1");
@@ -1555,7 +1721,7 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
     }
 
 void AArch64ToLLVMIRLiftingPass::buildWrappersAndRuntime(IRModule &M) {
-    mali_bionic::buildWrappersAndRuntime(M, loader, cfg, func_set);
+    if (so_loader) mali_bionic::buildWrappersAndRuntime(M, *so_loader, cfg, func_set);
 }
 
 void AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(IRModule &M) {
@@ -1578,7 +1744,7 @@ void AArch64ToLLVMIRLiftingPass::generateChunkedModulesRange(const std::vector<u
                                                              const ChunkCallback &on_chunk) {
         size_t chunk_idx = 0;
         size_t funcs_done = 0;
-        const size_t total_funcs = loader.closure_funcs.size();
+        const size_t total_funcs = so_loader ? so_loader->closure_funcs.size() : funcs.size();
         auto cur_mod = std::make_unique<IRModule>(cfg.prefix + "_chunk", "x86_64-pc-linux-gnu");
         std::set<uint64_t> chunk_funcs;
         size_t approx_ir_bytes = 0;
@@ -1633,7 +1799,7 @@ void AArch64ToLLVMIRLiftingPass::generateChunkedModulesRange(const std::vector<u
     }
 
 void AArch64ToLLVMIRLiftingPass::generateChunkedModules(size_t chunk_limit_bytes, const ChunkCallback &on_chunk) {
-    generateChunkedModulesRange(loader.closure_funcs, chunk_limit_bytes, "", true, on_chunk);
+    if (so_loader) generateChunkedModulesRange(so_loader->closure_funcs, chunk_limit_bytes, "", true, on_chunk);
 }
 
 } // namespace mali_bionic

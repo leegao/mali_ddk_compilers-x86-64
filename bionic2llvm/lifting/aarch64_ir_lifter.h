@@ -13,21 +13,25 @@
 #include "aarch64/abi_aapcs64.hpp"
 #include "lifting/aarch64_mc_decoder.h"
 #include "lifting/elf_callgraph.h"
+#include "lifting/foreign_function_registry.h"
+#include "lifting/guest_image_view.h"
 #include "lifting/lifter_config.h"
+#include "lifting/lifter_plugin.h"
 #include "lifting/pic_jump_table.h"
 #include "lifting/wrapper_emitter.h"
 #include "llvm_ir.hpp"
 
 namespace mali_bionic {
 
-/// Lifts AArch64 functions discovered by ELF64LoaderAndCallGraphPass into Horizon
-/// LLVM IR using LLVM's AArch64 MCDisassembler frontend for CFG recovery, PIC jump
-/// table analysis, register-usage tracking, and instruction decoding.
+/// Unified AArch64-to-LLVM-IR lifting core shared by both userspace Bionic
+/// shared objects (`.so` via `ELF64LoaderAndCallGraphPass`) and Linux kernel
+/// modules (`.ko` via `ELF64KoLoaderPass` + `ForeignFunctionRegistry` +
+/// `AArch64LifterPlugin`).
 ///
 /// Instruction lifting is structured as a decoupled per-category visitor
 /// (`lift_*` methods consuming `const DecodedAArch64Insn &`) so the IR lifter
-/// never inspects raw instruction bitfields, and all calling-convention register
-/// masks come from `bionic2llvm/aarch64/abi_aapcs64.hpp`.
+/// never inspects raw instruction bitfields or parses disassembly text, and all
+/// calling-convention register masks come from `bionic2llvm/aarch64/abi_aapcs64.hpp`.
 class AArch64ToLLVMIRLiftingPass {
 public:
     using IRValue = ultrs::llvm_ir::Value;
@@ -57,11 +61,15 @@ public:
         uint64_t b_stop = 0;
         uint32_t used_gpr_mask = 0;
         const std::map<uint64_t, std::vector<uint64_t>> *jtables = nullptr;
+        const std::set<uint64_t> *valid_pcs = nullptr;
     };
 
-    const ELF64LoaderAndCallGraphPass &loader;
+    const ELF64LoaderAndCallGraphPass *so_loader = nullptr;
+    const AArch64GuestImageView *image_view = nullptr;
+    const ForeignFunctionRegistry *foreign_reg = nullptr;
+    AArch64LifterPlugin *plugin = nullptr;
     const LifterConfig &cfg;
-    const std::map<std::string, size_t> &plt_index_map;
+    const std::map<std::string, size_t> *plt_index_map = nullptr;
     std::set<uint64_t> func_set;
     std::set<uint64_t> called_guest_fns;
     uint64_t tmp_id = 0;
@@ -77,10 +85,21 @@ public:
     bool instrument_calls = true;
     bool cur_uses_vec = false;
 
+    /// Userspace Bionic `.so` constructor (backwards-compatible with all existing callers).
     AArch64ToLLVMIRLiftingPass(const ELF64LoaderAndCallGraphPass &ld,
                                const LifterConfig &config,
                                const std::map<std::string, size_t> &plt_idx,
                                bool inst_calls = true);
+
+    /// Unified generic constructor accepting any `AArch64GuestImageView`,
+    /// `ForeignFunctionRegistry`, and optional `AArch64LifterPlugin` (e.g. `.ko` mode).
+    AArch64ToLLVMIRLiftingPass(const AArch64GuestImageView &img,
+                               const LifterConfig &config,
+                               const ForeignFunctionRegistry &foreign,
+                               AArch64LifterPlugin *lifter_plugin = nullptr,
+                               bool inst_calls = true);
+
+    ~AArch64ToLLVMIRLiftingPass();
 
     static std::string escapeIrString(const std::string &str);
     static std::string hex8(uint64_t v);
@@ -121,6 +140,12 @@ public:
     void generateChunkedModules(size_t chunk_limit_bytes, const ChunkCallback &on_chunk);
 
 private:
+    std::unique_ptr<AArch64GuestImageView> owned_image_view_;
+    std::unique_ptr<ForeignFunctionRegistry> owned_foreign_reg_;
+
+    std::string bbLabel(uint64_t pc) const;
+    LifterEmitContext makeEmitContext(const FunctionLiftContext &ctx);
+
     // Register-file & AAPCS64 state-sync helpers
     void flushState(IRBuilder &builder, uint32_t gpr_mask, bool include_sp,
                     unsigned vec_count, uint32_t used_gpr_mask);
@@ -139,7 +164,7 @@ private:
     IRValue evalCond(unsigned cond);
     IRValue emitShiftReg(const IRValue &val, unsigned stype, unsigned amt, bool is64);
     IRValue emitExtendReg(unsigned rm, unsigned option, unsigned shift);
-    void emitBionicPltCall(const std::string &sym);
+    void emitBionicPltCall(const ForeignCallTarget &target);
     void emitCallToTarget(uint64_t target_rva, uint64_t pc = 0);
 
     // Targeted instruction-category visitor methods (zero raw bit-twiddling)
