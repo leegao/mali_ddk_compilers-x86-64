@@ -15,6 +15,7 @@ name: gVisor Bookworm Build Environment Bundle
 #   * third_party/prebuilts/        : SPIRV-Tools static libs + spirv-fuzz/spirv-reduce (from SPIRV-Tools bookworm release)
 #   * tools/vulkan-headers/          : Khronos Vulkan + vk_video headers (libvulkan-dev)
 #   * ddk/ (optional, default true)  : libGLES_mali.so + libc++_shared.so for r54p3 AOT builds
+#   * shaders/samples/ (optional, default false) : spirv_samples/*.spv SPIR-V sample shaders
 #   * env.sh                         : Sourceable environment setup script for gVisor sandboxes
 
 on:
@@ -24,6 +25,11 @@ on:
         description: 'Include r54p3 DDK shared libraries (libGLES_mali.so + libc++_shared.so)'
         required: false
         default: true
+        type: boolean
+      include_spirv_samples:
+        description: 'Include SPIR-V sample shaders (spirv_samples/*.spv) under shaders/samples/'
+        required: false
+        default: false
         type: boolean
       cmake_version:
         description: 'CMake version to package'
@@ -192,6 +198,18 @@ jobs:
           cp -aL /usr/include/vk_video stage/tools/vulkan-headers/include/
         fi
 
+    - name: Optionally download SPIR-V sample shaders
+      if: ${{ inputs.include_spirv_samples }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p stage/shaders/samples dl
+        curl -fsSL -L -o dl/spirv.tar.xz \
+          "${SPIRV_TOOLS_BASE_URL}/spirv.tar.xz"
+        # Tarball unpacks to spirv_samples/*.spv; stage under shaders/samples/.
+        tar -xJf dl/spirv.tar.xz -C stage/shaders/samples
+        test -n "$(find stage/shaders/samples/spirv_samples -name '*.spv' -print -quit)"
+
     - name: Optionally download r54p3 DDK shared libraries
       if: ${{ inputs.include_r54p3_ddk }}
       shell: bash
@@ -245,6 +263,7 @@ jobs:
         | `tools/vulkan-headers/include/` | Added to `CPATH` via `<ENV>/env.sh` (`vulkan/`, `vk_video/`) | `export CPATH="<ENV>/tools/vulkan-headers/include${CPATH:+:$CPATH}"` |
         | `third_party/prebuilts/llvm-21/lib/` | Added to `LD_LIBRARY_PATH` via `<ENV>/env.sh` (CMake also sets `BUILD_RPATH`) | `export LD_LIBRARY_PATH="<ENV>/third_party/prebuilts/llvm-21/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"` |
         | `third_party/prebuilts/` (LLVM static libs `libLLVM*.a`) | Symlinked into `<REPO>/third_party/prebuilts/` for static linking of spirv-fuzz/spirv-reduce consumers | `mkdir -p <REPO>/third_party/prebuilts && ln -sfn <ENV>/third_party/prebuilts/llvm-21 <REPO>/third_party/prebuilts/llvm-21` |
+        | `shaders/samples/spirv_samples/*.spv` *(if bundled)* | `<REPO>/shaders/samples/spirv_samples/` (SPIR-V sample shaders) | `mkdir -p <REPO>/shaders/samples && cp -a <ENV>/shaders/samples/spirv_samples <REPO>/shaders/samples/` |
 
         ## 3. Configure, Build, and Test
         ```bash
@@ -286,6 +305,9 @@ jobs:
           test -n "$(find verify_extract/third_party/prebuilts -name 'libLLVM*.a' -print -quit)"
           test -x verify_extract/tools/spirv-tools/bin/spirv-fuzz
           test -x verify_extract/tools/spirv-tools/bin/spirv-reduce
+          if [ -d verify_extract/shaders/samples/spirv_samples ]; then
+            test -n "$(find verify_extract/shaders/samples/spirv_samples -name '*.spv' -print -quit)"
+          fi
           ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1
           if ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1 | grep -q "not found"; then
             echo "ERROR: unresolved shared library dependency in libLLVM.so.21.1" >&2
