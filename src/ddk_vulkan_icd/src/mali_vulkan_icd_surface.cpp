@@ -3,6 +3,7 @@
 #include "mali_kbase_uapi.h"
 #include "lifting/elf_callgraph.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,8 +23,14 @@ constexpr uint64_t kIcdLoaderMagic = 0x01CDC0DEULL;
 
 enum VkResultLocal : int32_t {
     VK_SUCCESS_LOCAL = 0,
+    VK_INCOMPLETE_LOCAL = 5,
     VK_ERROR_INITIALIZATION_FAILED_LOCAL = -3,
     VK_ERROR_DEVICE_LOST_LOCAL = -4,
+};
+
+struct VkExtensionPropertiesLocal {
+    char extensionName[256];
+    uint32_t specVersion;
 };
 
 struct VkPhysicalDevicePropertiesLocal {
@@ -34,10 +41,100 @@ struct VkPhysicalDevicePropertiesLocal {
     uint32_t deviceType;
     char deviceName[256];
     uint8_t pipelineCacheUUID[16];
-    uint8_t limits_and_sparse[600];
+    uint8_t limits_and_sparse[532];
+};
+
+struct VkExtent3DLocal {
+    uint32_t width;
+    uint32_t height;
+    uint32_t depth;
+};
+
+struct VkExtent2DLocal {
+    uint32_t width;
+    uint32_t height;
+};
+
+struct VkQueueFamilyPropertiesLocal {
+    uint32_t queueFlags;
+    uint32_t queueCount;
+    uint32_t timestampValidBits;
+    VkExtent3DLocal minImageTransferGranularity;
+};
+
+struct VkMemoryTypeLocal {
+    uint32_t propertyFlags;
+    uint32_t heapIndex;
+};
+
+struct VkMemoryHeapLocal {
+    uint64_t size;
+    uint32_t flags;
+    uint32_t pad;
+};
+
+struct VkPhysicalDeviceMemoryPropertiesLocal {
+    uint32_t memoryTypeCount;
+    VkMemoryTypeLocal memoryTypes[32];
+    uint32_t memoryHeapCount;
+    VkMemoryHeapLocal memoryHeaps[16];
+};
+
+struct VkSurfaceCapabilitiesKHRLocal {
+    uint32_t minImageCount;
+    uint32_t maxImageCount;
+    VkExtent2DLocal currentExtent;
+    VkExtent2DLocal minImageExtent;
+    VkExtent2DLocal maxImageExtent;
+    uint32_t maxImageArrayLayers;
+    uint32_t supportedTransforms;
+    uint32_t currentTransform;
+    uint32_t supportedCompositeAlpha;
+    uint32_t supportedUsageFlags;
+};
+
+struct VkSurfaceFormatKHRLocal {
+    uint32_t format;
+    uint32_t colorSpace;
+};
+
+struct VkSwapchainCreateInfoKHRLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint64_t surface;
+    uint32_t minImageCount;
+    uint32_t imageFormat;
+    uint32_t imageColorSpace;
+    VkExtent2DLocal imageExtent;
+    uint32_t imageArrayLayers;
+    uint32_t imageUsage;
+};
+
+struct VkPresentInfoKHRLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t *pWaitSemaphores;
+    uint32_t swapchainCount;
+    const uint64_t *pSwapchains;
+    const uint32_t *pImageIndices;
+    int32_t *pResults;
+};
+
+// Matches Khronos ICD loader's `VkIcdSurfaceHeadless` (platform = VK_ICD_WSI_PLATFORM_HEADLESS = 12)
+struct VkIcdSurfaceHeadlessLocal {
+    uint32_t platform;
+    uint32_t magic;
 };
 
 const MaliKbaseBackendOps *g_registered_ops = nullptr;
+MaliVulkanLiftedDispatchFn g_lifted_dispatch = nullptr;
+
+std::atomic<uint64_t> g_wsi_surfaces{0};
+std::atomic<uint64_t> g_wsi_swapchains{0};
+std::atomic<uint64_t> g_wsi_acquires{0};
+std::atomic<uint64_t> g_wsi_presents{0};
 
 int posix_open_mali(const char *path, int flags, unsigned int mode) {
     return ::open(path, flags, mode);
@@ -78,6 +175,15 @@ const MaliKbaseBackendOps *activeBackend() {
 #endif
 }
 
+struct MaliVkDevice;
+
+struct MaliVkQueue {
+    uint64_t loader_magic = kIcdLoaderMagic;
+    MaliVkDevice *device = nullptr;
+    uint32_t family_index = 0;
+    uint32_t queue_index = 0;
+};
+
 struct MaliVkPhysicalDevice {
     uint64_t loader_magic = kIcdLoaderMagic;
     uint32_t vendor_id = 0x13b5U;
@@ -96,6 +202,16 @@ struct MaliVkDevice {
     int mali_fd = -1;
     uint64_t ring_gpu_va = 0;
     uint8_t csg_handle = 0;
+    bool csf_queue_ready = false;
+    MaliVkQueue default_queue;
+};
+
+struct MaliVkSwapchain {
+    MaliVkDevice *device = nullptr;
+    uint32_t image_count = 3;
+    uint32_t next_image = 0;
+    uint64_t images[4] = {0x5001, 0x5002, 0x5003, 0x5004};
+    VkExtent2DLocal extent{256, 256};
 };
 
 bool probePhysicalDeviceViaBackend(MaliVkPhysicalDevice &phys) {
@@ -128,6 +244,53 @@ bool probePhysicalDeviceViaBackend(MaliVkPhysicalDevice &phys) {
 
     ops->close_mali(fd);
     return true;
+}
+
+int32_t mali_vkEnumerateInstanceVersion(uint32_t *pApiVersion) {
+    if (!pApiVersion) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    *pApiVersion = (1U << 22) | (3U << 12) | 250U;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkEnumerateInstanceExtensionProperties(const char *pLayerName,
+                                                    uint32_t *pPropertyCount,
+                                                    VkExtensionPropertiesLocal *pProperties) {
+    (void)pLayerName;
+    static const VkExtensionPropertiesLocal kInstExts[] = {
+        {"VK_KHR_surface", 25},
+        {"VK_EXT_headless_surface", 1},
+    };
+    constexpr uint32_t kCount = 2;
+    if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pProperties) {
+        *pPropertyCount = kCount;
+        return VK_SUCCESS_LOCAL;
+    }
+    uint32_t n = (*pPropertyCount < kCount) ? *pPropertyCount : kCount;
+    for (uint32_t i = 0; i < n; ++i) pProperties[i] = kInstExts[i];
+    *pPropertyCount = n;
+    return (n < kCount) ? VK_INCOMPLETE_LOCAL : VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkEnumerateDeviceExtensionProperties(void *physicalDevice,
+                                                  const char *pLayerName,
+                                                  uint32_t *pPropertyCount,
+                                                  VkExtensionPropertiesLocal *pProperties) {
+    (void)physicalDevice;
+    (void)pLayerName;
+    static const VkExtensionPropertiesLocal kDevExts[] = {
+        {"VK_KHR_swapchain", 70},
+    };
+    constexpr uint32_t kCount = 1;
+    if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pProperties) {
+        *pPropertyCount = kCount;
+        return VK_SUCCESS_LOCAL;
+    }
+    uint32_t n = (*pPropertyCount < kCount) ? *pPropertyCount : kCount;
+    for (uint32_t i = 0; i < n; ++i) pProperties[i] = kDevExts[i];
+    *pPropertyCount = n;
+    return (n < kCount) ? VK_INCOMPLETE_LOCAL : VK_SUCCESS_LOCAL;
 }
 
 int32_t mali_vkCreateInstance(const void *pCreateInfo, const void *pAllocator, void **pInstance) {
@@ -178,6 +341,152 @@ void mali_vkGetPhysicalDeviceProperties(void *physicalDevice, void *pProperties)
                   phys->kbase_major, phys->kbase_minor);
 }
 
+
+void mali_vkGetPhysicalDeviceFormatProperties(void *physicalDevice, uint32_t format, void *pFormatProperties) {
+    (void)physicalDevice; (void)format;
+    if (pFormatProperties) std::memset(pFormatProperties, 0, 12);
+}
+
+int32_t mali_vkGetPhysicalDeviceImageFormatProperties(void *physicalDevice, uint32_t format, uint32_t type,
+                                                      uint32_t tiling, uint32_t usage, uint32_t flags,
+                                                      void *pImageFormatProperties) {
+    (void)physicalDevice; (void)format; (void)type; (void)tiling; (void)usage; (void)flags;
+    if (pImageFormatProperties) std::memset(pImageFormatProperties, 0, 32);
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkGetPhysicalDeviceSparseImageFormatProperties(void *physicalDevice, uint32_t format, uint32_t type,
+                                                         uint32_t samples, uint32_t usage, uint32_t tiling,
+                                                         uint32_t *pPropertyCount, void *pProperties) {
+    (void)physicalDevice; (void)format; (void)type; (void)samples; (void)usage; (void)tiling; (void)pProperties;
+    if (pPropertyCount) *pPropertyCount = 0;
+}
+
+int32_t mali_vkEnumerateDeviceLayerProperties(void *physicalDevice, uint32_t *pPropertyCount, void *pProperties) {
+    (void)physicalDevice; (void)pProperties;
+    if (pPropertyCount) *pPropertyCount = 0;
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkGetPhysicalDeviceFeatures(void *physicalDevice, void *pFeatures) {
+    (void)physicalDevice;
+    if (pFeatures) std::memset(pFeatures, 0, 220);
+}
+
+void mali_vkGetPhysicalDeviceQueueFamilyProperties(void *physicalDevice,
+                                                   uint32_t *pQueueFamilyPropertyCount,
+                                                   VkQueueFamilyPropertiesLocal *pQueueFamilyProperties) {
+    (void)physicalDevice;
+    if (!pQueueFamilyPropertyCount) return;
+    if (!pQueueFamilyProperties) {
+        *pQueueFamilyPropertyCount = 1;
+        return;
+    }
+    if (*pQueueFamilyPropertyCount >= 1) {
+        pQueueFamilyProperties[0].queueFlags = 0x7U; // GRAPHICS | COMPUTE | TRANSFER
+        pQueueFamilyProperties[0].queueCount = 4;
+        pQueueFamilyProperties[0].timestampValidBits = 64;
+        pQueueFamilyProperties[0].minImageTransferGranularity = {1, 1, 1};
+        *pQueueFamilyPropertyCount = 1;
+    }
+}
+
+void mali_vkGetPhysicalDeviceMemoryProperties(void *physicalDevice,
+                                              VkPhysicalDeviceMemoryPropertiesLocal *pMemoryProperties) {
+    (void)physicalDevice;
+    if (!pMemoryProperties) return;
+    std::memset(pMemoryProperties, 0, sizeof(*pMemoryProperties));
+    pMemoryProperties->memoryHeapCount = 1;
+    pMemoryProperties->memoryHeaps[0].size = 2ULL * 1024ULL * 1024ULL * 1024ULL;
+    pMemoryProperties->memoryHeaps[0].flags = 1U; // DEVICE_LOCAL
+    pMemoryProperties->memoryTypeCount = 1;
+    pMemoryProperties->memoryTypes[0].propertyFlags = 0x7U; // DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+    pMemoryProperties->memoryTypes[0].heapIndex = 0;
+}
+
+int32_t mali_vkCreateHeadlessSurfaceEXT(void *instance, const void *pCreateInfo,
+                                        const void *pAllocator, uint64_t *pSurface) {
+    (void)instance;
+    (void)pCreateInfo;
+    (void)pAllocator;
+    if (!pSurface) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    auto *surf = new VkIcdSurfaceHeadlessLocal();
+    surf->platform = 12U; // VK_ICD_WSI_PLATFORM_HEADLESS
+    surf->magic = 0x48454144U;
+    *pSurface = reinterpret_cast<uint64_t>(surf);
+    g_wsi_surfaces.fetch_add(1, std::memory_order_relaxed);
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroySurfaceKHR(void *instance, uint64_t surface, const void *pAllocator) {
+    (void)instance;
+    (void)pAllocator;
+    delete reinterpret_cast<VkIcdSurfaceHeadlessLocal *>(surface);
+}
+
+int32_t mali_vkGetPhysicalDeviceSurfaceSupportKHR(void *physicalDevice, uint32_t queueFamilyIndex,
+                                                  uint64_t surface, uint32_t *pSupported) {
+    (void)physicalDevice;
+    (void)queueFamilyIndex;
+    (void)surface;
+    if (pSupported) *pSupported = 1U;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(void *physicalDevice, uint64_t surface,
+                                                       VkSurfaceCapabilitiesKHRLocal *pCaps) {
+    (void)physicalDevice;
+    (void)surface;
+    if (!pCaps) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    pCaps->minImageCount = 2;
+    pCaps->maxImageCount = 4;
+    pCaps->currentExtent = {0xFFFFFFFFU, 0xFFFFFFFFU};
+    pCaps->minImageExtent = {1, 1};
+    pCaps->maxImageExtent = {4096, 4096};
+    pCaps->maxImageArrayLayers = 1;
+    pCaps->supportedTransforms = 1U;
+    pCaps->currentTransform = 1U;
+    pCaps->supportedCompositeAlpha = 1U;
+    pCaps->supportedUsageFlags = 0x1FU;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetPhysicalDeviceSurfaceFormatsKHR(void *physicalDevice, uint64_t surface,
+                                                  uint32_t *pFormatCount,
+                                                  VkSurfaceFormatKHRLocal *pFormats) {
+    (void)physicalDevice;
+    (void)surface;
+    static const VkSurfaceFormatKHRLocal kFormats[] = {
+        {44U, 0U}, // VK_FORMAT_B8G8R8A8_UNORM, SRGB_NONLINEAR
+        {37U, 0U}, // VK_FORMAT_R8G8B8A8_UNORM, SRGB_NONLINEAR
+    };
+    if (!pFormatCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pFormats) {
+        *pFormatCount = 2;
+        return VK_SUCCESS_LOCAL;
+    }
+    uint32_t n = (*pFormatCount < 2) ? *pFormatCount : 2;
+    for (uint32_t i = 0; i < n; ++i) pFormats[i] = kFormats[i];
+    *pFormatCount = n;
+    return (n < 2) ? VK_INCOMPLETE_LOCAL : VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetPhysicalDeviceSurfacePresentModesKHR(void *physicalDevice, uint64_t surface,
+                                                       uint32_t *pModeCount, uint32_t *pModes) {
+    (void)physicalDevice;
+    (void)surface;
+    if (!pModeCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pModes) {
+        *pModeCount = 1;
+        return VK_SUCCESS_LOCAL;
+    }
+    if (*pModeCount >= 1) {
+        pModes[0] = 2U; // VK_PRESENT_MODE_FIFO_KHR
+        *pModeCount = 1;
+    }
+    return VK_SUCCESS_LOCAL;
+}
+
 int32_t mali_vkCreateDevice(void *physicalDevice, const void *pCreateInfo,
                             const void *pAllocator, void **pDevice) {
     (void)physicalDevice;
@@ -204,6 +513,7 @@ int32_t mali_vkCreateDevice(void *physicalDevice, const void *pCreateInfo,
 
     auto *dev = new MaliVkDevice();
     dev->mali_fd = fd;
+    dev->default_queue.device = dev;
     *pDevice = dev;
     return VK_SUCCESS_LOCAL;
 }
@@ -219,6 +529,112 @@ void mali_vkDestroyDevice(void *device, const void *pAllocator) {
     delete dev;
 }
 
+void mali_vkGetDeviceQueue(void *device, uint32_t queueFamilyIndex, uint32_t queueIndex, void **pQueue) {
+    auto *dev = static_cast<MaliVkDevice *>(device);
+    if (!dev || !pQueue) return;
+    dev->default_queue.family_index = queueFamilyIndex;
+    dev->default_queue.queue_index = queueIndex;
+    *pQueue = &dev->default_queue;
+}
+
+int32_t mali_vkDeviceWaitIdle(void *device) {
+    (void)device;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkQueueWaitIdle(void *queue) {
+    (void)queue;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLocal *pCreateInfo,
+                                  const void *pAllocator, uint64_t *pSwapchain) {
+    (void)pAllocator;
+    auto *dev = static_cast<MaliVkDevice *>(device);
+    if (!dev || !pSwapchain) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    auto *sc = new MaliVkSwapchain();
+    sc->device = dev;
+    if (pCreateInfo && pCreateInfo->minImageCount >= 2 && pCreateInfo->minImageCount <= 4) {
+        sc->image_count = pCreateInfo->minImageCount;
+    }
+    if (pCreateInfo && pCreateInfo->imageExtent.width > 0 && pCreateInfo->imageExtent.height > 0) {
+        sc->extent = pCreateInfo->imageExtent;
+    }
+    *pSwapchain = reinterpret_cast<uint64_t>(sc);
+    g_wsi_swapchains.fetch_add(1, std::memory_order_relaxed);
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroySwapchainKHR(void *device, uint64_t swapchain, const void *pAllocator) {
+    (void)device;
+    (void)pAllocator;
+    delete reinterpret_cast<MaliVkSwapchain *>(swapchain);
+}
+
+int32_t mali_vkGetSwapchainImagesKHR(void *device, uint64_t swapchain,
+                                     uint32_t *pSwapchainImageCount, uint64_t *pSwapchainImages) {
+    (void)device;
+    auto *sc = reinterpret_cast<MaliVkSwapchain *>(swapchain);
+    if (!sc || !pSwapchainImageCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pSwapchainImages) {
+        *pSwapchainImageCount = sc->image_count;
+        return VK_SUCCESS_LOCAL;
+    }
+    uint32_t n = (*pSwapchainImageCount < sc->image_count) ? *pSwapchainImageCount : sc->image_count;
+    for (uint32_t i = 0; i < n; ++i) pSwapchainImages[i] = sc->images[i];
+    *pSwapchainImageCount = n;
+    return (n < sc->image_count) ? VK_INCOMPLETE_LOCAL : VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkAcquireNextImageKHR(void *device, uint64_t swapchain, uint64_t timeout,
+                                   uint64_t semaphore, uint64_t fence, uint32_t *pImageIndex) {
+    (void)device;
+    (void)timeout;
+    (void)semaphore;
+    (void)fence;
+    auto *sc = reinterpret_cast<MaliVkSwapchain *>(swapchain);
+    if (!sc || !pImageIndex) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    *pImageIndex = sc->next_image % sc->image_count;
+    sc->next_image++;
+    g_wsi_acquires.fetch_add(1, std::memory_order_relaxed);
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkQueuePresentKHR(void *queue, const VkPresentInfoKHRLocal *pPresentInfo) {
+    auto *q = static_cast<MaliVkQueue *>(queue);
+    if (!q || !q->device || !pPresentInfo) return VK_ERROR_DEVICE_LOST_LOCAL;
+    // Drive a real CSF doorbell kick into the backend on every presented frame
+    if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
+        return VK_ERROR_DEVICE_LOST_LOCAL;
+    }
+    if (pPresentInfo->pResults) {
+        for (uint32_t i = 0; i < pPresentInfo->swapchainCount; ++i) {
+            pPresentInfo->pResults[i] = VK_SUCCESS_LOCAL;
+        }
+    }
+    g_wsi_presents.fetch_add(1, std::memory_order_relaxed);
+    return VK_SUCCESS_LOCAL;
+}
+
+void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
+    (void)device;
+    if (!pName) return nullptr;
+    if (std::strcmp(pName, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceProcAddr);
+    if (std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice);
+    if (std::strcmp(pName, "vkGetDeviceQueue") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceQueue);
+    if (std::strcmp(pName, "vkDeviceWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkDeviceWaitIdle);
+    if (std::strcmp(pName, "vkQueueWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkQueueWaitIdle);
+    if (std::strcmp(pName, "vkCreateSwapchainKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateSwapchainKHR);
+    if (std::strcmp(pName, "vkDestroySwapchainKHR") == 0) return reinterpret_cast<void *>(&mali_vkDestroySwapchainKHR);
+    if (std::strcmp(pName, "vkGetSwapchainImagesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetSwapchainImagesKHR);
+    if (std::strcmp(pName, "vkAcquireNextImageKHR") == 0) return reinterpret_cast<void *>(&mali_vkAcquireNextImageKHR);
+    if (std::strcmp(pName, "vkQueuePresentKHR") == 0) return reinterpret_cast<void *>(&mali_vkQueuePresentKHR);
+    if (g_lifted_dispatch) {
+        return g_lifted_dispatch(device, pName);
+    }
+    return nullptr;
+}
+
 } // namespace
 
 extern "C" {
@@ -231,8 +647,27 @@ int mali_vulkan_icd_register_backend(const MaliKbaseBackendOps *ops) {
     return 0;
 }
 
+void mali_vulkan_icd_bind_lifted_dispatch(MaliVulkanLiftedDispatchFn fn) {
+    g_lifted_dispatch = fn;
+}
+
 int mali_vulkan_icd_get_backend_mode(void) {
     return MALI_VK_BACKEND_MODE;
+}
+
+void mali_vulkan_icd_get_wsi_stats(MaliVulkanWsiStats *out_stats) {
+    if (!out_stats) return;
+    out_stats->surfaces_created = g_wsi_surfaces.load(std::memory_order_relaxed);
+    out_stats->swapchains_created = g_wsi_swapchains.load(std::memory_order_relaxed);
+    out_stats->images_acquired = g_wsi_acquires.load(std::memory_order_relaxed);
+    out_stats->presents_completed = g_wsi_presents.load(std::memory_order_relaxed);
+}
+
+void mali_vulkan_icd_reset_wsi_stats(void) {
+    g_wsi_surfaces.store(0, std::memory_order_relaxed);
+    g_wsi_swapchains.store(0, std::memory_order_relaxed);
+    g_wsi_acquires.store(0, std::memory_order_relaxed);
+    g_wsi_presents.store(0, std::memory_order_relaxed);
 }
 
 int mali_vulkan_icd_discover_guest_surface(const char *ddk_so_path,
@@ -261,34 +696,37 @@ int mali_vulkan_icd_exercise_csf_queue(void *vk_device) {
         return -1;
     }
 
-    union kbase_ioctl_mem_alloc ma = {};
-    ma.in.va_pages = 4;
-    ma.in.commit_pages = 4;
-    ma.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR |
-                  BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR | BASE_MEM_SAME_VA;
-    if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_MEM_ALLOC, &ma) != 0 || ma.out.gpu_va == 0) {
-        return -2;
-    }
-    dev->ring_gpu_va = ma.out.gpu_va;
+    if (!dev->csf_queue_ready) {
+        union kbase_ioctl_mem_alloc ma = {};
+        ma.in.va_pages = 4;
+        ma.in.commit_pages = 4;
+        ma.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR |
+                      BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR | BASE_MEM_SAME_VA;
+        if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_MEM_ALLOC, &ma) != 0 || ma.out.gpu_va == 0) {
+            return -2;
+        }
+        dev->ring_gpu_va = ma.out.gpu_va;
 
-    struct kbase_ioctl_cs_queue_register qr = {};
-    qr.buffer_gpu_addr = dev->ring_gpu_va;
-    qr.buffer_size = 4096;
-    qr.priority = 1;
-    if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) != 0) {
-        return -3;
-    }
+        struct kbase_ioctl_cs_queue_register qr = {};
+        qr.buffer_gpu_addr = dev->ring_gpu_va;
+        qr.buffer_size = 4096;
+        qr.priority = 1;
+        if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) != 0) {
+            return -3;
+        }
 
-    union kbase_ioctl_cs_queue_group_create_1_6 cg = {};
-    cg.in.tiler_mask = 1;
-    cg.in.fragment_mask = 1;
-    cg.in.compute_mask = 1;
-    cg.in.cs_min = 1;
-    cg.in.priority = 1;
-    if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &cg) != 0) {
-        return -4;
+        union kbase_ioctl_cs_queue_group_create_1_6 cg = {};
+        cg.in.tiler_mask = 1;
+        cg.in.fragment_mask = 1;
+        cg.in.compute_mask = 1;
+        cg.in.cs_min = 1;
+        cg.in.priority = 1;
+        if (ops->ioctl_mali(dev->mali_fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &cg) != 0) {
+            return -4;
+        }
+        dev->csg_handle = cg.out.group_handle;
+        dev->csf_queue_ready = true;
     }
-    dev->csg_handle = cg.out.group_handle;
 
     struct kbase_ioctl_cs_queue_kick kick = {};
     kick.buffer_gpu_addr = dev->ring_gpu_va;
@@ -305,14 +743,30 @@ int32_t vk_icdNegotiateLoaderICDInterfaceVersion(uint32_t *pSupportedVersion) {
 }
 
 void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
-    (void)instance;
     if (!pName) return nullptr;
+    if (std::strcmp(pName, "vkGetInstanceProcAddr") == 0) return reinterpret_cast<void *>(&vk_icdGetInstanceProcAddr);
+    if (std::strcmp(pName, "vkEnumerateInstanceVersion") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateInstanceVersion);
+    if (std::strcmp(pName, "vkEnumerateInstanceExtensionProperties") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateInstanceExtensionProperties);
     if (std::strcmp(pName, "vkCreateInstance") == 0) return reinterpret_cast<void *>(&mali_vkCreateInstance);
     if (std::strcmp(pName, "vkDestroyInstance") == 0) return reinterpret_cast<void *>(&mali_vkDestroyInstance);
     if (std::strcmp(pName, "vkEnumeratePhysicalDevices") == 0) return reinterpret_cast<void *>(&mali_vkEnumeratePhysicalDevices);
     if (std::strcmp(pName, "vkGetPhysicalDeviceProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceProperties);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceFormatProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceFormatProperties);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceImageFormatProperties);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceSparseImageFormatProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSparseImageFormatProperties);
+    if (std::strcmp(pName, "vkEnumerateDeviceLayerProperties") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateDeviceLayerProperties);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceFeatures") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceFeatures);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceQueueFamilyProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceQueueFamilyProperties);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceMemoryProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceMemoryProperties);
+    if (std::strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties);
+    if (std::strcmp(pName, "vkCreateHeadlessSurfaceEXT") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkDestroySurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkDestroySurfaceKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceSurfaceSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfaceSupportKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceSurfaceFormatsKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfaceFormatsKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceSurfacePresentModesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfacePresentModesKHR);
     if (std::strcmp(pName, "vkCreateDevice") == 0) return reinterpret_cast<void *>(&mali_vkCreateDevice);
-    if (std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice);
+    if (void *dev_fn = mali_vkGetDeviceProcAddr(instance, pName)) return dev_fn;
     return nullptr;
 }
 

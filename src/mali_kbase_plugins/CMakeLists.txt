@@ -21,4 +21,48 @@ if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase
         pthread
     )
     add_test(NAME test_mali_kbase_ko_workload COMMAND test_mali_kbase_ko_workload)
+
+    set(QEMU_AARCH64_BIN "${CMAKE_SOURCE_DIR}/qemu-static/qemu-aarch64-static")
+    if(EXISTS "${QEMU_AARCH64_BIN}")
+        set(KO_DIFF_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/ko_diff_work")
+        file(MAKE_DIRECTORY "${KO_DIFF_WORK_DIR}")
+        add_executable(test_ko_qemu_diff
+            test_ko_qemu_diff.cpp
+            elf_ko_loader.cpp
+            "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
+        )
+        set_target_properties(test_ko_qemu_diff PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+        )
+        target_compile_options(test_ko_qemu_diff PRIVATE -O2 -fPIC)
+        target_compile_definitions(test_ko_qemu_diff PRIVATE
+            QEMU_AARCH64_PATH="${QEMU_AARCH64_BIN}"
+            KO_DIFF_WORK_DIR="${KO_DIFF_WORK_DIR}"
+            KO_KERNEL_DIR="${CMAKE_SOURCE_DIR}/kernel"
+        )
+        target_include_directories(test_ko_qemu_diff PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+            "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
+            "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
+            "${LLVM21_INC_DIR}"
+        )
+        add_dependencies(test_ko_qemu_diff
+            lifted_mali_kbase_mt6878_r44p1_ko_archive
+            lifted_mali_kbase_husky_r54p1_ko_archive
+        )
+        target_link_libraries(test_ko_qemu_diff PRIVATE
+            lifted_kbase_abi
+            "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_mt6878_r44p1_ko.a"
+            "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_husky_r54p1_ko.a"
+            ${LLVM21_LINK_LIBS}
+            pthread
+        )
+        if(LLVM21_RPATH_DIR)
+            set_target_properties(test_ko_qemu_diff PROPERTIES
+                BUILD_RPATH "${LLVM21_RPATH_DIR}"
+            )
+        endif()
+        add_test(NAME test_ko_qemu_diff COMMAND test_ko_qemu_diff)
+    endif()
 endif()

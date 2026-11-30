@@ -96,6 +96,7 @@ target_compile_options(test_ddk_vulkan_icd PRIVATE -O2)
 target_compile_definitions(test_ddk_vulkan_icd PRIVATE
     MALI_VULKAN_ICD_UAPI_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>"
     MALI_VULKAN_ICD_DIRECT_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct>"
+    MALI_VULKAN_ICD_DIRECT_JSON_PATH="${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_kbase_direct.x86_64.json"
     MALI_VULKAN_ICD_DDK_SO_PATH="${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so"
 )
 target_link_libraries(test_ddk_vulkan_icd PRIVATE
@@ -110,4 +111,5 @@ if(LLVM21_RPATH_DIR)
         BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}"
     )
 endif()
+add_dependencies(test_ddk_vulkan_icd mali_r54p3_vulkan_icd_uapi mali_r54p3_vulkan_icd_kbase_direct)
 add_test(NAME test_ddk_vulkan_icd COMMAND test_ddk_vulkan_icd)
