@@ -22,6 +22,7 @@
 //      and compiles `lifted_kbase_ko.ll` to native ELF64 PIC `.o` object files via `libLLVM`.
 
 #include "lifting/ko_lifter.hpp"
+#include "lifted_kbase_cpu.h"
 #include "llvm_backend.hpp"
 #include "llvm_ir.hpp"
 #include "lowering/passes.hpp"
@@ -279,59 +280,7 @@ struct ModuleStringPool {
     }
 };
 
-// Exact byte offsets in `struct LiftedKbaseCPU`:
-//   x[0..30]:            0 .. 240 (idx * 8)
-//   sp:                  248
-//   x18:                 256
-//   n, z, c, v:          264, 265, 266, 267 (uint8_t each)
-//   sp_el0:              272
-//   daif:                280
-//   ttbr0_el1:           288
-//   ttbr1_el1:           296
-//   totalram_pages:      304
-//   kmalloc_cache_dummy: 312
-//   cpu_hwcaps:          320
-//   dummy_global:        328
-//   dev_list_head[2]:    336
-//   insns_executed:      352
-//   calls_executed:      360
-
-enum LiftedKoProfileId : uint32_t {
-    KO_PROFILE_R44P1          = 0,
-    KO_PROFILE_HUSKY_R54P1    = 1,
-    KO_PROFILE_GS201_R47P0    = 2,
-    KO_PROFILE_GS101_R47P0_JM = 3,
-};
-
-enum LiftedKernelShimId : uint32_t {
-    KO_SHIM_UNKNOWN                          = 0,
-    KO_SHIM_INDIRECT_BLR                     = 1,
-    KO_SHIM_KMALLOC                          = 2,
-    KO_SHIM_KMALLOC_TRACE                    = 3,
-    KO_SHIM_KFREE                            = 4,
-    KO_SHIM_MEMSET                           = 5,
-    KO_SHIM_MEMCPY                           = 6,
-    KO_SHIM_COPY_FROM_USER                   = 7,
-    KO_SHIM_COPY_TO_USER                     = 8,
-    KO_SHIM_CHECK_OBJECT_SIZE                = 9,
-    KO_SHIM_SW_HWEIGHT64                     = 10,
-    KO_SHIM_KBASE_HAS_EXEC_VA_ZONE           = 11,
-    KO_SHIM_SCNPRINTF                        = 12,
-    KO_SHIM_KBASE_DEVICE_GET_LIST            = 13,
-    KO_SHIM_KBASE_CREATE_CONTEXT             = 14,
-    KO_SHIM_KBASE_DESTROY_CONTEXT            = 15,
-    KO_SHIM_KBASE_MEM_POOL_ALLOC_PAGES       = 16,
-    KO_SHIM_KERNEL_MAP_USER_IO_PAGES         = 17,
-    KO_SHIM_KBASE_MEM_ALLOC                  = 18,
-    KO_SHIM_KBASE_MEM_ALIAS                  = 19,
-    KO_SHIM_KBASE_CSF_FIRMWARE_GET_GLB_IFACE = 20,
-    KO_SHIM_CSF_QUEUE_REGISTER_INTERNAL      = 21,
-    KO_SHIM_CREATE_QUEUE_GROUP               = 22,
-    KO_SHIM_KBASE_CSF_TILER_HEAP_INIT        = 23,
-    KO_SHIM_NOOP_EXTERNAL                    = 24,
-    KO_SHIM_JD_SUBMIT_ATOM                   = 25,
-    KO_SHIM_JD_RUN_ATOM                      = 26,
-};
+// Offsets in `struct LiftedKbaseCPU` come from `emulator/lifted_kbase_cpu.h` (LIFTED_KBASE_OFF_*).
 
 static uint32_t resolve_profile_id(const std::string& mod_label) {
     if (mod_label == "husky_r54p1") return KO_PROFILE_HUSKY_R54P1;
@@ -418,7 +367,7 @@ struct KoFunctionIRBuilder {
 
     void flush_bb_insn_count() {
         if (count_insns && bb_pending_insns > 0 && cur_bb != nullptr) {
-            add_cpu_i64_at(352, bb_pending_insns);
+            add_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_INSNS_EXECUTED), bb_pending_insns);
             bb_pending_insns = 0;
         }
     }
@@ -620,33 +569,33 @@ struct KoFunctionIRBuilder {
         cc = trim_str(cc);
         for (char& ch : cc) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         if (cc == "eq" || cc == "ne") {
-            std::string z = load_flag_i8(265);
+            std::string z = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_Z));
             std::string r = next_reg("cc");
             emit_line(r + " = icmp " + (cc == "eq" ? "eq" : "ne") + " i8 " + z + ", 1");
             return r;
         }
         if (cc == "hs" || cc == "cs" || cc == "lo" || cc == "cc") {
-            std::string c = load_flag_i8(266);
+            std::string c = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_C));
             std::string r = next_reg("cc");
             bool want_one = (cc == "hs" || cc == "cs");
             emit_line(r + " = icmp " + (want_one ? "eq" : "ne") + " i8 " + c + ", 1");
             return r;
         }
         if (cc == "mi" || cc == "pl") {
-            std::string n = load_flag_i8(264);
+            std::string n = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_N));
             std::string r = next_reg("cc");
             emit_line(r + " = icmp " + (cc == "mi" ? "eq" : "ne") + " i8 " + n + ", 1");
             return r;
         }
         if (cc == "vs" || cc == "vc") {
-            std::string v = load_flag_i8(267);
+            std::string v = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_V));
             std::string r = next_reg("cc");
             emit_line(r + " = icmp " + (cc == "vs" ? "eq" : "ne") + " i8 " + v + ", 1");
             return r;
         }
         if (cc == "hi" || cc == "ls") {
-            std::string c = load_flag_i8(266);
-            std::string z = load_flag_i8(265);
+            std::string c = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_C));
+            std::string z = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_Z));
             std::string c1 = next_reg("c1");
             std::string z0 = next_reg("z0");
             std::string hi = next_reg("hi");
@@ -659,16 +608,16 @@ struct KoFunctionIRBuilder {
             return ls;
         }
         if (cc == "ge" || cc == "lt") {
-            std::string n = load_flag_i8(264);
-            std::string v = load_flag_i8(267);
+            std::string n = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_N));
+            std::string v = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_V));
             std::string r = next_reg("cc");
             emit_line(r + " = icmp " + (cc == "ge" ? "eq" : "ne") + " i8 " + n + ", " + v);
             return r;
         }
         if (cc == "gt" || cc == "le") {
-            std::string z = load_flag_i8(265);
-            std::string n = load_flag_i8(264);
-            std::string v = load_flag_i8(267);
+            std::string z = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_Z));
+            std::string n = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_N));
+            std::string v = load_flag_i8(static_cast<int>(LIFTED_KBASE_OFF_V));
             std::string z0 = next_reg("z0");
             std::string nv = next_reg("nv");
             std::string gt = next_reg("gt");
@@ -840,9 +789,9 @@ struct KoFunctionIRBuilder {
             std::string dst = ops[0];
             std::string sysreg = ops[1];
             for (char& ch : sysreg) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-            if (sysreg == "SP_EL0") store_reg64(dst, load_cpu_i64_at(272));
-            else if (sysreg == "DAIF") store_reg64(dst, load_cpu_i64_at(280));
-            else if (sysreg == "TTBR1_EL1") store_reg64(dst, load_cpu_i64_at(296));
+            if (sysreg == "SP_EL0") store_reg64(dst, load_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_SP_EL0)));
+            else if (sysreg == "DAIF") store_reg64(dst, load_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_DAIF)));
+            else if (sysreg == "TTBR1_EL1") store_reg64(dst, load_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_TTBR1_EL1)));
             else store_reg64(dst, "0");
             emit_fallthrough(next_pc, next_lbl);
             return;
@@ -865,17 +814,17 @@ struct KoFunctionIRBuilder {
                         return;
                     }
                 }
-                int field_off = 328; // dummy_global
-                if (rel->sym_name == "_totalram_pages") field_off = 304;
-                else if (rel->sym_name == "kmalloc_caches") field_off = 312;
-                else if (rel->sym_name == "cpu_hwcaps") field_off = 320;
+                int field_off = static_cast<int>(LIFTED_KBASE_OFF_DUMMY_GLOBAL);
+                if (rel->sym_name == "_totalram_pages") field_off = static_cast<int>(LIFTED_KBASE_OFF_TOTALRAM_PAGES);
+                else if (rel->sym_name == "kmalloc_caches") field_off = static_cast<int>(LIFTED_KBASE_OFF_KMALLOC_CACHE);
+                else if (rel->sym_name == "cpu_hwcaps") field_off = static_cast<int>(LIFTED_KBASE_OFF_CPU_HWCAPS);
                 else {
                     auto dl_it = mod.sym_by_name.find("kbase_dev_list");
                     uint64_t target_off = static_cast<uint64_t>(static_cast<int64_t>(rel->sym_val) + rel->r_addend);
                     if (dl_it != mod.sym_by_name.end() &&
                         rel->sym_shndx == dl_it->second.st_shndx &&
                         target_off == dl_it->second.st_value) {
-                        field_off = 336; // cpu->dev_list_head
+                        field_off = static_cast<int>(LIFTED_KBASE_OFF_DEV_LIST_HEAD);
                     }
                 }
                 std::string gp = next_reg("gp");
@@ -1466,7 +1415,7 @@ struct KoFunctionIRBuilder {
         }
         if (mnem == "blr") {
             flush_bb_insn_count();
-            if (count_insns) add_cpu_i64_at(360, 1); // cpu->calls_executed++
+            if (count_insns) add_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_CALLS_EXECUTED), 1); // cpu->calls_executed++
             uint32_t prof_id = mod.profile_id;
             uint32_t shim_id = KO_SHIM_INDIRECT_BLR;
             emit_line("call void @lifted_kernel_shim_dispatch_id(ptr %c, i32 " + std::to_string(prof_id) +
@@ -1502,7 +1451,7 @@ struct KoFunctionIRBuilder {
                 }
             }
             flush_bb_insn_count();
-            if (count_insns) add_cpu_i64_at(360, 1); // cpu->calls_executed++
+            if (count_insns) add_cpu_i64_at(static_cast<int>(LIFTED_KBASE_OFF_CALLS_EXECUTED), 1); // cpu->calls_executed++
             if (kDirectLiftedCallees.count(target) && mod.sym_by_name.count(target)) {
                 std::string cr = next_reg("call");
                 emit_line(cr + " = call i64 @lifted_" + mod_label + "_" + target + "(ptr %c)",
@@ -1550,10 +1499,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -1575,10 +1524,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -1600,10 +1549,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -1625,10 +1574,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -1643,10 +1592,10 @@ entry:
   %z_b = icmp eq i32 %r, 0
   %n_u = zext i1 %n_b to i8
   %z_u = zext i1 %z_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 0, ptr %pc, align 1
@@ -1661,10 +1610,10 @@ entry:
   %z_b = icmp eq i64 %r, 0
   %n_u = zext i1 %n_b to i8
   %z_u = zext i1 %z_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 0, ptr %pc, align 1
@@ -1685,10 +1634,10 @@ entry:
   %z_u = trunc i32 %z_m to i8
   %c_u = trunc i32 %c_m to i8
   %v_u = trunc i32 %v_m to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -2223,154 +2172,13 @@ bool lift_ko_modules_to_c_and_ir(
         return false;
     }
 
-    hf << "/* Auto-generated by unified horizon2llvm (--lift-ko) — DO NOT EDIT MANUALLY */\n"
+    hf << "/* Auto-generated by bionic2llvm_ko (--lift-ko) — DO NOT EDIT MANUALLY */\n"
        << "#ifndef LIFTED_KBASE_KO_H\n"
        << "#define LIFTED_KBASE_KO_H\n\n"
-       << "#include <stdbool.h>\n"
-       << "#include <stdint.h>\n"
-       << "#include <stddef.h>\n"
-       << "#include <stdio.h>\n"
-       << "#include \"aarch64_common_cpu_prefix.h\"\n\n"
+       << "#include \"lifted_kbase_cpu.h\"\n\n"
        << "#ifdef __cplusplus\n"
        << "extern \"C\" {\n"
-       << "#endif\n\n"
-       << "typedef struct LiftedKbaseCPU LiftedKbaseCPU;\n"
-       << "typedef void (*LiftedKbaseShimHook)(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee);\n\n"
-       << "/* Target kernel module hardware/platform profile ID */\n"
-       << "enum LiftedKoProfileId {\n"
-       << "    KO_PROFILE_R44P1          = 0, /* MediaTek MT6878 r44p1 / Pixel 7 Tensor G2 GS201 r47p0 CSF (5.10.189) */\n"
-       << "    KO_PROFILE_HUSKY_R54P1    = 1, /* Google Pixel 8 Pro Tensor G3 Husky Mali-G715 r54p1 CSF (kbase v1.38) */\n"
-       << "    KO_PROFILE_GS201_R47P0    = 2, /* Google Pixel 7 Tensor G2 GS201 Mali-G710 r47p0 CSF (5.10.198, UK 1.24) */\n"
-       << "    KO_PROFILE_GS101_R47P0_JM = 3, /* Google Pixel 6 Tensor G1 GS101 Mali-G78 r47p0 JM (5.10.198, UK 11.42) */\n"
-       << "};\n\n"
-       << "/* Compile-time integer enum ID for external kernel shim callouts */\n"
-       << "enum LiftedKernelShimId {\n"
-       << "    KO_SHIM_UNKNOWN                          = 0,\n"
-       << "    KO_SHIM_INDIRECT_BLR                     = 1,\n"
-       << "    KO_SHIM_KMALLOC                          = 2,\n"
-       << "    KO_SHIM_KMALLOC_TRACE                    = 3,\n"
-       << "    KO_SHIM_KFREE                            = 4,\n"
-       << "    KO_SHIM_MEMSET                           = 5,\n"
-       << "    KO_SHIM_MEMCPY                           = 6,\n"
-       << "    KO_SHIM_COPY_FROM_USER                   = 7,\n"
-       << "    KO_SHIM_COPY_TO_USER                     = 8,\n"
-       << "    KO_SHIM_CHECK_OBJECT_SIZE                = 9,\n"
-       << "    KO_SHIM_SW_HWEIGHT64                     = 10,\n"
-       << "    KO_SHIM_KBASE_HAS_EXEC_VA_ZONE           = 11,\n"
-       << "    KO_SHIM_SCNPRINTF                        = 12,\n"
-       << "    KO_SHIM_KBASE_DEVICE_GET_LIST            = 13,\n"
-       << "    KO_SHIM_KBASE_CREATE_CONTEXT             = 14,\n"
-       << "    KO_SHIM_KBASE_DESTROY_CONTEXT            = 15,\n"
-       << "    KO_SHIM_KBASE_MEM_POOL_ALLOC_PAGES       = 16,\n"
-       << "    KO_SHIM_KERNEL_MAP_USER_IO_PAGES         = 17,\n"
-       << "    KO_SHIM_KBASE_MEM_ALLOC                  = 18,\n"
-       << "    KO_SHIM_KBASE_MEM_ALIAS                  = 19,\n"
-       << "    KO_SHIM_KBASE_CSF_FIRMWARE_GET_GLB_IFACE = 20,\n"
-       << "    KO_SHIM_CSF_QUEUE_REGISTER_INTERNAL      = 21,\n"
-       << "    KO_SHIM_CREATE_QUEUE_GROUP               = 22,\n"
-       << "    KO_SHIM_KBASE_CSF_TILER_HEAP_INIT        = 23,\n"
-       << "    KO_SHIM_NOOP_EXTERNAL                    = 24,\n"
-       << "    KO_SHIM_JD_SUBMIT_ATOM                   = 25,\n"
-       << "    KO_SHIM_JD_RUN_ATOM                      = 26,\n"
-       << "};\n\n"
-       << "/* Debugging, Guest Stackframe Recording & Function Call Profiling Flags */\n"
-       << "#define LIFTED_KO_DEBUG_RECORD_STACKFRAMES (1U << 0)\n"
-       << "#define LIFTED_KO_DEBUG_TRACE_CALLS        (1U << 1)\n"
-       << "#define LIFTED_KO_DEBUG_PROFILE_CALLS      (1U << 2)\n"
-       << "#define LIFTED_KO_MAX_CALL_FRAMES          64U\n\n"
-       << "struct LiftedKoStackFrame {\n"
-       << "    const char *ko_profile;\n"
-       << "    const char *fn_name;\n"
-       << "    uint64_t entry_pc;\n"
-       << "    uint64_t caller_pc;\n"
-       << "    uint64_t sp;\n"
-       << "    uint64_t fp;\n"
-       << "    uint64_t lr;\n"
-       << "    uint64_t args[4];\n"
-       << "    uint64_t enter_ns;\n"
-       << "    uint64_t child_ns;\n"
-       << "};\n\n"
-       << "struct LiftedKoFnProfileEntry {\n"
-       << "    const char *ko_profile;\n"
-       << "    const char *fn_name;\n"
-       << "    uint64_t entry_pc;\n"
-       << "    uint64_t call_count;\n"
-       << "    uint64_t total_inclusive_ns;\n"
-       << "    uint64_t total_exclusive_ns;\n"
-       << "    uint64_t max_ns;\n"
-       << "};\n\n"
-       << "#define LIFTED_KO_HEAP_MAGIC        0x4B414C43U\n"
-       << "#define LIFTED_KO_STATE_ALLOCATED   0xA110CA7EU\n"
-       << "#define LIFTED_KO_STATE_FREED       0xF2EED00DU\n"
-       << "#define LIFTED_KO_POISON_FREE_BYTE  0x6BU\n"
-       << "#define LIFTED_KO_REDZONE_BYTE      0xFEU\n\n"
-       << "struct LiftedKoHeapBlockHdr {\n"
-       << "    uint32_t magic;\n"
-       << "    uint32_t state;\n"
-       << "    uint32_t payload_size;\n"
-       << "    uint32_t alloc_seq;\n"
-       << "    uint64_t alloc_guest_pc;\n"
-       << "    uint64_t free_guest_pc;\n"
-       << "    const char *alloc_fn;\n"
-       << "    const char *free_fn;\n"
-       << "    void *alloc_host_bt[4];\n"
-       << "    void *free_host_bt[4];\n"
-       << "} __attribute__((aligned(16)));\n\n"
-       << "struct LiftedKoHeap {\n"
-       << "    uint32_t used;\n"
-       << "    uint32_t alloc_count;\n"
-       << "    uint32_t free_count;\n"
-       << "    uint32_t double_free_errors;\n"
-       << "    uint32_t uaf_errors;\n"
-       << "    uint8_t arena[65536] __attribute__((aligned(16)));\n"
-       << "};\n\n"
-       << "struct LiftedKbaseCPU {\n"
-       << "    AARCH64_COMMON_CPU_PREFIX_FIELDS\n"
-       << "    uint64_t x18;\n"
-       << "    uint8_t n, z, c, v;\n"
-       << "    uint64_t sp_el0;\n"
-       << "    uint64_t daif;\n"
-       << "    uint64_t ttbr0_el1;\n"
-       << "    uint64_t ttbr1_el1;\n"
-       << "    uint64_t totalram_pages;\n"
-       << "    uint64_t kmalloc_cache_dummy;\n"
-       << "    uint64_t cpu_hwcaps;\n"
-       << "    uint64_t dummy_global;\n"
-       << "    uint64_t dev_list_head[2];\n"
-       << "    uint64_t insns_executed;\n"
-       << "    uint64_t calls_executed;\n"
-       << "    void *user_ctx;\n"
-       << "    LiftedKbaseShimHook shim_hook;\n"
-       << "    struct LiftedKoHeap heap;\n"
-       << "    uint64_t scs_stack[128];\n"
-       << "    uint8_t stack[65536] __attribute__((aligned(16)));\n"
-       << "    uint8_t task_struct[4096] __attribute__((aligned(16)));\n"
-       << "    uint64_t cur_pc;\n"
-       << "    const char *cur_fn;\n"
-       << "    uint32_t debug_flags;\n"
-       << "    uint32_t call_depth;\n"
-       << "    uint32_t max_call_depth;\n"
-       << "    struct LiftedKoStackFrame call_frames[LIFTED_KO_MAX_CALL_FRAMES];\n"
-       << "};\n\n"
-       << "AARCH64_STATIC_ASSERT_CPU_PREFIX(struct LiftedKbaseCPU);\n\n"
-       << "void lifted_kbase_cpu_init(LiftedKbaseCPU *cpu, void *user_ctx, LiftedKbaseShimHook shim_hook);\n"
-       << "void lifted_ko_set_debug_flags(LiftedKbaseCPU *cpu, uint32_t flags);\n"
-       << "uint32_t lifted_ko_get_debug_flags(const LiftedKbaseCPU *cpu);\n"
-       << "void lifted_ko_trace_fn_enter(LiftedKbaseCPU *cpu, uint32_t profile_id, const char *fn_name, uint64_t entry_pc);\n"
-       << "void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const char *fn_name, uint64_t entry_pc, int64_t ret_val);\n"
-       << "void lifted_ko_reset_profile(void);\n"
-       << "size_t lifted_ko_get_profile_entries(struct LiftedKoFnProfileEntry *out_entries, size_t max_entries);\n"
-       << "void lifted_ko_dump_profile(FILE *out);\n"
-       << "void *lifted_ko_heap_alloc(LiftedKbaseCPU *cpu, size_t sz);\n"
-       << "int lifted_ko_heap_free(LiftedKbaseCPU *cpu, void *ptr);\n"
-       << "bool lifted_ko_check_mem_access(LiftedKbaseCPU *cpu, const void *ptr, size_t sz, bool is_write);\n"
-       << "void lifted_ko_print_stacktrace(LiftedKbaseCPU *cpu, const char *reason, const struct LiftedKoHeapBlockHdr *hdr);\n"
-       << "const void *lifted_ko_rodata_ptr(LiftedKbaseCPU *cpu, const char *ko_profile, uint32_t rodata_offset, const void *fallback_slice);\n"
-       << "const void *lifted_ko_rodata_ptr_id(LiftedKbaseCPU *cpu, uint32_t profile_id, uint32_t rodata_offset, const void *fallback_slice);\n"
-       << "bool lifted_ko_is_image_mapped(const char *ko_profile, size_t *out_rodata_size);\n"
-       << "const char *lifted_kernel_shim_id_name(uint32_t shim_id);\n"
-       << "void lifted_kernel_shim_dispatch_id(LiftedKbaseCPU *cpu, uint32_t profile_id, uint32_t shim_id);\n"
-       << "void lifted_kernel_shim_dispatch(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee);\n\n";
+       << "#endif\n\n";
 
     for (const ParsedKoModule& m : parsed_mods) {
         for (const std::string& fn : kTargetFunctions) {
@@ -2399,737 +2207,10 @@ bool lift_ko_modules_to_c_and_ir(
         return false;
     }
 
-    cf << R"C(/* Auto-generated by unified horizon2llvm (--lift-ko) — Thin Host Runtime Bridge for lifted_kbase_ko.ll.
- * All lifted kernel functions across all .ko profiles (`lifted_r44p1_*`, `lifted_husky_r54p1_*`,
- * `lifted_gs201_r47p0_*`, `lifted_gs101_r47p0_jm_*`) are lowered directly to SSA LLVM IR in
- * `src/emulator/lifted_kbase_ko.ll` and compiled to `lifted_kbase_ko_*.o` via LLVM.
- * This file contains ONLY the runtime support hooks (`lifted_kbase_cpu_init`, `lifted_ko_rodata_ptr`,
- * `lifted_ko_trace_fn_enter/exit`, `lifted_ko_dump_profile`, `lifted_ko_heap_alloc/free/check`,
- * and `lifted_kernel_shim_dispatch`).
- */
-#include "lifted_kbase_ko.h"
-#include <fcntl.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
-#include <time.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#if defined(__GLIBC__)
-#include <execinfo.h>
-#endif
-
-struct MappedKoImage {
-    bool attempted;
-    bool valid;
-    const uint8_t *map_base;
-    size_t map_size;
-    const uint8_t *rodata_base;
-    size_t rodata_size;
-};
-
-static struct MappedKoImage g_mapped_r44p1;
-static struct MappedKoImage g_mapped_husky_r54p1;
-static struct MappedKoImage g_mapped_gs201_r47p0;
-static struct MappedKoImage g_mapped_gs101_r47p0_jm;
-
-static uint64_t ko_monotonic_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static uint32_t g_ko_env_debug_flags = 0;
-static bool g_ko_env_debug_checked = false;
-static size_t g_ko_profile_top_n = 0;
-
-#define LIFTED_KO_MAX_PROFILE_FUNCS 256U
-static struct LiftedKoFnProfileEntry g_ko_profile_table[LIFTED_KO_MAX_PROFILE_FUNCS];
-static size_t g_ko_profile_count = 0;
-
-static const char *ko_profile_id_str(uint32_t profile_id) {
-    switch ((enum LiftedKoProfileId)profile_id) {
-    case KO_PROFILE_HUSKY_R54P1:    return "husky_r54p1";
-    case KO_PROFILE_GS201_R47P0:    return "gs201_r47p0";
-    case KO_PROFILE_GS101_R47P0_JM: return "gs101_r47p0_jm";
-    case KO_PROFILE_R44P1:
-    default:                        return "r44p1";
-    }
-}
-
-static uint32_t ko_profile_str_to_id(const char *ko_profile) {
-    if (!ko_profile) return KO_PROFILE_R44P1;
-    if (strcmp(ko_profile, "husky_r54p1") == 0) return KO_PROFILE_HUSKY_R54P1;
-    if (strcmp(ko_profile, "gs201_r47p0") == 0) return KO_PROFILE_GS201_R47P0;
-    if (strcmp(ko_profile, "gs101_r47p0_jm") == 0) return KO_PROFILE_GS101_R47P0_JM;
-    return KO_PROFILE_R44P1;
-}
-
-static bool env_flag_on(const char *name) {
-    const char *v = getenv(name);
-    return v && v[0] && strcmp(v, "0") != 0 && strcmp(v, "false") != 0;
-}
-
-static void ensure_ko_debug_env_initialized(void) {
-    if (g_ko_env_debug_checked) return;
-    g_ko_env_debug_checked = true;
-    uint32_t flags = 0;
-    const char *raw_mask = getenv("LIFTED_KO_DEBUG_FLAGS");
-    if (!raw_mask || !raw_mask[0]) raw_mask = getenv("MALI_KO_DEBUG_FLAGS");
-    if (raw_mask && raw_mask[0]) {
-        flags |= (uint32_t)strtoul(raw_mask, NULL, 0) & 0x7U;
-    }
-    if (env_flag_on("LIFTED_KO_RECORD_STACKFRAMES") || env_flag_on("LIFTED_KO_STACK_TRACE") ||
-        env_flag_on("MALI_KO_RECORD_STACKFRAMES") || env_flag_on("MALI_LIFTED_RECORD_STACKFRAMES")) {
-        flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
-    }
-    if (env_flag_on("LIFTED_KO_TRACE_CALLS") || env_flag_on("MALI_KO_TRACE_CALLS") ||
-        env_flag_on("MALI_LIFTED_TRACE_CALLS")) {
-        flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_TRACE_CALLS);
-    }
-    if (env_flag_on("LIFTED_KO_PROFILE_CALLS") || env_flag_on("MALI_KO_PROFILE_CALLS") ||
-        env_flag_on("MALI_LIFTED_PROFILE_CALLS")) {
-        flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_PROFILE_CALLS);
-    }
-    const char *top_n_env = getenv("LIFTED_KO_PROFILE_TOP_N");
-    if (!top_n_env || !top_n_env[0]) top_n_env = getenv("MALI_KO_PROFILE_TOP_N");
-    if (top_n_env && top_n_env[0]) {
-        g_ko_profile_top_n = (size_t)strtoull(top_n_env, NULL, 0);
-        if (g_ko_profile_top_n > 0) {
-            flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_PROFILE_CALLS);
-        }
-    }
-    if (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) {
-        flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
-    }
-    g_ko_env_debug_flags = flags;
-}
-
-void lifted_ko_set_debug_flags(LiftedKbaseCPU *cpu, uint32_t flags) {
-    ensure_ko_debug_env_initialized();
-    if (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) {
-        flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
-    }
-    if (cpu) cpu->debug_flags = flags;
-    else g_ko_env_debug_flags = flags;
-}
-
-uint32_t lifted_ko_get_debug_flags(const LiftedKbaseCPU *cpu) {
-    ensure_ko_debug_env_initialized();
-    return (cpu ? cpu->debug_flags : 0U) | g_ko_env_debug_flags;
-}
-
-void lifted_ko_reset_profile(void) {
-    memset(g_ko_profile_table, 0, sizeof(g_ko_profile_table));
-    g_ko_profile_count = 0;
-}
-
-size_t lifted_ko_get_profile_entries(struct LiftedKoFnProfileEntry *out_entries, size_t max_entries) {
-    size_t n = (g_ko_profile_count < max_entries) ? g_ko_profile_count : max_entries;
-    if (out_entries && n > 0) {
-        memcpy(out_entries, g_ko_profile_table, n * sizeof(struct LiftedKoFnProfileEntry));
-    }
-    return g_ko_profile_count;
-}
-
-static int cmp_ko_profile_desc(const void *a, const void *b) {
-    const struct LiftedKoFnProfileEntry *ea = (const struct LiftedKoFnProfileEntry *)a;
-    const struct LiftedKoFnProfileEntry *eb = (const struct LiftedKoFnProfileEntry *)b;
-    if (ea->total_inclusive_ns != eb->total_inclusive_ns)
-        return (ea->total_inclusive_ns < eb->total_inclusive_ns) ? 1 : -1;
-    if (ea->call_count != eb->call_count)
-        return (ea->call_count < eb->call_count) ? 1 : -1;
-    return 0;
-}
-
-void lifted_ko_dump_profile(FILE *out) {
-    if (!out) out = stderr;
-    ensure_ko_debug_env_initialized();
-    struct LiftedKoFnProfileEntry sorted[LIFTED_KO_MAX_PROFILE_FUNCS];
-    size_t total = g_ko_profile_count < LIFTED_KO_MAX_PROFILE_FUNCS ? g_ko_profile_count : LIFTED_KO_MAX_PROFILE_FUNCS;
-    if (total > 0) {
-        memcpy(sorted, g_ko_profile_table, total * sizeof(struct LiftedKoFnProfileEntry));
-        qsort(sorted, total, sizeof(struct LiftedKoFnProfileEntry), cmp_ko_profile_desc);
-    }
-    size_t show_n = total;
-    if (g_ko_profile_top_n > 0 && g_ko_profile_top_n < show_n) {
-        show_n = g_ko_profile_top_n;
-    }
-    fprintf(out, "================================================================================\n");
-    fprintf(out, " [Lifted mali_kbase.ko Profiler] Function Call & Latency Summary (showing %zu/%zu functions)\n", show_n, total);
-    fprintf(out, " %-16s %-42s %8s %12s %12s %10s\n",
-            "Profile", "Function", "Calls", "Incl (ns)", "Excl (ns)", "Max (ns)");
-    fprintf(out, "--------------------------------------------------------------------------------\n");
-    for (size_t i = 0; i < show_n; ++i) {
-        const struct LiftedKoFnProfileEntry *e = &sorted[i];
-        fprintf(out, " %-16s %-42s %8llu %12llu %12llu %10llu\n",
-                e->ko_profile ? e->ko_profile : "r44p1",
-                e->fn_name ? e->fn_name : "<unknown>",
-                (unsigned long long)e->call_count,
-                (unsigned long long)e->total_inclusive_ns,
-                (unsigned long long)e->total_exclusive_ns,
-                (unsigned long long)e->max_ns);
-    }
-    fprintf(out, "================================================================================\n");
-}
-
-void lifted_ko_trace_fn_enter(LiftedKbaseCPU *cpu, uint32_t profile_id, const char *fn_name, uint64_t entry_pc) {
-    if (!cpu) return;
-    ensure_ko_debug_env_initialized();
-    uint64_t prev_pc = cpu->cur_pc;
-    cpu->cur_fn = fn_name;
-    cpu->cur_pc = entry_pc;
-    uint32_t flags = cpu->debug_flags | g_ko_env_debug_flags;
-    if (__builtin_expect(flags == 0U, 1)) return;
-
-    const char *prof_str = ko_profile_id_str(profile_id);
-    uint64_t now_ns = (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) ? ko_monotonic_ns() : 0ULL;
-    uint32_t depth = cpu->call_depth;
-    if (depth < LIFTED_KO_MAX_CALL_FRAMES) {
-        struct LiftedKoStackFrame *fr = &cpu->call_frames[depth];
-        fr->ko_profile = prof_str;
-        fr->fn_name = fn_name;
-        fr->entry_pc = entry_pc;
-        fr->caller_pc = prev_pc ? prev_pc : cpu->x[30];
-        fr->sp = cpu->sp;
-        fr->fp = cpu->x[29];
-        fr->lr = cpu->x[30];
-        fr->args[0] = cpu->x[0];
-        fr->args[1] = cpu->x[1];
-        fr->args[2] = cpu->x[2];
-        fr->args[3] = cpu->x[3];
-        fr->enter_ns = now_ns;
-        fr->child_ns = 0ULL;
-    }
-    cpu->call_depth = depth + 1U;
-    if (cpu->call_depth > cpu->max_call_depth) {
-        cpu->max_call_depth = cpu->call_depth;
-    }
-    if (flags & LIFTED_KO_DEBUG_TRACE_CALLS) {
-        char fmt_buf[160];
-        char fmt_extra[192];
-        const char *fmt_suffix = "";
-        int fmt_idx = -1;
-        if (fn_name) {
-            if (strcmp(fn_name, "printk") == 0 || strcmp(fn_name, "_printk") == 0 ||
-                strcmp(fn_name, "vprintk") == 0 || strcmp(fn_name, "panic") == 0 ||
-                strcmp(fn_name, "puts") == 0 || strcmp(fn_name, "printf") == 0) {
-                fmt_idx = 0;
-            } else if (strcmp(fn_name, "dev_err") == 0 || strcmp(fn_name, "_dev_err") == 0 ||
-                       strcmp(fn_name, "dev_warn") == 0 || strcmp(fn_name, "_dev_warn") == 0 ||
-                       strcmp(fn_name, "dev_info") == 0 || strcmp(fn_name, "_dev_info") == 0 ||
-                       strcmp(fn_name, "dev_dbg") == 0 || strcmp(fn_name, "_dev_dbg") == 0 ||
-                       strcmp(fn_name, "dev_notice") == 0 || strcmp(fn_name, "_dev_notice") == 0 ||
-                       strcmp(fn_name, "dev_crit") == 0 || strcmp(fn_name, "_dev_crit") == 0 ||
-                       strcmp(fn_name, "dev_emerg") == 0 || strcmp(fn_name, "_dev_emerg") == 0 ||
-                       strcmp(fn_name, "dev_alert") == 0 || strcmp(fn_name, "_dev_alert") == 0 ||
-                       strcmp(fn_name, "seq_printf") == 0 || strcmp(fn_name, "seq_vprintf") == 0 ||
-                       strcmp(fn_name, "sprintf") == 0 || strcmp(fn_name, "vsprintf") == 0 ||
-                       strcmp(fn_name, "kasprintf") == 0 || strcmp(fn_name, "kvasprintf") == 0 ||
-                       strcmp(fn_name, "fprintf") == 0 || strcmp(fn_name, "trace_printk") == 0) {
-                fmt_idx = 1;
-            } else if (strcmp(fn_name, "snprintf") == 0 || strcmp(fn_name, "vsnprintf") == 0 ||
-                       strcmp(fn_name, "scnprintf") == 0 || strcmp(fn_name, "vscnprintf") == 0) {
-                fmt_idx = 2;
-            }
-        }
-        if (fmt_idx >= 0 && cpu->x[fmt_idx] >= 0x10000ULL) {
-            uintptr_t pg_sz = (uintptr_t)sysconf(_SC_PAGESIZE);
-            if (pg_sz == 0) pg_sz = 4096ULL;
-            uint64_t addr = cpu->x[fmt_idx];
-            const char *p = (const char *)(uintptr_t)addr;
-            uintptr_t last_pg = ~(uintptr_t)0;
-            size_t oi = 0;
-            for (size_t i = 0; i < 64 && oi + 4 < sizeof(fmt_buf); ++i) {
-                uintptr_t cur_addr = (uintptr_t)addr + i;
-                uintptr_t pg = cur_addr & ~(pg_sz - 1ULL);
-                if (pg != last_pg) {
-                    if (msync((void *)pg, pg_sz, MS_ASYNC) != 0) {
-                        if (i == 0) { oi = 0; }
-                        break;
-                    }
-                    last_pg = pg;
-                }
-                unsigned char c = (unsigned char)p[i];
-                if (c == '\0') break;
-                if (c == '\n') { fmt_buf[oi++] = '\\'; fmt_buf[oi++] = 'n'; }
-                else if (c == '\r') { fmt_buf[oi++] = '\\'; fmt_buf[oi++] = 'r'; }
-                else if (c == '\t') { fmt_buf[oi++] = '\\'; fmt_buf[oi++] = 't'; }
-                else if (c == '\\' || c == '"') { fmt_buf[oi++] = '\\'; fmt_buf[oi++] = (char)c; }
-                else if (c >= 0x20 && c < 0x7f) { fmt_buf[oi++] = (char)c; }
-                else { fmt_buf[oi++] = '.'; }
-                if (i == 63 && p[64] != '\0' && oi + 4 <= sizeof(fmt_buf)) {
-                    fmt_buf[oi++] = '.'; fmt_buf[oi++] = '.'; fmt_buf[oi++] = '.';
-                }
-            }
-            fmt_buf[oi] = '\0';
-            if (oi > 0) {
-                snprintf(fmt_extra, sizeof(fmt_extra), " fmt=\"%s\"", fmt_buf);
-                fmt_suffix = fmt_extra;
-            }
-        }
-        fprintf(stderr, "[KO_TRACE] %*s-> %s::%s(x0=0x%llx, x1=0x%llx, x2=0x%llx)%s [pc=0x%06llx sp=0x%llx lr=0x%llx depth=%u]\n",
-                (int)(depth * 2U), "", prof_str, fn_name ? fn_name : "<fn>",
-                (unsigned long long)cpu->x[0], (unsigned long long)cpu->x[1], (unsigned long long)cpu->x[2],
-                fmt_suffix,
-                (unsigned long long)entry_pc, (unsigned long long)cpu->sp, (unsigned long long)cpu->x[30], depth);
-    }
-}
-
-void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const char *fn_name, uint64_t entry_pc, int64_t ret_val) {
-    if (!cpu) return;
-    uint32_t flags = cpu->debug_flags | g_ko_env_debug_flags;
-    if (__builtin_expect(flags == 0U, 1)) return;
-
-    const char *prof_str = ko_profile_id_str(profile_id);
-    uint64_t now_ns = (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) ? ko_monotonic_ns() : 0ULL;
-    uint64_t elapsed_ns = 0ULL;
-    uint64_t excl_ns = 0ULL;
-
-    if (cpu->call_depth > 0U) {
-        cpu->call_depth--;
-        uint32_t idx = cpu->call_depth;
-        if (idx < LIFTED_KO_MAX_CALL_FRAMES) {
-            struct LiftedKoStackFrame *fr = &cpu->call_frames[idx];
-            if (now_ns >= fr->enter_ns && fr->enter_ns != 0ULL) {
-                elapsed_ns = now_ns - fr->enter_ns;
-                excl_ns = (elapsed_ns >= fr->child_ns) ? (elapsed_ns - fr->child_ns) : 0ULL;
-            }
-            if (idx > 0U) {
-                cpu->call_frames[idx - 1U].child_ns += elapsed_ns;
-                cpu->cur_fn = cpu->call_frames[idx - 1U].fn_name;
-                cpu->cur_pc = cpu->call_frames[idx - 1U].entry_pc;
-            } else {
-                cpu->cur_fn = fn_name;
-                cpu->cur_pc = entry_pc;
-            }
-        }
-    }
-
-    if (flags & LIFTED_KO_DEBUG_PROFILE_CALLS) {
-        struct LiftedKoFnProfileEntry *target = NULL;
-        for (size_t i = 0; i < g_ko_profile_count; ++i) {
-            if (g_ko_profile_table[i].entry_pc == entry_pc &&
-                g_ko_profile_table[i].ko_profile == prof_str &&
-                (g_ko_profile_table[i].fn_name == fn_name ||
-                 (g_ko_profile_table[i].fn_name && fn_name && strcmp(g_ko_profile_table[i].fn_name, fn_name) == 0))) {
-                target = &g_ko_profile_table[i];
-                break;
-            }
-        }
-        if (!target && g_ko_profile_count < LIFTED_KO_MAX_PROFILE_FUNCS) {
-            target = &g_ko_profile_table[g_ko_profile_count++];
-            target->ko_profile = prof_str;
-            target->fn_name = fn_name;
-            target->entry_pc = entry_pc;
-        }
-        if (target) {
-            target->call_count++;
-            target->total_inclusive_ns += elapsed_ns;
-            target->total_exclusive_ns += excl_ns;
-            if (elapsed_ns > target->max_ns) target->max_ns = elapsed_ns;
-        }
-    }
-
-    if (flags & LIFTED_KO_DEBUG_TRACE_CALLS) {
-        fprintf(stderr, "[KO_TRACE] %*s<- %s::%s = %lld (0x%llx) [%llu ns]\n",
-                (int)(cpu->call_depth * 2U), "", prof_str, fn_name ? fn_name : "<fn>",
-                (long long)ret_val, (unsigned long long)ret_val, (unsigned long long)elapsed_ns);
-    }
-}
-
-static void try_map_ko_image(struct MappedKoImage *img, const char *const *paths, size_t n_paths) {
-    if (img->attempted) return;
-    img->attempted = true;
-    for (size_t p = 0; p < n_paths; ++p) {
-        int fd = open(paths[p], O_RDONLY);
-        if (fd < 0) continue;
-        struct stat st;
-        if (fstat(fd, &st) != 0 || st.st_size < 128) { close(fd); continue; }
-        void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-        close(fd);
-        if (m == MAP_FAILED) continue;
-        const uint8_t *b = (const uint8_t *)m;
-        if (memcmp(b, "\x7f" "ELF", 4) != 0) { munmap(m, (size_t)st.st_size); continue; }
-        uint64_t e_shoff = 0; memcpy(&e_shoff, b + 40, 8);
-        uint16_t e_shentsize = 0; memcpy(&e_shentsize, b + 58, 2);
-        uint16_t e_shnum = 0; memcpy(&e_shnum, b + 60, 2);
-        uint16_t e_shstrndx = 0; memcpy(&e_shstrndx, b + 62, 2);
-        if (e_shoff + (uint64_t)e_shnum * e_shentsize > (uint64_t)st.st_size || e_shstrndx >= e_shnum) {
-            munmap(m, (size_t)st.st_size);
-            continue;
-        }
-        uint64_t shstr_off = 0;
-        memcpy(&shstr_off, b + e_shoff + (size_t)e_shstrndx * e_shentsize + 24, 8);
-        const char *shstr = (const char *)(b + shstr_off);
-        for (uint16_t i = 0; i < e_shnum; ++i) {
-            const uint8_t *sh = b + e_shoff + (size_t)i * e_shentsize;
-            uint32_t sh_name = 0; memcpy(&sh_name, sh + 0, 4);
-            if (strcmp(shstr + sh_name, ".rodata") == 0) {
-                uint64_t ro_off = 0, ro_sz = 0;
-                memcpy(&ro_off, sh + 24, 8);
-                memcpy(&ro_sz, sh + 32, 8);
-                if (ro_off + ro_sz <= (uint64_t)st.st_size) {
-                    img->map_base = b;
-                    img->map_size = (size_t)st.st_size;
-                    img->rodata_base = b + ro_off;
-                    img->rodata_size = (size_t)ro_sz;
-                    img->valid = true;
-                }
-                break;
-            }
-        }
-        if (img->valid) return;
-        munmap(m, (size_t)st.st_size);
-    }
-}
-
-static void ensure_ko_images_mapped(void) {
-    static const char *const r44_paths[] = {
-        "kernel/mali_kbase_mt6878_r44p1.ko",
-        "kernel/mali_kbase_gs201_r47p0_csf_5_10_189.ko",
-        "../kernel/mali_kbase_mt6878_r44p1.ko",
-        "../kernel/mali_kbase_gs201_r47p0_csf_5_10_189.ko",
-        "../../kernel/mali_kbase_mt6878_r44p1.ko",
-        "../../kernel/mali_kbase_gs201_r47p0_csf_5_10_189.ko",
-    };
-    static const char *const husky_paths[] = {
-        "kernel/mali_kbase_husky_r54p1.ko",
-        "kernel/mali_kbase_husky.ko",
-        "../kernel/mali_kbase_husky_r54p1.ko",
-        "../kernel/mali_kbase_husky.ko",
-        "../../kernel/mali_kbase_husky_r54p1.ko",
-        "../../kernel/mali_kbase_husky.ko",
-    };
-    static const char *const gs201_paths[] = {
-        "kernel/mali_kbase_gs201_r47p0_csf_5_10_198.ko",
-        "../kernel/mali_kbase_gs201_r47p0_csf_5_10_198.ko",
-        "../../kernel/mali_kbase_gs201_r47p0_csf_5_10_198.ko",
-    };
-    static const char *const gs101_paths[] = {
-        "kernel/mali_kbase_gs101_r47p0_jm_5_10_198.ko",
-        "../kernel/mali_kbase_gs101_r47p0_jm_5_10_198.ko",
-        "../../kernel/mali_kbase_gs101_r47p0_jm_5_10_198.ko",
-    };
-    try_map_ko_image(&g_mapped_r44p1, r44_paths, sizeof(r44_paths) / sizeof(r44_paths[0]));
-    try_map_ko_image(&g_mapped_husky_r54p1, husky_paths, sizeof(husky_paths) / sizeof(husky_paths[0]));
-    try_map_ko_image(&g_mapped_gs201_r47p0, gs201_paths, sizeof(gs201_paths) / sizeof(gs201_paths[0]));
-    try_map_ko_image(&g_mapped_gs101_r47p0_jm, gs101_paths, sizeof(gs101_paths) / sizeof(gs101_paths[0]));
-}
-
-static const struct MappedKoImage *get_mapped_ko_by_id(uint32_t profile_id) {
-    switch ((enum LiftedKoProfileId)profile_id) {
-    case KO_PROFILE_HUSKY_R54P1:    return &g_mapped_husky_r54p1;
-    case KO_PROFILE_GS201_R47P0:    return &g_mapped_gs201_r47p0;
-    case KO_PROFILE_GS101_R47P0_JM: return &g_mapped_gs101_r47p0_jm;
-    case KO_PROFILE_R44P1:
-    default:                        return &g_mapped_r44p1;
-    }
-}
-
-bool lifted_ko_is_image_mapped(const char *ko_profile, size_t *out_rodata_size) {
-    ensure_ko_images_mapped();
-    const struct MappedKoImage *img = get_mapped_ko_by_id(ko_profile_str_to_id(ko_profile));
-    if (out_rodata_size) *out_rodata_size = img->valid ? img->rodata_size : 0;
-    return img->valid;
-}
-
-const void *lifted_ko_rodata_ptr_id(LiftedKbaseCPU *cpu, uint32_t profile_id, uint32_t rodata_offset, const void *fallback_slice) {
-    (void)cpu;
-    ensure_ko_images_mapped();
-    const struct MappedKoImage *img = get_mapped_ko_by_id(profile_id);
-    if (img->valid && (size_t)rodata_offset < img->rodata_size) {
-        return img->rodata_base + rodata_offset;
-    }
-    return fallback_slice;
-}
-
-const void *lifted_ko_rodata_ptr(LiftedKbaseCPU *cpu, const char *ko_profile, uint32_t rodata_offset, const void *fallback_slice) {
-    return lifted_ko_rodata_ptr_id(cpu, ko_profile_str_to_id(ko_profile), rodata_offset, fallback_slice);
-}
-
-void lifted_ko_print_stacktrace(LiftedKbaseCPU *cpu, const char *reason, const struct LiftedKoHeapBlockHdr *hdr) {
-    fprintf(stderr, "[lifted_ko_violation] %s\n", reason ? reason : "runtime violation");
-    if (hdr) {
-        fprintf(stderr, "  block seq=%u size=%u state=0x%08x\n", hdr->alloc_seq, hdr->payload_size, hdr->state);
-        fprintf(stderr, "  allocated at guest fn=%s pc=0x%llx (host bt[0]=%p)\n",
-                hdr->alloc_fn ? hdr->alloc_fn : "<unknown>", (unsigned long long)hdr->alloc_guest_pc, hdr->alloc_host_bt[0]);
-        if (hdr->free_guest_pc || hdr->free_fn || hdr->free_host_bt[0]) {
-            fprintf(stderr, "  freed     at guest fn=%s pc=0x%llx (host bt[0]=%p)\n",
-                    hdr->free_fn ? hdr->free_fn : "<unknown>", (unsigned long long)hdr->free_guest_pc, hdr->free_host_bt[0]);
-        }
-    }
-    if (cpu) {
-        fprintf(stderr, "  guest trace: cur_fn=%s cur_pc=0x%llx lr(x30)=0x%llx call_depth=%u\n",
-                cpu->cur_fn ? cpu->cur_fn : "<top>", (unsigned long long)cpu->cur_pc,
-                (unsigned long long)cpu->x[30], cpu->call_depth);
-        uint32_t lim = (cpu->call_depth < LIFTED_KO_MAX_CALL_FRAMES) ? cpu->call_depth : LIFTED_KO_MAX_CALL_FRAMES;
-        for (uint32_t i = lim; i > 0; --i) {
-            const struct LiftedKoStackFrame *fr = &cpu->call_frames[i - 1U];
-            fprintf(stderr, "    frame[%u] %s::%s (entry_pc=0x%06llx caller_pc=0x%06llx sp=0x%llx fp=0x%llx lr=0x%llx x0=0x%llx x1=0x%llx)\n",
-                    i - 1U,
-                    fr->ko_profile ? fr->ko_profile : "ko",
-                    fr->fn_name ? fr->fn_name : "<fn>",
-                    (unsigned long long)fr->entry_pc,
-                    (unsigned long long)fr->caller_pc,
-                    (unsigned long long)fr->sp,
-                    (unsigned long long)fr->fp,
-                    (unsigned long long)fr->lr,
-                    (unsigned long long)fr->args[0],
-                    (unsigned long long)fr->args[1]);
-        }
-        uintptr_t scs_base = (uintptr_t)&cpu->scs_stack[0];
-        if (cpu->x18 > scs_base && cpu->x18 <= scs_base + sizeof(cpu->scs_stack)) {
-            size_t depth = (cpu->x18 - scs_base) / sizeof(uint64_t);
-            for (size_t i = depth; i > 0; --i) {
-                fprintf(stderr, "    scs[%zu] = 0x%llx\n", i - 1, (unsigned long long)cpu->scs_stack[i - 1]);
-            }
-        }
-    }
-#if defined(__GLIBC__)
-    void *bt[8];
-    int n = backtrace(bt, 8);
-    char **syms = backtrace_symbols(bt, n);
-    if (syms) {
-        for (int i = 0; i < n; ++i) fprintf(stderr, "  host[%d] %s\n", i, syms[i]);
-        free(syms);
-    }
-#endif
-}
-
-static bool check_redzone_intact(const struct LiftedKoHeapBlockHdr *hdr) {
-    size_t aligned_sz = ((size_t)hdr->payload_size + 15U) & ~15ULL;
-    const uint8_t *rz = (const uint8_t *)hdr + sizeof(struct LiftedKoHeapBlockHdr) + aligned_sz;
-    for (size_t i = 0; i < 16U; ++i) {
-        if (rz[i] != LIFTED_KO_REDZONE_BYTE) return false;
-    }
-    return true;
-}
-
-void *lifted_ko_heap_alloc(LiftedKbaseCPU *cpu, size_t sz) {
-    size_t aligned_sz = (sz + 15U) & ~15ULL;
-    size_t total = sizeof(struct LiftedKoHeapBlockHdr) + aligned_sz + 16U;
-    if (!cpu || (size_t)cpu->heap.used + total > sizeof(cpu->heap.arena)) {
-        if (cpu) lifted_ko_print_stacktrace(cpu, "HEAP ARENA EXHAUSTION in lifted_ko_heap_alloc", NULL);
-        return NULL;
-    }
-    uint8_t *base = &cpu->heap.arena[cpu->heap.used];
-    struct LiftedKoHeapBlockHdr *hdr = (struct LiftedKoHeapBlockHdr *)base;
-    memset(hdr, 0, sizeof(*hdr));
-    hdr->magic = LIFTED_KO_HEAP_MAGIC;
-    hdr->state = LIFTED_KO_STATE_ALLOCATED;
-    hdr->payload_size = (uint32_t)sz;
-    hdr->alloc_seq = ++cpu->heap.alloc_count;
-    hdr->alloc_guest_pc = cpu->cur_pc ? cpu->cur_pc : cpu->x[30];
-    hdr->alloc_fn = cpu->cur_fn ? cpu->cur_fn : "kmalloc";
-    hdr->alloc_host_bt[0] = __builtin_return_address(0);
-#if defined(__GLIBC__)
-    (void)backtrace(hdr->alloc_host_bt, 4);
-#endif
-    void *payload = base + sizeof(struct LiftedKoHeapBlockHdr);
-    memset(payload, 0, aligned_sz);
-    memset((uint8_t *)payload + aligned_sz, LIFTED_KO_REDZONE_BYTE, 16U);
-    cpu->heap.used += (uint32_t)total;
-    return payload;
-}
-
-int lifted_ko_heap_free(LiftedKbaseCPU *cpu, void *ptr) {
-    if (!cpu || !ptr) return 0;
-    uintptr_t p = (uintptr_t)ptr;
-    uintptr_t arena_lo = (uintptr_t)&cpu->heap.arena[0];
-    uintptr_t arena_hi = arena_lo + sizeof(cpu->heap.arena);
-    if (p < arena_lo + sizeof(struct LiftedKoHeapBlockHdr) || p >= arena_hi) {
-        lifted_ko_print_stacktrace(cpu, "OUT-OF-ARENA pointer passed to lifted_ko_heap_free", NULL);
-        return -1;
-    }
-    struct LiftedKoHeapBlockHdr *hdr = (struct LiftedKoHeapBlockHdr *)(p - sizeof(struct LiftedKoHeapBlockHdr));
-    if (hdr->magic != LIFTED_KO_HEAP_MAGIC) {
-        lifted_ko_print_stacktrace(cpu, "HEAP HEADER MAGIC CORRUPTION detected in lifted_ko_heap_free", hdr);
-        return -1;
-    }
-    if (hdr->state == LIFTED_KO_STATE_FREED) {
-        cpu->heap.double_free_errors++;
-        lifted_ko_print_stacktrace(cpu, "DOUBLE-FREE detected in lifted_ko_heap_free", hdr);
-        return -1;
-    }
-    if (!check_redzone_intact(hdr)) {
-        cpu->heap.uaf_errors++;
-        lifted_ko_print_stacktrace(cpu, "REDZONE CANARY CORRUPTION detected in lifted_ko_heap_free", hdr);
-        return -1;
-    }
-    hdr->state = LIFTED_KO_STATE_FREED;
-    hdr->free_guest_pc = cpu->cur_pc ? cpu->cur_pc : cpu->x[30];
-    hdr->free_fn = cpu->cur_fn ? cpu->cur_fn : "kfree";
-    hdr->free_host_bt[0] = __builtin_return_address(0);
-#if defined(__GLIBC__)
-    (void)backtrace(hdr->free_host_bt, 4);
-#endif
-    size_t aligned_sz = ((size_t)hdr->payload_size + 15U) & ~15ULL;
-    memset(ptr, LIFTED_KO_POISON_FREE_BYTE, aligned_sz);
-    cpu->heap.free_count++;
-    return 0;
-}
-
-bool lifted_ko_check_mem_access(LiftedKbaseCPU *cpu, const void *ptr, size_t sz, bool is_write) {
-    (void)is_write;
-    if (!cpu || !ptr || sz == 0) return false;
-    uintptr_t p = (uintptr_t)ptr;
-    uintptr_t arena_lo = (uintptr_t)&cpu->heap.arena[0];
-    uintptr_t arena_hi = arena_lo + cpu->heap.used;
-    if (p >= arena_lo && p < arena_hi) {
-        size_t off = 0;
-        while (off + sizeof(struct LiftedKoHeapBlockHdr) <= cpu->heap.used) {
-            struct LiftedKoHeapBlockHdr *hdr = (struct LiftedKoHeapBlockHdr *)&cpu->heap.arena[off];
-            if (hdr->magic != LIFTED_KO_HEAP_MAGIC) {
-                lifted_ko_print_stacktrace(cpu, "HEAP HEADER MAGIC CORRUPTION in lifted_ko_check_mem_access", hdr);
-                break;
-            }
-            size_t aligned_sz = ((size_t)hdr->payload_size + 15U) & ~15ULL;
-            uintptr_t blk_lo = arena_lo + off + sizeof(struct LiftedKoHeapBlockHdr);
-            uintptr_t blk_hi = blk_lo + aligned_sz;
-            if (p >= blk_lo && p < blk_hi) {
-                if (hdr->state == LIFTED_KO_STATE_FREED || p + sz > blk_lo + hdr->payload_size || !check_redzone_intact(hdr)) {
-                    cpu->heap.uaf_errors++;
-                    lifted_ko_print_stacktrace(cpu, "USE-AFTER-FREE / OOB / REDZONE VIOLATION detected in lifted_ko_check_mem_access", hdr);
-                    return false;
-                }
-                return true;
-            }
-            off += sizeof(struct LiftedKoHeapBlockHdr) + aligned_sz + 16U;
-        }
-        cpu->heap.uaf_errors++;
-        lifted_ko_print_stacktrace(cpu, "UNALLOCATED / HEADER-ZONE ACCESS in lifted_ko_check_mem_access", NULL);
-        return false;
-    }
-    return true;
-}
-
-void lifted_kbase_cpu_init(LiftedKbaseCPU *cpu, void *user_ctx, LiftedKbaseShimHook shim_hook) {
-    memset(cpu, 0, sizeof(*cpu));
-    cpu->sp = (uintptr_t)&cpu->stack[sizeof(cpu->stack) - 256];
-    cpu->x18 = (uintptr_t)&cpu->scs_stack[0];
-    cpu->sp_el0 = (uintptr_t)&cpu->task_struct[0];
-    cpu->totalram_pages = 2097152ULL; /* 8 GiB in 4K pages */
-    cpu->user_ctx = user_ctx;
-    cpu->shim_hook = shim_hook;
-    /* Linux kernel addr_limit / thread_info.flags = 0 (no TIF_32BIT) */
-    *(uint64_t *)(&cpu->task_struct[16]) = ~0ULL;
-    /* Direct self-linked list_head for kbase_device_get_list */
-    cpu->dev_list_head[0] = (uintptr_t)&cpu->dev_list_head[0];
-    cpu->dev_list_head[1] = (uintptr_t)&cpu->dev_list_head[0];
-    ensure_ko_debug_env_initialized();
-    cpu->debug_flags = g_ko_env_debug_flags;
-    ensure_ko_images_mapped();
-}
-
-const char *lifted_kernel_shim_id_name(uint32_t shim_id) {
-    switch ((enum LiftedKernelShimId)shim_id) {
-    case KO_SHIM_INDIRECT_BLR:                    return "__indirect_blr";
-    case KO_SHIM_KMALLOC:                         return "__kmalloc";
-    case KO_SHIM_KMALLOC_TRACE:                   return "kmalloc_trace";
-    case KO_SHIM_KFREE:                           return "kfree";
-    case KO_SHIM_MEMSET:                          return "memset";
-    case KO_SHIM_MEMCPY:                          return "memcpy";
-    case KO_SHIM_COPY_FROM_USER:                  return "_copy_from_user";
-    case KO_SHIM_COPY_TO_USER:                    return "_copy_to_user";
-    case KO_SHIM_CHECK_OBJECT_SIZE:               return "__check_object_size";
-    case KO_SHIM_SW_HWEIGHT64:                    return "__sw_hweight64";
-    case KO_SHIM_KBASE_HAS_EXEC_VA_ZONE:          return "kbase_has_exec_va_zone";
-    case KO_SHIM_SCNPRINTF:                       return "scnprintf";
-    case KO_SHIM_KBASE_DEVICE_GET_LIST:           return "kbase_device_get_list";
-    case KO_SHIM_KBASE_CREATE_CONTEXT:            return "kbase_create_context";
-    case KO_SHIM_KBASE_DESTROY_CONTEXT:           return "kbase_destroy_context";
-    case KO_SHIM_KBASE_MEM_POOL_ALLOC_PAGES:      return "kbase_mem_pool_alloc_pages";
-    case KO_SHIM_KERNEL_MAP_USER_IO_PAGES:        return "kernel_map_user_io_pages";
-    case KO_SHIM_KBASE_MEM_ALLOC:                 return "kbase_mem_alloc";
-    case KO_SHIM_KBASE_MEM_ALIAS:                 return "kbase_mem_alias";
-    case KO_SHIM_KBASE_CSF_FIRMWARE_GET_GLB_IFACE: return "kbase_csf_firmware_get_glb_iface";
-    case KO_SHIM_CSF_QUEUE_REGISTER_INTERNAL:     return "csf_queue_register_internal";
-    case KO_SHIM_CREATE_QUEUE_GROUP:              return "create_queue_group";
-    case KO_SHIM_KBASE_CSF_TILER_HEAP_INIT:       return "kbase_csf_tiler_heap_init";
-    case KO_SHIM_JD_SUBMIT_ATOM:                  return "jd_submit_atom";
-    case KO_SHIM_JD_RUN_ATOM:                     return "jd_run_atom";
-    case KO_SHIM_NOOP_EXTERNAL:                   return "__noop_external";
-    default:                                      return "unknown";
-    }
-}
-
-void lifted_kernel_shim_dispatch_id(LiftedKbaseCPU *cpu, uint32_t profile_id, uint32_t shim_id) {
-    const char *ko_profile = ko_profile_id_str(profile_id);
-    switch ((enum LiftedKernelShimId)shim_id) {
-    case KO_SHIM_KMALLOC:
-    case KO_SHIM_KMALLOC_TRACE: {
-        size_t sz = (shim_id == KO_SHIM_KMALLOC_TRACE) ? (size_t)cpu->x[2] : (size_t)cpu->x[0];
-        if (sz == 0) sz = 64;
-        void *ptr = lifted_ko_heap_alloc(cpu, sz);
-        cpu->x[0] = (uintptr_t)ptr;
-        return;
-    }
-    case KO_SHIM_KFREE:
-        (void)lifted_ko_heap_free(cpu, (void *)(uintptr_t)cpu->x[0]);
-        cpu->x[0] = 0;
-        return;
-    case KO_SHIM_MEMSET:
-        if (cpu->x[0] && cpu->x[2]) memset((void *)(uintptr_t)cpu->x[0], (int)(cpu->x[1] & 0xFF), (size_t)cpu->x[2]);
-        return;
-    case KO_SHIM_MEMCPY:
-        if (cpu->x[0] && cpu->x[1] && cpu->x[2]) memcpy((void *)(uintptr_t)cpu->x[0], (const void *)(uintptr_t)cpu->x[1], (size_t)cpu->x[2]);
-        return;
-    case KO_SHIM_COPY_FROM_USER:
-    case KO_SHIM_COPY_TO_USER:
-        if (cpu->x[0] && cpu->x[1] && cpu->x[2]) {
-            memcpy((void *)(uintptr_t)cpu->x[0], (const void *)(uintptr_t)cpu->x[1], (size_t)cpu->x[2]);
-            cpu->x[0] = 0;
-        } else {
-            cpu->x[0] = cpu->x[2];
-        }
-        return;
-    case KO_SHIM_CHECK_OBJECT_SIZE:
-        cpu->x[0] = 0;
-        return;
-    case KO_SHIM_SW_HWEIGHT64:
-        cpu->x[0] = (uint64_t)__builtin_popcountll(cpu->x[0]);
-        return;
-    case KO_SHIM_KBASE_HAS_EXEC_VA_ZONE: {
-        uint64_t v = *(uint64_t *)((uintptr_t)cpu->x[0] + 37072 + 192);
-        cpu->x[0] = (v != ~0ULL && v != 0ULL) ? 1ULL : 0ULL;
-        return;
-    }
-    case KO_SHIM_SCNPRINTF:
-        cpu->x[0] = 16ULL;
-        return;
-    case KO_SHIM_NOOP_EXTERNAL:
-        cpu->x[0] = 0;
-        return;
-    default:
-        if (cpu->shim_hook) {
-            cpu->shim_hook(cpu, ko_profile, lifted_kernel_shim_id_name(shim_id));
-            return;
-        }
-        cpu->x[0] = 0;
-        return;
-    }
-}
-
-void lifted_kernel_shim_dispatch(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee) {
-    uint32_t prof_id = ko_profile_str_to_id(ko_profile);
-    if (!callee) { cpu->x[0] = 0; return; }
-    if (strcmp(callee, "__kmalloc") == 0 || strcmp(callee, "vzalloc") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_KMALLOC); return; }
-    if (strcmp(callee, "kmalloc_trace") == 0 || strcmp(callee, "kmem_cache_alloc_trace") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_KMALLOC_TRACE); return; }
-    if (strcmp(callee, "kfree") == 0 || strcmp(callee, "vfree") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_KFREE); return; }
-    if (strcmp(callee, "memset") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_MEMSET); return; }
-    if (strcmp(callee, "memcpy") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_MEMCPY); return; }
-    if (strcmp(callee, "__arch_copy_from_user") == 0 || strncmp(callee, "_copy_from_user", 15) == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_COPY_FROM_USER); return; }
-    if (strcmp(callee, "__arch_copy_to_user") == 0 || strncmp(callee, "_copy_to_user", 13) == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_COPY_TO_USER); return; }
-    if (strcmp(callee, "__check_object_size") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_CHECK_OBJECT_SIZE); return; }
-    if (strcmp(callee, "__sw_hweight64") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_SW_HWEIGHT64); return; }
-    if (strcmp(callee, "kbase_has_exec_va_zone") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_KBASE_HAS_EXEC_VA_ZONE); return; }
-    if (strcmp(callee, "scnprintf") == 0) { lifted_kernel_shim_dispatch_id(cpu, prof_id, KO_SHIM_SCNPRINTF); return; }
-    if (cpu->shim_hook) { cpu->shim_hook(cpu, ko_profile, callee); return; }
-    cpu->x[0] = 0;
-}
-)C";
+    cf << "/* Auto-generated by bionic2llvm_ko (--lift-ko) — .rodata fallback slices for lifted_kbase_ko.ll.\n"
+       << " * Core CPU context and runtime hooks are provided by `liblifted_kbase_abi.a` (`lifted_kbase_runtime.c`).\n"
+       << " */\n"
+       << "#include \"lifted_kbase_ko.h\"\n";
 
     // Emit external fallback slices discovered automatically from ELF relocations & symbol boundaries
     for (const ParsedKoModule& m : parsed_mods) {

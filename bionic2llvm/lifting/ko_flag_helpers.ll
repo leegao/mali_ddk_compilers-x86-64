@@ -3,7 +3,7 @@
 ; Included/linked into lifted kernel module IR so every `lifted_*` function
 ; lowers flag updates through LLVM's `alwaysinline` + `default<O2>` pipeline
 ; while preserving exact `struct LiftedKbaseCPU` byte offsets:
-;   n = 264, z = 265, c = 266, v = 267 (1 byte each).
+;   n = 784, z = 785, c = 786, v = 787 (1 byte each).
 
 define internal i32 @lifted_sub32_flags(ptr nocapture noundef nonnull %c, i32 %a, i32 %b) alwaysinline nounwind {
 entry:
@@ -19,10 +19,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -44,10 +44,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -69,10 +69,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -94,10 +94,10 @@ entry:
   %z_u = zext i1 %z_b to i8
   %c_u = zext i1 %c_b to i8
   %v_u = zext i1 %v_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1
@@ -112,10 +112,10 @@ entry:
   %z_b = icmp eq i32 %r, 0
   %n_u = zext i1 %n_b to i8
   %z_u = zext i1 %z_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 0, ptr %pc, align 1
@@ -130,10 +130,10 @@ entry:
   %z_b = icmp eq i64 %r, 0
   %n_u = zext i1 %n_b to i8
   %z_u = zext i1 %z_b to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 0, ptr %pc, align 1
@@ -154,10 +154,10 @@ entry:
   %z_u = trunc i32 %z_m to i8
   %c_u = trunc i32 %c_m to i8
   %v_u = trunc i32 %v_m to i8
-  %pn = getelementptr inbounds i8, ptr %c, i64 264
-  %pz = getelementptr inbounds i8, ptr %c, i64 265
-  %pc = getelementptr inbounds i8, ptr %c, i64 266
-  %pv = getelementptr inbounds i8, ptr %c, i64 267
+  %pn = getelementptr inbounds i8, ptr %c, i64 784
+  %pz = getelementptr inbounds i8, ptr %c, i64 785
+  %pc = getelementptr inbounds i8, ptr %c, i64 786
+  %pv = getelementptr inbounds i8, ptr %c, i64 787
   store i8 %n_u, ptr %pn, align 1
   store i8 %z_u, ptr %pz, align 1
   store i8 %c_u, ptr %pc, align 1

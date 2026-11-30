@@ -1,4 +1,5 @@
 #include "lowering/bionic_llvm_passes.h"
+#include "lowering/aarch64_opt_passes.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -349,6 +350,20 @@ int runLoweringAndCodegenOnModule(LLVMModuleRef M,
         if (!quiet) {
             std::printf("[LLVM Passes] Offloaded SROA, mem2reg, InstCombine, GVN, SimplifyCFG, ADCE, DSE via LLVMRunPasses(%s)\n",
                         pass_pipeline);
+        }
+        if (!fastJitMode) {
+            AArch64OptPassConfig optCfg{};
+            AArch64OptPassStats optStats{};
+            if (runAArch64OptimizationPasses(M, optCfg, optStats) != 0) {
+                LLVMDisposeTargetMachine(tm);
+                return 1;
+            }
+            if (!quiet) {
+                std::printf("[LLVM Passes] AArch64OptPasses: NZCV fused=%d, LR stores elided=%d, musttail promoted=%d\n",
+                            optStats.nzcv_predicates_fused,
+                            optStats.link_register_stores_elided,
+                            optStats.tail_calls_promoted);
+            }
         }
     }
 

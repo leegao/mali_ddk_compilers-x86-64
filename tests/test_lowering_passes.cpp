@@ -1,0 +1,173 @@
+#include "lowering/aarch64_opt_passes.h"
+
+#include <llvm-c/Core.h>
+#include <llvm/AsmParser/Parser.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Support/SourceMgr.h>
+
+#include <cassert>
+#include <cstdio>
+#include <memory>
+#include <string>
+
+static std::unique_ptr<llvm::Module> parseIR(llvm::LLVMContext &Ctx, const char *IR) {
+    llvm::SMDiagnostic Err;
+    auto M = llvm::parseAssemblyString(IR, Err, Ctx);
+    if (!M) {
+        Err.print("test_lowering_passes", llvm::errs());
+        assert(false && "Failed to parse test LLVM IR");
+    }
+    return M;
+}
+
+static std::string printIR(llvm::Module &M) {
+    std::string s;
+    llvm::raw_string_ostream os(s);
+    M.print(os, nullptr);
+    return os.str();
+}
+
+static void testNzcvPredicateFusion() {
+    const char *kIR = R"IR(
+define i1 @test_signed_ge(i64 %a, i64 %b) {
+entry:
+  %r = sub i64 %a, %b
+  %n = icmp slt i64 %r, 0
+  %x1 = xor i64 %a, %b
+  %x2 = xor i64 %a, %r
+  %va = and i64 %x1, %x2
+  %v = icmp slt i64 %va, 0
+  %ge = icmp eq i1 %n, %v
+  ret i1 %ge
+}
+
+define i1 @test_signed_gt(i64 %a, i64 %b) {
+entry:
+  %r = sub i64 %a, %b
+  %n = icmp slt i64 %r, 0
+  %z = icmp eq i64 %r, 0
+  %nz = xor i1 %z, true
+  %x1 = xor i64 %a, %b
+  %x2 = xor i64 %a, %r
+  %va = and i64 %x1, %x2
+  %v = icmp slt i64 %va, 0
+  %ge = icmp eq i1 %n, %v
+  %gt = and i1 %nz, %ge
+  ret i1 %gt
+}
+
+define i1 @test_unsigned_hi(i64 %a, i64 %b) {
+entry:
+  %c = icmp uge i64 %a, %b
+  %ne = icmp ne i64 %a, %b
+  %hi = and i1 %c, %ne
+  ret i1 %hi
+}
+)IR";
+
+    llvm::LLVMContext Ctx;
+    auto M = parseIR(Ctx, kIR);
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = true;
+    cfg.enable_lr_elision = false;
+    cfg.enable_tail_call_devirt = false;
+
+    mali_bionic::AArch64OptPassStats stats{};
+    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    assert(rc == 0);
+    assert(stats.nzcv_predicates_fused >= 3);
+
+    std::string out = printIR(*M);
+    assert(out.find("icmp sge i64 %a, %b") != std::string::npos);
+    assert(out.find("icmp sgt i64 %a, %b") != std::string::npos);
+    assert(out.find("icmp ugt i64 %a, %b") != std::string::npos);
+    assert(out.find("xor i64 %a, %b") == std::string::npos);
+    std::printf("[PASS] testNzcvPredicateFusion (fused=%d)\n", stats.nzcv_predicates_fused);
+}
+
+static void testLinkRegisterElision() {
+    const char *kIR = R"IR(
+define void @leaf_fn(ptr %cpu) {
+entry:
+  %p0 = getelementptr inbounds i8, ptr %cpu, i64 0
+  %v0 = load i64, ptr %p0, align 8
+  %v1 = add i64 %v0, 42
+  store i64 %v1, ptr %p0, align 8
+  ret void
+}
+
+define void @nonleaf_fn(ptr %cpu) {
+entry:
+  %p30 = getelementptr inbounds i8, ptr %cpu, i64 240
+  %lr = load i64, ptr %p30, align 8
+  %p0 = getelementptr inbounds i8, ptr %cpu, i64 0
+  store i64 %lr, ptr %p0, align 8
+  ret void
+}
+
+define void @caller_fn(ptr %cpu) {
+entry:
+  %p30_a = getelementptr inbounds i8, ptr %cpu, i64 240
+  store i64 4096, ptr %p30_a, align 8
+  call void @leaf_fn(ptr %cpu)
+  store i64 8192, ptr %p30_a, align 8
+  call void @nonleaf_fn(ptr %cpu)
+  store i64 12288, ptr %p30_a, align 8
+  ret void
+}
+)IR";
+
+    llvm::LLVMContext Ctx;
+    auto M = parseIR(Ctx, kIR);
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = false;
+    cfg.enable_lr_elision = true;
+    cfg.enable_tail_call_devirt = false;
+
+    mali_bionic::AArch64OptPassStats stats{};
+    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    assert(rc == 0);
+    assert(stats.link_register_stores_elided == 1);
+
+    std::string out = printIR(*M);
+    assert(out.find("store i64 4096") == std::string::npos);
+    assert(out.find("store i64 8192") != std::string::npos);
+    std::printf("[PASS] testLinkRegisterElision (elided=%d)\n", stats.link_register_stores_elided);
+}
+
+static void testTailCallDevirtualization() {
+    const char *kIR = R"IR(
+declare void @target_fn(ptr)
+
+define void @tail_wrapper(ptr %cpu) {
+entry:
+  call void @target_fn(ptr %cpu)
+  ret void
+}
+)IR";
+
+    llvm::LLVMContext Ctx;
+    auto M = parseIR(Ctx, kIR);
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = false;
+    cfg.enable_lr_elision = false;
+    cfg.enable_tail_call_devirt = true;
+
+    mali_bionic::AArch64OptPassStats stats{};
+    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    assert(rc == 0);
+    assert(stats.tail_calls_promoted == 1);
+
+    std::string out = printIR(*M);
+    assert(out.find("musttail call void @target_fn(ptr %cpu)") != std::string::npos);
+    std::printf("[PASS] testTailCallDevirtualization (promoted=%d)\n", stats.tail_calls_promoted);
+}
+
+int main() {
+    testNzcvPredicateFusion();
+    testLinkRegisterElision();
+    testTailCallDevirtualization();
+    std::printf("[PASS] test_lowering_passes\n");
+    return 0;
+}

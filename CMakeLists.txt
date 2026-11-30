@@ -140,6 +140,7 @@ if(LLVM21_LINK_LIBS)
         bionic2llvm/lifting/aarch64_ir_lifter.cpp
         bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
         bionic2llvm/lowering/bionic_llvm_passes.cpp
+        bionic2llvm/lowering/aarch64_opt_passes.cpp
         bionic2llvm/lowering/passes.cpp
         bionic2llvm/lowering/pass_guest_stack_alignment.cpp
         bionic2llvm/mali_jit_api.cpp
@@ -197,6 +198,20 @@ if(LLVM21_LINK_LIBS)
     )
     add_custom_target(bionic_runtime_helpers DEPENDS "${BIONIC_RUNTIME_HELPERS_OBJ}")
 
+    # 1a-abi. Canonical LiftedKbaseCPU ABI static library (imported by panthor2kbase and bionic2llvm_ko tests)
+    add_library(lifted_kbase_abi STATIC
+        emulator/lifted_kbase_runtime.c
+    )
+    set_target_properties(lifted_kbase_abi PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_compile_options(lifted_kbase_abi PRIVATE -O2 -fPIC)
+    target_include_directories(lifted_kbase_abi PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
+    )
+
     # 1b. bionic2llvm_ko (split-out Linux kernel module .ko ET_REL lifter preserving panthor2kbase ABI)
     set(BIONIC2LLVM_KO_SRCS
         bionic2llvm/lifting/ko_lifter.cpp
@@ -215,12 +230,29 @@ if(LLVM21_LINK_LIBS)
     target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm_ko PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
         "${LLVM21_INC_DIR}"
     )
     target_link_libraries(bionic2llvm_ko PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(bionic2llvm_ko PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
+
+    add_executable(test_lowering_passes
+        tests/test_lowering_passes.cpp
+        bionic2llvm/lowering/aarch64_opt_passes.cpp
+    )
+    set_target_properties(test_lowering_passes PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_options(test_lowering_passes PRIVATE -O2 -fPIC)
+    target_include_directories(test_lowering_passes PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${LLVM21_INC_DIR}"
+    )
+    target_link_libraries(test_lowering_passes PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    if(LLVM21_RPATH_DIR)
+        set_target_properties(test_lowering_passes PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+    endif()
+    add_test(NAME test_lowering_passes COMMAND test_lowering_passes)
 
     add_executable(test_ko_lifter
         tests/test_ko_lifter.cpp
@@ -233,9 +265,10 @@ if(LLVM21_LINK_LIBS)
     target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
     target_include_directories(test_ko_lifter PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/emulator"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(test_ko_lifter PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(test_ko_lifter PRIVATE lifted_kbase_abi ${LLVM21_LINK_LIBS} ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(test_ko_lifter PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()

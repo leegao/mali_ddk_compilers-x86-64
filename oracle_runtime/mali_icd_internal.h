@@ -74,13 +74,7 @@ static constexpr uint64_t HLE_VK_ALLOC_MAGIC = 0xF000FFFCULL;
 static constexpr uint64_t BIONIC_STACK_GUARD_CANARY = 0xDEADBEEFCAFEBABEULL;
 static constexpr uintptr_t ICD_LOADER_MAGIC = 0x01CDC0DEULL;
 
-struct alignas(16) AOTCPUState {
-    uint64_t    x[31]{};
-    uint64_t    sp = 0;
-    uint64_t    pc = 0;
-    uint64_t    tpidr_el0 = 0;
-    __uint128_t v[32]{};
-};
+#include "../emulator/aot_cpu_state.h"
 
 extern "C" {
     __attribute__((weak)) uint64_t aot_get_ctx_malloc_offset() { return 0x78; }

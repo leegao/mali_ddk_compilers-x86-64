@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "lifting/ko_lifter.hpp"
+#include "lifted_kbase_cpu.h"
 
 namespace {
 
@@ -178,6 +179,24 @@ int main() {
     assert(ir.find("@lifted_ko_trace_fn_enter") != std::string::npos);
     assert(ir.find("@lifted_ko_trace_fn_exit") != std::string::npos);
     assert(ir.find("@lifted_sub32_flags") != std::string::npos);
+    assert(ir.find("i64 785") != std::string::npos);
+    assert(ir.find("i64 872") != std::string::npos);
+
+    // Verify canonical LiftedKbaseCPU ABI & static runtime library
+    assert(lifted_kbase_cpu_abi_version() == LIFTED_KBASE_CPU_ABI_VERSION);
+    assert(offsetof(LiftedKbaseCPU, cpu) == 0U);
+    assert(offsetof(LiftedKbaseCPU, ko) == sizeof(AOTCPUState));
+    LiftedKbaseCPU *kcpu = static_cast<LiftedKbaseCPU *>(std::calloc(1, sizeof(LiftedKbaseCPU)));
+    assert(kcpu != nullptr);
+    lifted_kbase_cpu_init(kcpu, nullptr, nullptr);
+    assert(kcpu->cpu.sp != 0U);
+    assert(kcpu->cpu.x[18] == reinterpret_cast<uintptr_t>(&kcpu->ko.scs_stack[0]));
+    assert(kcpu->ko.sp_el0 == reinterpret_cast<uintptr_t>(&kcpu->ko.task_struct[0]));
+    void *blk = lifted_ko_heap_alloc(kcpu, 64);
+    assert(blk != nullptr);
+    assert(lifted_ko_check_mem_access(kcpu, blk, 64, true));
+    assert(lifted_ko_heap_free(kcpu, blk) == 0);
+    std::free(kcpu);
 
     std::ifstream of(tmp_obj, std::ios::binary);
     assert(of.good());

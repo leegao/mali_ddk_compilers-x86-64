@@ -1,0 +1,214 @@
+name: Spark gVisor Bookworm Build Environment Bundle
+
+# Packages a self-contained Debian 12 (bookworm) x86-64 build and test
+# environment into a maximum-compression (-9) `.tar.xz` bundle for an offline
+# Spark agent running inside a gVisor bookworm sandbox.
+#
+# Everything in the bundle is built/staged natively against Debian Bookworm
+# (GLIBC 2.36, libxml2.so.2), avoiding GLIBC_2.38 symbol/ELF-patching issues.
+#
+# Included components:
+#   * third_party/prebuilts/llvm-21/ : LLVM 21 headers + libLLVM.so.21.1 (from apt.llvm.org bookworm)
+#   * tools/cmake/                   : CMake + CTest (Kitware Linux x86-64 release)
+#   * tools/ninja/                   : Ninja build binary
+#   * tools/spirv-tools/             : spirv-as, spirv-val, spirv-dis, spirv-opt
+#   * tools/vulkan-headers/          : Khronos Vulkan + vk_video headers (libvulkan-dev)
+#   * ddk/ (optional, default true)  : libGLES_mali.so + libc++_shared.so for r54p3 AOT builds
+#   * env.sh                         : Sourceable environment setup script for gVisor sandboxes
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_r54p3_ddk:
+        description: 'Include r54p3 DDK shared libraries (libGLES_mali.so + libc++_shared.so)'
+        required: false
+        default: true
+        type: boolean
+      cmake_version:
+        description: 'CMake version to package'
+        required: false
+        default: '3.28.3'
+        type: string
+      ninja_version:
+        description: 'Ninja version to package'
+        required: false
+        default: '1.12.1'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
+
+jobs:
+  package-build-env:
+    name: Package Spark Bookworm Build Env (-9 .tar.xz)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+
+    steps:
+    - name: Install Bookworm base packages & LLVM 21
+      run: |
+        set -euo pipefail
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg xz-utils unzip python3 \
+          binutils file tar libvulkan-dev spirv-tools
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev libllvm21
+        llvm-config-21 --version
+
+    - name: Download CMake and Ninja
+      run: |
+        set -euo pipefail
+        mkdir -p stage/tools/cmake stage/tools/ninja dl
+
+        CMAKE_VER="${{ inputs.cmake_version }}"
+        CMAKE_TGZ="cmake-${CMAKE_VER}-linux-x86_64.tar.gz"
+        curl -fsSL -L -o "dl/${CMAKE_TGZ}" \
+          "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VER}/${CMAKE_TGZ}"
+        tar -xzf "dl/${CMAKE_TGZ}" --strip-components=1 -C stage/tools/cmake
+        test -x stage/tools/cmake/bin/cmake
+        test -x stage/tools/cmake/bin/ctest
+
+        NINJA_VER="${{ inputs.ninja_version }}"
+        curl -fsSL -L -o "dl/ninja-linux.zip" \
+          "https://github.com/ninja-build/ninja/releases/download/v${NINJA_VER}/ninja-linux.zip"
+        unzip -q -o "dl/ninja-linux.zip" -d stage/tools/ninja
+        chmod +x stage/tools/ninja/ninja
+        test -x stage/tools/ninja/ninja
+
+    - name: Stage LLVM 21 prebuilt tree (native Bookworm GLIBC 2.36)
+      run: |
+        set -euo pipefail
+        LLVM_STAGE="stage/third_party/prebuilts/llvm-21"
+        mkdir -p "${LLVM_STAGE}/include" "${LLVM_STAGE}/lib" "${LLVM_STAGE}/bin"
+
+        # Copy LLVM 21 C/C++ headers
+        cp -a /usr/lib/llvm-21/include/llvm "${LLVM_STAGE}/include/"
+        cp -a /usr/lib/llvm-21/include/llvm-c "${LLVM_STAGE}/include/"
+        test -f "${LLVM_STAGE}/include/llvm/IR/IRBuilder.h"
+
+        # Resolve and stage libLLVM.so.21.1 + compatibility symlinks
+        REAL_LIBLLVM="$(readlink -f /usr/lib/llvm-21/lib/libLLVM.so.21.1 || readlink -f /usr/lib/x86_64-linux-gnu/libLLVM-21.so.1)"
+        test -f "${REAL_LIBLLVM}"
+        cp -L "${REAL_LIBLLVM}" "${LLVM_STAGE}/lib/libLLVM.so.21.1"
+        ln -sf libLLVM.so.21.1 "${LLVM_STAGE}/lib/libLLVM-21.so.1"
+        ln -sf libLLVM.so.21.1 "${LLVM_STAGE}/lib/libLLVM.so"
+        cp -L /usr/lib/llvm-21/bin/llvm-config "${LLVM_STAGE}/bin/llvm-config-21" || true
+
+    - name: Stage SPIRV-Tools and Vulkan headers
+      run: |
+        set -euo pipefail
+        mkdir -p stage/tools/spirv-tools/bin stage/tools/vulkan-headers/include
+
+        for tool in spirv-as spirv-val spirv-dis spirv-opt; do
+          BIN_PATH="$(command -v "${tool}")"
+          cp -L "${BIN_PATH}" "stage/tools/spirv-tools/bin/${tool}"
+          chmod +x "stage/tools/spirv-tools/bin/${tool}"
+        done
+
+        cp -a /usr/include/vulkan stage/tools/vulkan-headers/include/
+        if [ -d /usr/include/vk_video ]; then
+          cp -a /usr/include/vk_video stage/tools/vulkan-headers/include/
+        fi
+
+    - name: Optionally download r54p3 DDK shared libraries
+      if: ${{ inputs.include_r54p3_ddk }}
+      run: |
+        set -euo pipefail
+        mkdir -p stage/ddk
+        for lib in libGLES_mali.so libc++_shared.so; do
+          echo "Downloading ${lib}..."
+          curl -fsSL -L -o "stage/ddk/${lib}" "${DDK_BASE_URL}/${lib}"
+          test -s "stage/ddk/${lib}"
+        done
+
+    - name: Generate sandbox env.sh and README
+      run: |
+        set -euo pipefail
+        cat > stage/env.sh <<'EOF'
+        #!/usr/bin/env bash
+        # Source this file inside the gVisor Bookworm sandbox after extracting with `tar -m`:
+        #   source /path/to/bundle/env.sh
+        _BUNDLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        export PATH="${_BUNDLE_DIR}/tools/cmake/bin:${_BUNDLE_DIR}/tools/ninja:${_BUNDLE_DIR}/tools/spirv-tools/bin:${PATH}"
+        export CPATH="${_BUNDLE_DIR}/tools/vulkan-headers/include${CPATH:+:${CPATH}}"
+        export LD_LIBRARY_PATH="${_BUNDLE_DIR}/third_party/prebuilts/llvm-21/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+        EOF
+        chmod +x stage/env.sh
+
+        cat > stage/README.md <<'EOF'
+        # Spark gVisor Bookworm Build Environment Bundle
+
+        ## 1. Extract the Bundle (Mandatory `-m` for `vmaas_tiered_fs` TTL safety)
+        Always pass `-m` to `tar` so extracted files receive current timestamps and are not swept by `vmaas_tiered_fs`:
+        ```bash
+        mkdir -p build_env
+        xz -dc -T0 spark-bookworm-build-env.tar.xz | tar -m -xf - -C build_env
+        ```
+
+        ## 2. Exact Destination Path / Installation for Each Component
+        Assuming `<REPO>` is the root of your `archive-oracles` checkout and `<ENV>` is the extracted `build_env/` directory:
+
+        | Bundle Component | Destination / Installation | Command |
+        |---|---|---|
+        | `third_party/prebuilts/llvm-21/` | `<REPO>/third_party/prebuilts/llvm-21` (auto-discovered by `CMakeLists.txt`) | `mkdir -p <REPO>/third_party/prebuilts && ln -sfn <ENV>/third_party/prebuilts/llvm-21 <REPO>/third_party/prebuilts/llvm-21` |
+        | `ddk/*.so` *(if bundled)* | `<REPO>/ddk/` (`libGLES_mali.so`, `libc++_shared.so`) | `mkdir -p <REPO>/ddk && cp -a <ENV>/ddk/*.so <REPO>/ddk/` |
+        | `tools/cmake/bin/{cmake,ctest}` | Added to `PATH` via `<ENV>/env.sh` | `export PATH="<ENV>/tools/cmake/bin:$PATH"` |
+        | `tools/ninja/ninja` | Added to `PATH` via `<ENV>/env.sh` | `export PATH="<ENV>/tools/ninja:$PATH"` |
+        | `tools/spirv-tools/bin/*` | Added to `PATH` via `<ENV>/env.sh` (`spirv-as`, `spirv-val`, `spirv-dis`, `spirv-opt`) | `export PATH="<ENV>/tools/spirv-tools/bin:$PATH"` |
+        | `tools/vulkan-headers/include/` | Added to `CPATH` via `<ENV>/env.sh` (`vulkan/`, `vk_video/`) | `export CPATH="<ENV>/tools/vulkan-headers/include${CPATH:+:$CPATH}"` |
+        | `third_party/prebuilts/llvm-21/lib/` | Added to `LD_LIBRARY_PATH` via `<ENV>/env.sh` (CMake also sets `BUILD_RPATH`) | `export LD_LIBRARY_PATH="<ENV>/third_party/prebuilts/llvm-21/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"` |
+
+        ## 3. Configure, Build, and Test
+        ```bash
+        source <ENV>/env.sh
+        cmake -S <REPO> -B <REPO>/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build <REPO>/build -j 4
+        ctest --test-dir <REPO>/build --output-on-failure
+        ```
+        EOF
+
+    - name: Package -9 .tar.xz bundle
+      run: |
+        set -euo pipefail
+        # Stamp uniform current mtime before archiving
+        find stage -exec touch {} +
+        tar -cf - -C stage . | xz -9 -T0 -c > spark-bookworm-build-env.tar.xz
+        ls -lh spark-bookworm-build-env.tar.xz
+
+    - name: Verify extracted bundle & Bookworm GLIBC compatibility
+      run: |
+        set -euo pipefail
+        mkdir -p verify_extract
+        xz -dc -T0 spark-bookworm-build-env.tar.xz | tar -m -xf - -C verify_extract
+        bash -c '
+          set -euo pipefail
+          source verify_extract/env.sh
+          cmake --version
+          ctest --version
+          ninja --version
+          spirv-as --version
+          test -f verify_extract/third_party/prebuilts/llvm-21/include/llvm/IR/IRBuilder.h
+          test -f verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1
+          test -f verify_extract/tools/vulkan-headers/include/vulkan/vulkan.h
+          ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1
+          if ldd verify_extract/third_party/prebuilts/llvm-21/lib/libLLVM.so.21.1 | grep -q "not found"; then
+            echo "ERROR: unresolved shared library dependency in libLLVM.so.21.1" >&2
+            exit 1
+          fi
+        '
+
+    - name: Upload spark-bookworm-build-env.tar.xz
+      uses: actions/upload-artifact@v4
+      with:
+        name: spark-bookworm-build-env
+        path: spark-bookworm-build-env.tar.xz
+        retention-days: 14
