@@ -357,15 +357,21 @@ ArchState776 runUnderQemu776(const std::string &case_name, const std::vector<uin
     chmod(elf_path.c_str(), 0755);
 
     std::string cmd = std::string("\"") + QEMU_AARCH64_PATH + "\" \"" + elf_path + "\"";
-    FILE *fp = popen(cmd.c_str(), "r");
-    assert(fp != nullptr);
-    ArchState776 st{};
-    size_t got = fread(&st, 1, sizeof(st), fp);
-    int rc = pclose(fp);
-    if (!(WIFEXITED(rc) && WEXITSTATUS(rc) == 0)) { std::fprintf(stderr, "QEMU failed on case=%s rc=%d got=%zu\n", case_name.c_str(), rc, got); std::exit(2); }
-    assert(got == sizeof(ArchState776));
-    assert(st.magic == kStateMagic);
-    return st;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        FILE *fp = popen(cmd.c_str(), "r");
+        assert(fp != nullptr);
+        ArchState776 st{};
+        size_t got = fread(&st, 1, sizeof(st), fp);
+        int rc = pclose(fp);
+        if (WIFEXITED(rc) && WEXITSTATUS(rc) == 0 && got == sizeof(ArchState776) && st.magic == kStateMagic) {
+            return st;
+        }
+        if (attempt == 2) {
+            std::fprintf(stderr, "QEMU failed on case=%s rc=%d got=%zu\n", case_name.c_str(), rc, got);
+            std::exit(2);
+        }
+    }
+    std::exit(2);
 }
 
 std::vector<DiffCase> buildConformanceCorpus() {
@@ -709,8 +715,468 @@ std::vector<DiffCase> buildConformanceCorpus() {
         cases.push_back({"simd_vec_" + std::to_string(i), c, false});
     }
 
-    assert(cases.size() >= 100);
+
+    // 12. LSE Atomics: LDADDAL, SWPAL, CASAL, LDSETAL, LDCLRAL (10 cases)
+    {
+        for (int is64 = 0; is64 < 2; ++is64) {
+            std::vector<uint32_t> c;
+            c.push_back(enc_sub_imm(31, 31, 16));
+            emitLoadU64(c, 2, is64 ? 0x1000000000000010ULL : 0x12345678ULL);
+            c.push_back(0xf90003e2U); // str x2, [sp]
+            emitLoadU64(c, 1, is64 ? 0x0000000100000025ULL : 0x00000100ULL);
+            c.push_back((is64 ? 0xf8e00000U : 0xb8e00000U) | (1U << 16) | (31U << 5) | 0U); // ldaddal
+            c.push_back(0xf94003e3U); // ldr x3, [sp]
+            c.push_back(enc_add_imm(31, 31, 16));
+            cases.push_back({std::string("lse_ldaddal_") + (is64 ? "64" : "32"), c, false});
+        }
+        for (int is64 = 0; is64 < 2; ++is64) {
+            std::vector<uint32_t> c;
+            c.push_back(enc_sub_imm(31, 31, 16));
+            emitLoadU64(c, 2, 0xdeadbeef11223344ULL);
+            c.push_back(0xf90003e2U);
+            emitLoadU64(c, 1, 0x5566778899aabbccULL);
+            c.push_back((is64 ? 0xf8e08000U : 0xb8e08000U) | (1U << 16) | (31U << 5) | 0U); // swpal
+            c.push_back(0xf94003e3U);
+            c.push_back(enc_add_imm(31, 31, 16));
+            cases.push_back({std::string("lse_swpal_") + (is64 ? "64" : "32"), c, false});
+        }
+        for (int is64 = 0; is64 < 2; ++is64) {
+            for (int hit = 0; hit < 2; ++hit) {
+                std::vector<uint32_t> c;
+                c.push_back(enc_sub_imm(31, 31, 16));
+                emitLoadU64(c, 2, 0x1122334455667788ULL);
+                c.push_back(0xf90003e2U);
+                emitLoadU64(c, 0, hit ? 0x1122334455667788ULL : 0x1122334455667799ULL);
+                emitLoadU64(c, 1, 0xaabbccddeeff0011ULL);
+                c.push_back((is64 ? 0xc8e0fc00U : 0x88e0fc00U) | (0U << 16) | (31U << 5) | 1U); // casal
+                c.push_back(0xf94003e3U);
+                c.push_back(enc_add_imm(31, 31, 16));
+                cases.push_back({std::string("lse_casal_") + (is64 ? "64_" : "32_") + (hit ? "hit" : "miss"), c, false});
+            }
+        }
+        for (int is_clr = 0; is_clr < 2; ++is_clr) {
+            std::vector<uint32_t> c;
+            c.push_back(enc_sub_imm(31, 31, 16));
+            emitLoadU64(c, 2, 0x0f0f0f0f00ff00ffULL);
+            c.push_back(0xf90003e2U);
+            emitLoadU64(c, 1, 0x00ff00ff0000ffffULL);
+            uint32_t opc = is_clr ? 0x1000U : 0x3000U;
+            c.push_back(0xf8e00000U | (1U << 16) | opc | (31U << 5) | 0U);
+            c.push_back(0xf94003e3U);
+            c.push_back(enc_add_imm(31, 31, 16));
+            cases.push_back({is_clr ? "lse_ldclral_64" : "lse_ldsetal_64", c, false});
+        }
+    }
+
+    // 13. Load/Store Exclusives: LDAXR/STLXR & LDXR/STXR (6 cases)
+    {
+        for (int is64 = 0; is64 < 2; ++is64) {
+            for (int acq_rel = 0; acq_rel < 2; ++acq_rel) {
+                std::vector<uint32_t> c;
+                c.push_back(enc_sub_imm(31, 31, 16));
+                emitLoadU64(c, 2, 0x0000000500000040ULL);
+                c.push_back(0xf90003e2U);
+                uint32_t ldxr = (is64 ? 0xc85f7c00U : 0x885f7c00U) | (acq_rel ? (1U << 15) : 0U) | (31U << 5) | 0U;
+                uint32_t stxr = (is64 ? 0xc8007c00U : 0x88007c00U) | (acq_rel ? (1U << 15) : 0U) | (4U << 16) | (31U << 5) | 1U;
+                c.push_back(ldxr);
+                c.push_back(enc_add_imm(1, 0, 7, is64 != 0));
+                c.push_back(stxr);
+                c.push_back(0xf94003e3U);
+                c.push_back(enc_add_imm(31, 31, 16));
+                cases.push_back({std::string("excl_") + (acq_rel ? "ldaxr_stlxr_" : "ldxr_stxr_") + (is64 ? "64" : "32"), c, false});
+            }
+        }
+        for (int iter = 0; iter < 2; ++iter) {
+            std::vector<uint32_t> c;
+            c.push_back(enc_sub_imm(31, 31, 16));
+            emitLoadU64(c, 2, static_cast<uint64_t>(10 + iter * 100));
+            c.push_back(0xf90003e2U);
+            c.push_back(enc_movz(5, 4));
+            c.push_back(0xc85ffc00U | (31U << 5) | 0U);
+            c.push_back(enc_add_imm(1, 0, 3));
+            c.push_back(0xc800fc00U | (4U << 16) | (31U << 5) | 1U);
+            c.push_back(0x35ffffa4U);
+            c.push_back(enc_sub_imm(5, 5, 1, true, true));
+            c.push_back(0x54ffff61U);
+            c.push_back(0xf94003e0U);
+            c.push_back(enc_add_imm(31, 31, 16));
+            cases.push_back({"excl_cas_loop_" + std::to_string(iter), c, false});
+        }
+    }
+
+    // 14. Advanced NEON: UZP1/UZP2, ZIP1/ZIP2, TRN1/TRN2, TBL/TBX, PMULL, CRC32 (12 cases)
+    {
+        auto make_vec_setup = [](std::vector<uint32_t> &c, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1) {
+            emitLoadU64(c, 1, a0);
+            emitLoadU64(c, 2, a1);
+            emitLoadU64(c, 3, b0);
+            emitLoadU64(c, 4, b1);
+            c.push_back(0x4e081c20U); // ins v0.d[0], x1
+            c.push_back(0x4e181c40U); // ins v0.d[1], x2
+            c.push_back(0x4e081c61U); // ins v1.d[0], x3
+            c.push_back(0x4e181c81U); // ins v1.d[1], x4
+        };
+        struct PermOp { const char *name; uint32_t insn; };
+        const PermOp perms[] = {
+            {"neon_uzp1_4s", 0x4e811802U},
+            {"neon_uzp2_4s", 0x4e815802U},
+            {"neon_zip1_4s", 0x4e813802U},
+            {"neon_zip2_4s", 0x4e817802U},
+            {"neon_trn1_4s", 0x4e812802U},
+            {"neon_trn2_4s", 0x4e816802U},
+            {"neon_uzp1_16b", 0x4e011802U},
+            {"neon_zip1_16b", 0x4e013802U},
+        };
+        for (const auto &po : perms) {
+            std::vector<uint32_t> c;
+            make_vec_setup(c, 0x0706050403020100ULL, 0x0f0e0d0c0b0a0908ULL,
+                              0x1716151413121110ULL, 0x1f1e1d1c1b1a1918ULL);
+            c.push_back(po.insn);
+            cases.push_back({po.name, c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            make_vec_setup(c, 0x7766554433221100ULL, 0xffeeddccbbaa9988ULL,
+                              0x0001020304050607ULL, 0x10110f0e0d0c0b0aULL);
+            c.push_back(0x4e010002U); // tbl v2.16b, {v0.16b}, v1.16b
+            cases.push_back({"neon_tbl_1reg_16b", c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            make_vec_setup(c, 0x7766554433221100ULL, 0xffeeddccbbaa9988ULL,
+                              0x0001020304050607ULL, 0x10110f0e0d0c0b0aULL);
+            emitLoadU64(c, 5, 0x5a5a5a5a5a5a5a5aULL);
+            c.push_back(enc_vec_dup_2d(2, 5));
+            c.push_back(0x4e011002U); // tbx v2.16b, {v0.16b}, v1.16b
+            cases.push_back({"neon_tbx_1reg_16b", c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            make_vec_setup(c, 0x132537495b6d7f81ULL, 0x0000000000000000ULL,
+                              0x0305070b0d111317ULL, 0x0000000000000000ULL);
+            c.push_back(0x0e21e002U); // pmull v2.8h, v0.8b, v1.8b
+            cases.push_back({"neon_pmull_8b", c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 0, 0xffffffffULL);
+            emitLoadU64(c, 1, 0x123456789abcdef0ULL);
+            c.push_back(0x1ac14000U); // crc32b w0, w0, w1
+            c.push_back(0x1ac14800U); // crc32w w0, w0, w1
+            c.push_back(0x9ac14c00U); // crc32x w0, w0, x1
+            cases.push_back({"crc32_b_w_x_chain", c, false});
+        }
+    }
+
+    // 15. IEEE-754 FP Edge Cases: NaN, subnormals, signed zero, rounding modes, FCMP unordered (10 cases)
+    {
+        {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 1, 0x0000000000000001ULL);
+            emitLoadU64(c, 2, 0x0000000000000002ULL);
+            c.push_back(enc_fmov_gp_to_d(0, 1));
+            c.push_back(enc_fmov_gp_to_d(1, 2));
+            c.push_back(enc_fp_bin(2, 2, 0, 1));
+            c.push_back(enc_fmov_d_to_gp(0, 2));
+            cases.push_back({"fp64_subnormal_add", c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 1, 0x0000000000000000ULL);
+            c.push_back(enc_fmov_gp_to_d(0, 1));
+            c.push_back(0x1e614001U); // fneg d1, d0
+            c.push_back(0x1e60c022U); // fabs d2, d1
+            c.push_back(enc_fmov_d_to_gp(0, 1));
+            c.push_back(enc_fmov_d_to_gp(2, 2));
+            cases.push_back({"fp64_signed_zero_fneg_fabs", c, false});
+        }
+        {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 1, 0x7ff8000000000000ULL);
+            emitLoadU64(c, 2, 0x3ff0000000000000ULL);
+            c.push_back(enc_fmov_gp_to_d(0, 1));
+            c.push_back(enc_fmov_gp_to_d(1, 2));
+            c.push_back(enc_fp_bin(2, 2, 0, 1));
+            c.push_back(enc_fmov_d_to_gp(0, 2));
+            c.push_back(0x1e612000U); // fcmp d0, d1
+            appendPackNzcvIntoX7(c);
+            cases.push_back({"fp64_qnan_and_fcmp_unordered", c, true});
+        }
+        {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 1, 0x7ff0000000000000ULL);
+            emitLoadU64(c, 2, 0x3ff0000000000000ULL);
+            c.push_back(enc_fmov_gp_to_d(0, 1));
+            c.push_back(enc_fmov_gp_to_d(1, 2));
+            c.push_back(enc_fp_bin(2, 2, 0, 1));
+            c.push_back(enc_fmov_d_to_gp(0, 2));
+            cases.push_back({"fp64_pos_inf_add", c, false});
+        }
+        struct RoundCase { const char *name; uint64_t bits; uint32_t insn; };
+        const RoundCase rounds[] = {
+            {"fp64_frintn_pos2_5", 0x4004000000000000ULL, 0x1e644001U},
+            {"fp64_frintn_pos3_5", 0x400c000000000000ULL, 0x1e644001U},
+            {"fp64_frintp_neg2_5", 0xc004000000000000ULL, 0x1e64c001U},
+            {"fp64_frintm_neg2_5", 0xc004000000000000ULL, 0x1e654001U},
+            {"fp64_frintz_neg2_5", 0xc004000000000000ULL, 0x1e65c001U},
+            {"fp64_fcvtzs_neg2_5", 0xc004000000000000ULL, 0x1e65c001U},
+        };
+        for (const auto &rc : rounds) {
+            std::vector<uint32_t> c;
+            emitLoadU64(c, 1, rc.bits);
+            c.push_back(enc_fmov_gp_to_d(0, 1));
+            c.push_back(rc.insn);
+            c.push_back(enc_fmov_d_to_gp(0, 1));
+            c.push_back(enc_fcvtzs_x_d(2, 1));
+            cases.push_back({rc.name, c, false});
+        }
+    }
+
+    assert(cases.size() >= 150);
     return cases;
+}
+
+
+struct FuzzRng {
+    uint64_t state;
+    uint64_t next() {
+        uint64_t x = state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        state = x;
+        return x;
+    }
+    uint32_t range(uint32_t n) { return static_cast<uint32_t>(next() % n); }
+};
+
+std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
+    std::vector<uint32_t> insns;
+    // Reset NZCV deterministically (adds xzr, xzr, #0 -> Z=1, N=C=V=0)
+    insns.push_back(0xb10003ffU);
+    for (uint32_t r = 0; r < 7; ++r) {
+        insns.push_back(enc_movz(r, static_cast<uint16_t>(rng.next() & 0xffffU), 0));
+        if (rng.range(2)) {
+            insns.push_back(enc_movk(r, static_cast<uint16_t>(rng.next() & 0xffffU), 1));
+        }
+    }
+    static constexpr uint32_t kDp1Ops32[] = {0, 1, 2, 4, 5};
+    static constexpr uint32_t kDp1Ops64[] = {0, 1, 2, 3, 4, 5};
+    const uint32_t body_len = 8 + rng.range(10);
+    for (uint32_t i = 0; i < body_len; ++i) {
+        uint32_t rd = rng.range(7);
+        uint32_t rn = rng.range(7);
+        uint32_t rm = rng.range(7);
+        bool is64 = rng.range(2) != 0;
+        switch (rng.range(10)) {
+            case 0: insns.push_back(enc_add_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
+            case 1: insns.push_back(enc_sub_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
+            case 2: insns.push_back(enc_add_imm(rd, rn, static_cast<uint16_t>(rng.range(4096)), is64, false)); break;
+            case 3: insns.push_back(enc_sub_imm(rd, rn, static_cast<uint16_t>(rng.range(4096)), is64, false)); break;
+            case 4: insns.push_back(enc_logic_reg(rng.range(3), rd, rn, rm, rng.range(2) != 0, is64)); break;
+            case 5: insns.push_back(enc_shift_var(rng.range(4), rd, rn, rm, is64)); break;
+            case 6: insns.push_back(enc_madd(rd, rn, rm, rng.range(7), rng.range(2) != 0, is64)); break;
+            case 7: {
+                uint32_t op = is64 ? kDp1Ops64[rng.range(6)] : kDp1Ops32[rng.range(5)];
+                insns.push_back(enc_dp1(op, rd, rn, is64));
+                break;
+            }
+            case 8: insns.push_back(enc_csel(rd, rn, rm, rng.range(14), rng.range(4), is64)); break;
+            case 9: insns.push_back(enc_extr(rd, rn, rm, rng.range(is64 ? 64 : 32), is64)); break;
+        }
+    }
+    return insns;
+}
+
+std::vector<uint32_t> minimizeDivergingBlock(const std::string &name,
+                                             const std::vector<uint32_t> &orig_insns) {
+    auto stillDiverges = [&](const std::vector<uint32_t> &cand) -> bool {
+        if (cand.empty()) return false;
+        BatchSliceImageView img;
+        std::vector<uint32_t> words = cand;
+        words.push_back(0xd65f03c0U);
+        img.addFunction(kBasePc, "min_fn", words);
+        mali_bionic::LifterConfig cfg;
+        mali_bionic::ForeignFunctionRegistry foreign;
+        mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
+        ultrs::llvm_ir::Module mod("min_mod", "x86_64-pc-linux-gnu");
+        mod.emit_horizon_runtime_decls = false;
+        auto *ir_fn = mod.create_function("min_fn", kBasePc, kBasePc + img.getFuncExtent(kBasePc),
+                                          ultrs::llvm_ir::TypeKind::Void, true);
+        lifter.liftFunction(kBasePc, mod, ir_fn);
+        std::string obj_path = std::string(DIFF_WORK_DIR) + "/min_cand.o";
+        std::string so_path = std::string(DIFF_WORK_DIR) + "/min_cand.so";
+        auto res = ultrs::llvm_backend::process_module(
+            mod.serialize(), "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj_path);
+        if (!res.ok) return true;
+        if (std::system(("cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"").c_str()) != 0) return true;
+        void *h = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!h) return true;
+        using LiftedFn = void (*)(AOTCPUState *);
+        auto fn = reinterpret_cast<LiftedFn>(dlsym(h, "min_fn"));
+        alignas(16) uint8_t st_mem[4096] = {};
+        AOTCPUState cpu{};
+        cpu.sp = reinterpret_cast<uint64_t>(st_mem + sizeof(st_mem) - 64);
+        fn(&cpu);
+        dlclose(h);
+        ArchState776 q = runUnderQemu776("min_" + name, cand);
+        for (int r = 0; r < 7; ++r) {
+            if (cpu.x[r] != q.x[r]) return true;
+        }
+        return false;
+    };
+
+    std::vector<uint32_t> cur = orig_insns;
+    bool progress = true;
+    while (progress && cur.size() > 3) {
+        progress = false;
+        for (size_t i = 0; i < cur.size(); ++i) {
+            std::vector<uint32_t> trial = cur;
+            trial.erase(trial.begin() + static_cast<ptrdiff_t>(i));
+            if (stillDiverges(trial)) {
+                cur = std::move(trial);
+                progress = true;
+                break;
+            }
+        }
+    }
+    return cur;
+}
+
+void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
+    FuzzRng rng{seed};
+    std::vector<std::vector<uint32_t>> blocks;
+    blocks.reserve(num_blocks);
+    for (size_t i = 0; i < num_blocks; ++i) {
+        blocks.push_back(generateFuzzBlock(rng));
+    }
+
+    BatchSliceImageView img;
+    std::vector<uint64_t> fn_addrs;
+    uint64_t cur_pc = kBasePc;
+    for (size_t i = 0; i < num_blocks; ++i) {
+        std::vector<uint32_t> words = blocks[i];
+        words.push_back(0xd65f03c0U);
+        img.addFunction(cur_pc, "fuzz_fn_" + std::to_string(i), words);
+        fn_addrs.push_back(cur_pc);
+        cur_pc += ((words.size() * 4ULL + 15ULL) & ~15ULL);
+    }
+
+    mali_bionic::LifterConfig cfg;
+    mali_bionic::ForeignFunctionRegistry foreign;
+    mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
+    ultrs::llvm_ir::Module mod("bionic2llvm_fuzz_batch", "x86_64-pc-linux-gnu");
+    mod.emit_horizon_runtime_decls = false;
+    for (size_t i = 0; i < num_blocks; ++i) {
+        uint64_t addr = fn_addrs[i];
+        auto *ir_fn = mod.create_function(
+            "fuzz_fn_" + std::to_string(i), addr, addr + img.getFuncExtent(addr),
+            ultrs::llvm_ir::TypeKind::Void, true);
+        lifter.liftFunction(addr, mod, ir_fn);
+    }
+
+    std::string obj_path = std::string(DIFF_WORK_DIR) + "/fuzz_batch.o";
+    std::string so_path = std::string(DIFF_WORK_DIR) + "/fuzz_batch.so";
+    auto res = ultrs::llvm_backend::process_module(
+        mod.serialize(), "x86_64-pc-linux-gnu", true, "default<O1>", "", "", obj_path);
+    if (!res.ok) {
+        std::fprintf(stderr, "[FAIL] Fuzzer LLVM backend failed: %s\n", res.error_message.c_str());
+        std::exit(1);
+    }
+    assert(std::system(("cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"").c_str()) == 0);
+    void *h = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    assert(h != nullptr);
+
+    struct alignas(8) FuzzSnap64 {
+        uint64_t x[7];
+        uint64_t magic;
+    };
+    static_assert(sizeof(FuzzSnap64) == 64, "FuzzSnap64 must be 64 bytes");
+
+    std::vector<uint32_t> elf_code;
+    elf_code.reserve(num_blocks * 42);
+    elf_code.push_back(enc_sub_imm(31, 31, 64));
+    for (size_t i = 0; i < num_blocks; ++i) {
+        for (uint32_t w : blocks[i]) elf_code.push_back(w);
+        for (uint32_t r = 0; r < 7; ++r) {
+            elf_code.push_back(0xf90003e0U | (r << 10) | r);
+        }
+        emitLoadU64(elf_code, 9, kStateMagic ^ static_cast<uint64_t>(i));
+        elf_code.push_back(0xf9001fe9U);
+        elf_code.push_back(enc_movz(0, 1));
+        elf_code.push_back(enc_add_imm(1, 31, 0));
+        elf_code.push_back(enc_movz(2, 64));
+        elf_code.push_back(enc_movz(8, 64));
+        elf_code.push_back(0xd4000001U);
+    }
+    elf_code.push_back(enc_movz(0, 0));
+    elf_code.push_back(enc_movz(8, 93));
+    elf_code.push_back(0xd4000001U);
+
+    const uint64_t code_bytes = elf_code.size() * 4ULL;
+    const uint64_t total_sz = 128ULL + code_bytes;
+    std::vector<uint8_t> elf(static_cast<size_t>(total_sz), 0);
+    const uint8_t ident[16] = {0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    std::memcpy(elf.data(), ident, 16);
+    auto wu16 = [&](size_t off, uint16_t v) { elf[off] = v & 0xff; elf[off + 1] = (v >> 8) & 0xff; };
+    auto wu32 = [&](size_t off, uint32_t v) { for (int k = 0; k < 4; ++k) elf[off + k] = (v >> (8 * k)) & 0xff; };
+    auto wu64 = [&](size_t off, uint64_t v) { for (int k = 0; k < 8; ++k) elf[off + k] = (v >> (8 * k)) & 0xff; };
+    wu16(16, 2); wu16(18, 183); wu32(20, 1);
+    wu64(24, 0x400080ULL); wu64(32, 64);
+    wu16(52, 64); wu16(54, 56); wu16(56, 1);
+    wu32(64 + 0, 1); wu32(64 + 4, 5);
+    wu64(64 + 8, 0); wu64(64 + 16, 0x400000ULL); wu64(64 + 24, 0x400000ULL);
+    wu64(64 + 32, total_sz); wu64(64 + 40, total_sz); wu64(64 + 48, 0x1000);
+    std::memcpy(elf.data() + 128, elf_code.data(), static_cast<size_t>(code_bytes));
+
+    std::string elf_path = std::string(DIFF_WORK_DIR) + "/fuzz_batch.elf";
+    {
+        std::ofstream os(elf_path, std::ios::binary);
+        os.write(reinterpret_cast<const char *>(elf.data()), static_cast<std::streamsize>(elf.size()));
+    }
+    chmod(elf_path.c_str(), 0755);
+
+    std::vector<FuzzSnap64> qemu_snaps(num_blocks);
+    std::string cmd = std::string("\"") + QEMU_AARCH64_PATH + "\" \"" + elf_path + "\"";
+    bool qemu_ok = false;
+    for (int attempt = 0; attempt < 3 && !qemu_ok; ++attempt) {
+        FILE *fp = popen(cmd.c_str(), "r");
+        assert(fp != nullptr);
+        size_t got = fread(qemu_snaps.data(), sizeof(FuzzSnap64), num_blocks, fp);
+        int rc = pclose(fp);
+        if (WIFEXITED(rc) && WEXITSTATUS(rc) == 0 && got == num_blocks) {
+            qemu_ok = true;
+        }
+    }
+    assert(qemu_ok);
+
+    using LiftedFn = void (*)(AOTCPUState *);
+    for (size_t i = 0; i < num_blocks; ++i) {
+        assert(qemu_snaps[i].magic == (kStateMagic ^ static_cast<uint64_t>(i)));
+        auto fn = reinterpret_cast<LiftedFn>(dlsym(h, ("fuzz_fn_" + std::to_string(i)).c_str()));
+        assert(fn != nullptr);
+        alignas(16) uint8_t guest_stack[4096] = {};
+        AOTCPUState cpu{};
+        cpu.sp = reinterpret_cast<uint64_t>(guest_stack + sizeof(guest_stack) - 64);
+        fn(&cpu);
+        for (int r = 0; r < 7; ++r) {
+            if (cpu.x[r] != qemu_snaps[i].x[r]) {
+                std::fprintf(stderr, "[FAIL] fuzzer block=%zu seed=0x%llx x%d mismatch: lifted=0x%016llx qemu=0x%016llx\n",
+                             i, static_cast<unsigned long long>(seed), r,
+                             static_cast<unsigned long long>(cpu.x[r]),
+                             static_cast<unsigned long long>(qemu_snaps[i].x[r]));
+                auto min_seq = minimizeDivergingBlock("blk" + std::to_string(i), blocks[i]);
+                std::fprintf(stderr, "  Minimized to %zu instructions:", min_seq.size());
+                for (uint32_t w : min_seq) std::fprintf(stderr, " 0x%08x", w);
+                std::fprintf(stderr, "\n");
+                dlclose(h);
+                std::exit(1);
+            }
+        }
+    }
+    dlclose(h);
+    std::printf("[PASS] test_bionic2llvm_qemu_diff seeded fuzzer (%zu/%zu random acyclic blocks matched QEMU bit-for-bit, seed=0x%llx)\n",
+                num_blocks, num_blocks, static_cast<unsigned long long>(seed));
 }
 
 } // namespace
@@ -813,5 +1279,11 @@ int main() {
     dlclose(h);
     std::printf("[PASS] test_bionic2llvm_qemu_diff (%zu/%zu AArch64 ISA cases matched QEMU 776-byte state bit-for-bit)\n",
                 passed, cases.size());
+
+    uint64_t fuzz_seed = 0x20260024ULL;
+    size_t fuzz_blocks = 1000;
+    if (const char *es = std::getenv("MALI_DIFF_FUZZ_SEED")) fuzz_seed = std::strtoull(es, nullptr, 0);
+    if (const char *eb = std::getenv("MALI_DIFF_FUZZ_BLOCKS")) fuzz_blocks = static_cast<size_t>(std::strtoull(eb, nullptr, 0));
+    runSeededRandomFuzzer(fuzz_seed, fuzz_blocks);
     return 0;
 }

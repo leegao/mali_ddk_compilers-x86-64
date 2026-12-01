@@ -117,12 +117,30 @@ public:
     bool hasRva(uint64_t rva) const { return by_rva_.count(rva) != 0; }
     bool empty() const { return by_rva_.empty() && by_name_.empty() && !has_default_kernel_shim_; }
 
-    /// Builds a userspace Bionic `.so` PLT registry from `closure_plts` and `plt_index_map`.
+    /// Registers an explicit host-symbol bridge for a PLT stub at `plt_rva`.
+    void registerDirectHostPlt(uint64_t plt_rva, std::string guest_sym, std::string host_sym) {
+        ForeignCallTarget entry;
+        entry.kind = ForeignCallKind::BionicHotInlinePlt;
+        entry.symbol_name = std::move(guest_sym);
+        entry.ir_symbol = "llvm.bionic2llvm.direct_host." + host_sym;
+        by_rva_[plt_rva] = std::move(entry);
+    }
+
+    /// Builds a userspace Bionic `.so` PLT registry from `closure_plts`,
+    /// `plt_index_map`, and optional plugin-supplied `plt_overrides`.
     static ForeignFunctionRegistry forBionicSo(
         const std::map<uint64_t, std::string> &closure_plts,
-        const std::map<std::string, size_t> &plt_index_map) {
+        const std::map<std::string, size_t> &plt_index_map,
+        const std::map<std::string, std::string> *plt_overrides = nullptr) {
         ForeignFunctionRegistry reg;
         for (const auto &kv : closure_plts) {
+            if (plt_overrides) {
+                auto ov = plt_overrides->find(kv.second);
+                if (ov != plt_overrides->end()) {
+                    reg.registerDirectHostPlt(kv.first, kv.second, ov->second);
+                    continue;
+                }
+            }
             auto idx_it = plt_index_map.find(kv.second);
             reg.registerBionicPlt(kv.first, kv.second,
                                   (idx_it != plt_index_map.end()) ? idx_it->second : 0,

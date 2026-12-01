@@ -6,6 +6,35 @@
 namespace mali_bionic {
 
 bool AArch64ToLLVMIRLiftingPass::lift_fp_simd(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+    if ((inst.raw_word & 0xbfe0fc00U) == 0x0e20e000U) {
+        const bool is_hi = ((inst.raw_word >> 30) & 1U) != 0;
+        const unsigned vrd = inst.raw_word & 31U;
+        const unsigned vrn = (inst.raw_word >> 5) & 31U;
+        const unsigned vrm = (inst.raw_word >> 16) & 31U;
+        const IRValue vn = loadVec(vrn, IRType::Vec16xI8);
+        const IRValue vm = loadVec(vrm, IRType::Vec16xI8);
+        IRValue out = IRValue::zero_vec(IRType::Vec8xI16);
+        const unsigned base_lane = is_hi ? 8U : 0U;
+        for (unsigned i = 0; i < 8U; ++i) {
+            IRValue a8 = builder.CreateExtractElement(IRType::Vec16xI8, IRType::Int8, vn, base_lane + i, "pm_a8");
+            IRValue b8 = builder.CreateExtractElement(IRType::Vec16xI8, IRType::Int8, vm, base_lane + i, "pm_b8");
+            IRValue a16 = builder.cast("zext", a8, IRType::Int16, "pm_a16");
+            IRValue b16 = builder.cast("zext", b8, IRType::Int16, "pm_b16");
+            IRValue acc = IRValue::imm(IRType::Int16, 0);
+            for (unsigned bit = 0; bit < 8U; ++bit) {
+                IRValue sb = builder.binop("lshr", IRType::Int16, b16, IRValue::imm(IRType::Int16, bit), "pm_sb");
+                IRValue mb = builder.binop("and", IRType::Int16, sb, IRValue::imm(IRType::Int16, 1), "pm_mb");
+                IRValue cond = builder.icmp("ne", IRType::Int16, mb, IRValue::imm(IRType::Int16, 0), "pm_c");
+                IRValue term = builder.binop("shl", IRType::Int16, a16, IRValue::imm(IRType::Int16, bit), "pm_t");
+                IRValue xored = builder.binop("xor", IRType::Int16, acc, term, "pm_x");
+                acc = builder.select(IRType::Int16, cond, xored, acc, "pm_acc");
+            }
+            out = builder.CreateInsertElement(IRType::Vec8xI16, out, acc, i, "pm_o");
+        }
+        storeVec(vrd, out, false);
+        return true;
+    }
+
     stats.simd_ops_lifted++;
     switch (inst.kind) {
         case AArch64OpcodeKind::FpCvtInt:

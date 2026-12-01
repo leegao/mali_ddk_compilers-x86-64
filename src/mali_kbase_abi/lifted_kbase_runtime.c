@@ -700,6 +700,13 @@ void lifted_kernel_shim_dispatch_id(LiftedKbaseCPU *cpu, uint32_t profile_id, ui
     case KO_SHIM_SCNPRINTF:
         cpu->cpu.x[0] = 16ULL;
         return;
+    case KO_SHIM_KBASE_DEVICE_GET_LIST:
+        if (cpu->ko.shim_hook) {
+            cpu->ko.shim_hook(cpu, ko_profile, "kbase_device_get_list");
+            return;
+        }
+        cpu->cpu.x[0] = (uintptr_t)&cpu->ko.dev_list_head[0];
+        return;
     case KO_SHIM_NOOP_EXTERNAL:
         cpu->cpu.x[0] = 0;
         return;

@@ -1,0 +1,275 @@
+#include <atomic>
+#include <cassert>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <set>
+#include <sys/prctl.h>
+#include <unistd.h>
+#include <vector>
+
+#include "bionic_stub_dsl.hpp"
+#include "mali_bionic_runtime_abi.h"
+
+namespace {
+
+constexpr uint64_t kGuardCanary = 0xA55A5AA5DEADC0DEULL;
+
+// Packed layout proving 4-byte Bionic mutex/condvar shims NEVER touch adjacent
+// memory (unlike forwarding to 40-byte glibc pthread_mutex_t).
+struct GuardedSyncBlock {
+    uint64_t guard_before_mu;
+    uint32_t mutex;
+    uint32_t pad_after_mu;
+    uint64_t guard_after_mu;
+    uint32_t cond;
+    uint32_t pad_after_cond;
+    uint64_t guard_after_cond;
+    uint32_t rwlock;
+    uint32_t once_ctrl;
+    uint64_t guard_end;
+
+    int64_t shared_counter;
+    int64_t produced_items;
+    int64_t consumed_items;
+    bool stop_consumers;
+    uint32_t tls_key;
+    std::atomic<uint64_t> unique_tpidr_xor{0};
+    std::atomic<int> once_runs{0};
+};
+
+GuardedSyncBlock g_sync{};
+
+void checkGuards(const GuardedSyncBlock &b) {
+    assert(b.guard_before_mu == kGuardCanary);
+    assert(b.pad_after_mu == 0xCAFEBABEU);
+    assert(b.guard_after_mu == kGuardCanary);
+    assert(b.pad_after_cond == 0xBEEF1234U);
+    assert(b.guard_after_cond == kGuardCanary);
+    assert(b.guard_end == kGuardCanary);
+}
+
+void onceInitHelper() {
+    g_sync.once_runs.fetch_add(1, std::memory_order_relaxed);
+}
+
+// Guest worker executed via `mali_bionic_pthread_create` with per-thread
+// AOTCPUState + TPIDR_EL0 + 1 MiB guest stack.
+void guestWorkerThread(AOTCPUState *cpu) {
+    uint64_t tid_idx = cpu->x[0];
+    assert(cpu->tpidr_el0 != 0);
+    assert((cpu->sp & 0xFULL) == 0);
+    // Verify Bionic stack guard canary at [TPIDR_EL0 + 0x28]
+    uint64_t canary = *reinterpret_cast<const uint64_t *>(cpu->tpidr_el0 + 0x28);
+    assert(canary == 0xDEADBEEFCAFEBABEULL);
+    assert(mali_bionic_current_tpidr_el0() == cpu->tpidr_el0);
+
+    // Verify per-thread TLS isolation
+    uint64_t expected_tls = 0x10000ULL + tid_idx * 777ULL;
+    assert(mali_bionic_pthread_setspecific(g_sync.tls_key, expected_tls) == 0);
+    assert(mali_bionic_pthread_getspecific(g_sync.tls_key) == expected_tls);
+
+    // Verify thread-local __errno isolation
+    *mali_bionic_errno() = static_cast<int>(100 + tid_idx);
+    assert(*mali_bionic_errno() == static_cast<int>(100 + tid_idx));
+
+    // Verify pthread_once executes exactly once across all 8 threads
+    assert(mali_bionic_pthread_once(&g_sync.once_ctrl, reinterpret_cast<uint64_t>(&onceInitHelper)) == 0);
+
+    // Heavy mutex contention: 5,000 increments per thread across 8 threads = 40,000
+    for (int i = 0; i < 5000; ++i) {
+        assert(mali_bionic_pthread_mutex_lock(&g_sync.mutex) == 0);
+        g_sync.shared_counter++;
+        checkGuards(g_sync);
+        assert(mali_bionic_pthread_mutex_unlock(&g_sync.mutex) == 0);
+    }
+
+    // Producer / consumer condvar contention: even threads produce, odd threads consume
+    constexpr int kItemsPerPair = 200;
+    if ((tid_idx & 1ULL) == 0) {
+        for (int i = 0; i < kItemsPerPair; ++i) {
+            assert(mali_bionic_pthread_mutex_lock(&g_sync.mutex) == 0);
+            g_sync.produced_items++;
+            assert(mali_bionic_pthread_cond_signal(&g_sync.cond) == 0);
+            assert(mali_bionic_pthread_mutex_unlock(&g_sync.mutex) == 0);
+        }
+    } else {
+        for (int i = 0; i < kItemsPerPair; ++i) {
+            assert(mali_bionic_pthread_mutex_lock(&g_sync.mutex) == 0);
+            while (g_sync.consumed_items >= g_sync.produced_items && !g_sync.stop_consumers) {
+                assert(mali_bionic_pthread_cond_wait(&g_sync.cond, &g_sync.mutex) == 0);
+            }
+            g_sync.consumed_items++;
+            assert(mali_bionic_pthread_mutex_unlock(&g_sync.mutex) == 0);
+        }
+    }
+
+    // Exercise 4-byte rwlock
+    assert(mali_bionic_pthread_rwlock_rdlock(&g_sync.rwlock) == 0);
+    assert(g_sync.shared_counter > 0);
+    assert(mali_bionic_pthread_rwlock_unlock(&g_sync.rwlock) == 0);
+
+    // Confirm TLS and errno were not clobbered by any other thread
+    assert(mali_bionic_pthread_getspecific(g_sync.tls_key) == expected_tls);
+    assert(*mali_bionic_errno() == static_cast<int>(100 + tid_idx));
+
+    cpu->x[0] = 0x5000ULL + tid_idx;
+}
+
+void testStubDsl() {
+    using namespace mali_bionic;
+    using namespace mali_bionic::stub_dsl;
+
+    BionicStubRegistry reg;
+    reg.registerTable({
+        noop("test_noop"),
+        const_zero("test_zero"),
+        const_c<42>("test_const42"),
+        return_arg<2>("test_ret_arg2"),
+        custom("test_custom", [](AOTCPUState *c) { c->x[0] = c->x[0] + c->x[1]; }),
+    });
+
+    AOTCPUState cpu{};
+    cpu.x[0] = 999;
+    assert(reg.dispatch("test_noop", &cpu) && cpu.x[0] == 999);
+    assert(reg.dispatch("test_zero", &cpu) && cpu.x[0] == 0);
+    assert(reg.dispatch("test_const42", &cpu) && cpu.x[0] == 42);
+    cpu.x[2] = 0xABCD1234ULL;
+    assert(reg.dispatch("test_ret_arg2", &cpu) && cpu.x[0] == 0xABCD1234ULL);
+    cpu.x[0] = 17;
+    cpu.x[1] = 25;
+    assert(reg.dispatch("test_custom", &cpu) && cpu.x[0] == 42);
+    assert(!reg.dispatch("nonexistent_sym", &cpu));
+    assert(reg.hitCount("test_custom") == 1);
+
+    // Verify default registry via C ABI
+    AOTCPUState def_cpu{};
+    assert(mali_bionic_dispatch_plt_symbol("android_get_device_api_level", &def_cpu) == 1);
+    assert(def_cpu.x[0] == 34);
+    assert(mali_bionic_dispatch_plt_symbol("getpagesize", &def_cpu) == 1);
+    assert(def_cpu.x[0] == 4096);
+    assert(mali_bionic_dispatch_plt_symbol("__android_log_print", &def_cpu) == 1);
+    assert(def_cpu.x[0] == 0);
+}
+
+void testCoreBionicShims() {
+    // Properties & full debug.mali.* defaults
+    char buf[128] = {};
+    assert(mali_bionic_runtime_get_property("ro.hardware.vulkan", buf, sizeof(buf)) > 0);
+    assert(std::strcmp(buf, "mali") == 0);
+    assert(mali_bionic_runtime_get_property("debug.mali.csf.tiler_heap_size", buf, sizeof(buf)) > 0);
+    assert(std::strcmp(buf, "2097152") == 0);
+    const void *pi = mali_bionic_runtime_find_property("debug.mali.shader_cache.disable");
+    assert(pi != nullptr);
+    char kbuf[128] = {}, vbuf[128] = {};
+    assert(mali_bionic_runtime_read_property(pi, kbuf, vbuf) == 1);
+    assert(std::strcmp(vbuf, "1") == 0);
+
+    // clock_gettime (Bionic CLOCK_MONOTONIC = 1)
+    struct timespec ts1{}, ts2{};
+    assert(mali_bionic_clock_gettime(1, &ts1) == 0);
+    assert(mali_bionic_clock_gettime(1, &ts2) == 0);
+    assert(ts2.tv_sec > ts1.tv_sec || (ts2.tv_sec == ts1.tv_sec && ts2.tv_nsec >= ts1.tv_nsec));
+
+    // prctl (PR_SET_NAME / PR_GET_NAME + Android PR_SET_VMA)
+    char name_out[32] = {};
+    assert(mali_bionic_prctl(PR_SET_NAME, reinterpret_cast<unsigned long>("mali_test_thr"), 0, 0, 0) == 0);
+    assert(mali_bionic_prctl(PR_GET_NAME, reinterpret_cast<unsigned long>(name_out), 0, 0, 0) == 0);
+    assert(std::strcmp(name_out, "mali_test_thr") == 0);
+    assert(mali_bionic_prctl(0x53564d41, 0, 0, 0, 0) == 0); // Android PR_SET_VMA
+
+    // sysconf (Bionic _SC_PAGESIZE=39, _SC_NPROCESSORS_ONLN=97)
+    assert(mali_bionic_sysconf(39) == sysconf(_SC_PAGESIZE));
+    assert(mali_bionic_sysconf(97) >= 1);
+    assert(mali_bionic_gettid() > 0);
+
+    // Recursive mutex test
+    uint32_t rec_attr = 0;
+    uint32_t rec_mu = 0;
+    assert(mali_bionic_pthread_mutexattr_init(&rec_attr) == 0);
+    assert(mali_bionic_pthread_mutexattr_settype(&rec_attr, MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE) == 0);
+    assert(mali_bionic_pthread_mutex_init(&rec_mu, &rec_attr) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&rec_mu) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&rec_mu) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&rec_mu) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&rec_mu) == 0);
+    assert(mali_bionic_pthread_mutex_destroy(&rec_mu) == 0);
+
+    // cond_timedwait timeout test (10ms in the past -> ETIMEDOUT)
+    uint32_t tmu = 0, tcond = 0;
+    assert(mali_bionic_pthread_mutex_init(&tmu, nullptr) == 0);
+    assert(mali_bionic_pthread_cond_init(&tcond, nullptr) == 0);
+    struct timespec past{};
+    clock_gettime(CLOCK_REALTIME, &past);
+    past.tv_sec -= 1;
+    assert(mali_bionic_pthread_mutex_lock(&tmu) == 0);
+    assert(mali_bionic_pthread_cond_timedwait(&tcond, &tmu, &past) == ETIMEDOUT);
+    assert(mali_bionic_pthread_mutex_unlock(&tmu) == 0);
+}
+
+} // namespace
+
+int main() {
+    mali_bionic_runtime_reset_stats();
+    testStubDsl();
+    testCoreBionicShims();
+
+    g_sync.guard_before_mu = kGuardCanary;
+    g_sync.pad_after_mu = 0xCAFEBABEU;
+    g_sync.guard_after_mu = kGuardCanary;
+    g_sync.pad_after_cond = 0xBEEF1234U;
+    g_sync.guard_after_cond = kGuardCanary;
+    g_sync.guard_end = kGuardCanary;
+    g_sync.shared_counter = 0;
+    g_sync.produced_items = 0;
+    g_sync.consumed_items = 0;
+    g_sync.stop_consumers = false;
+    g_sync.once_ctrl = 0;
+
+    assert(mali_bionic_pthread_mutex_init(&g_sync.mutex, nullptr) == 0);
+    assert(mali_bionic_pthread_cond_init(&g_sync.cond, nullptr) == 0);
+    assert(mali_bionic_pthread_rwlock_init(&g_sync.rwlock, nullptr) == 0);
+    assert(mali_bionic_pthread_key_create(&g_sync.tls_key, 0) == 0);
+    mali_bionic_set_guest_dispatcher(nullptr); // direct C++ guest function callback
+
+    constexpr int kNumThreads = 8;
+    uint64_t tids[kNumThreads] = {};
+    for (int i = 0; i < kNumThreads; ++i) {
+        int rc = mali_bionic_pthread_create(
+            &tids[i], nullptr, reinterpret_cast<uint64_t>(&guestWorkerThread), static_cast<uint64_t>(i));
+        assert(rc == 0);
+    }
+
+    for (int i = 0; i < kNumThreads; ++i) {
+        uint64_t rv = 0;
+        assert(mali_bionic_pthread_join(tids[i], &rv) == 0);
+        assert(rv == 0x5000ULL + static_cast<uint64_t>(i));
+    }
+
+    checkGuards(g_sync);
+    assert(g_sync.shared_counter == kNumThreads * 5000LL);
+    assert(g_sync.produced_items == (kNumThreads / 2) * 200LL);
+    assert(g_sync.consumed_items == (kNumThreads / 2) * 200LL);
+    assert(g_sync.once_runs.load() == 1);
+
+    assert(mali_bionic_pthread_key_delete(g_sync.tls_key) == 0);
+    assert(mali_bionic_pthread_mutex_destroy(&g_sync.mutex) == 0);
+    assert(mali_bionic_pthread_cond_destroy(&g_sync.cond) == 0);
+    assert(mali_bionic_pthread_rwlock_destroy(&g_sync.rwlock) == 0);
+
+    MaliBionicRuntimeStats stats{};
+    mali_bionic_runtime_get_stats(&stats);
+    std::printf(
+        "[PASS] test_bionic_runtime_mt (8 guest threads, counter=%lld, items=%lld, "
+        "locks=%llu, contentions=%llu, cond_waits=%llu, cond_wakes=%llu, dsl_entries=%zu, 0 races / 0 guard corruption)\n",
+        static_cast<long long>(g_sync.shared_counter),
+        static_cast<long long>(g_sync.consumed_items),
+        static_cast<unsigned long long>(stats.mutex_locks),
+        static_cast<unsigned long long>(stats.mutex_contentions),
+        static_cast<unsigned long long>(stats.cond_waits),
+        static_cast<unsigned long long>(stats.cond_wakes),
+        mali_bionic::BionicStubRegistry::defaultRegistry().size());
+    return 0;
+}

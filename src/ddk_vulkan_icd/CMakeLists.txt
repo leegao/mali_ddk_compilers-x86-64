@@ -7,8 +7,19 @@
 # `libmali_kbase_emu` stays completely decoupled from this repository.
 
 option(MALI_VULKAN_ICD_AOT_FULL
-    "Lift the full 456-entrypoint Vulkan 1.3 surface of libGLES_mali.so via bionic2llvm (omits --cmpbe-only)"
+    "Lift the full 456-entrypoint Vulkan 1.3 closure via bionic2llvm --plugin=ddk_vulkan_icd into r54p3_vk_uapi.o and r54p3_vk_direct.o (no JIT)"
     OFF)
+
+option(MALI_VULKAN_ICD_AOT_SEED
+    "Lift the compact panthor2kbase Vulkan ICD seed profile (aot_seeds_vulkan_icd.txt) into r54p3_vk_uapi.o and r54p3_vk_direct.o (fast CI/local with JIT fallback)"
+    OFF)
+
+set(MALI_VULKAN_ICD_DDK_SO "${MALI_DDK_LIB}" CACHE FILEPATH
+    "Path to the target libGLES_mali.so used when lifting Vulkan ICD AOT objects")
+set(MALI_VULKAN_ICD_SEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_vulkan_icd.txt" CACHE FILEPATH
+    "Seed file used when MALI_VULKAN_ICD_AOT_SEED=ON")
+set(MALI_VULKAN_ICD_LIFT_JOBS 4 CACHE STRING "Parallel workers for bionic2llvm --lift-so on Vulkan ICD")
+set(MALI_VULKAN_ICD_COMPILE_JOBS 8 CACHE STRING "Parallel workers for bionic2llvm --compile-ll-dir on Vulkan ICD")
 
 add_library(mali_kbase_emu_stub SHARED
     test_stub/libmali_kbase_emu_stub.c
@@ -24,14 +35,66 @@ target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 
+set(VK_AOT_UAPI_OBJ "")
+set(VK_AOT_DIRECT_OBJ "")
+
+if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VULKAN_ICD_DDK_SO}")
+    set(VK_AOT_UAPI_DIR "${CMAKE_CURRENT_BINARY_DIR}/vk_aot_uapi")
+    set(VK_AOT_DIRECT_DIR "${CMAKE_CURRENT_BINARY_DIR}/vk_aot_direct")
+    set(VK_AOT_UAPI_OBJ "${VK_AOT_UAPI_DIR}/r54p3_vk_uapi.o")
+    set(VK_AOT_DIRECT_OBJ "${VK_AOT_DIRECT_DIR}/r54p3_vk_direct.o")
+    file(MAKE_DIRECTORY "${VK_AOT_UAPI_DIR}" "${VK_AOT_DIRECT_DIR}")
+
+    if(MALI_VULKAN_ICD_AOT_FULL)
+        set(_vk_closure_args --closure-mode full --no-instrument-calls --no-debug-info)
+        set(_vk_mode_label "full closure (no-JIT)")
+    else()
+        set(_vk_closure_args --closure-mode minimal --closure-depth 2 --seed-file "${MALI_VULKAN_ICD_SEED_FILE}")
+        set(_vk_mode_label "seeded closure (aot_seeds_vulkan_icd.txt)")
+    endif()
+
+    add_custom_command(
+        OUTPUT "${VK_AOT_UAPI_OBJ}"
+        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS}
+                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
+                --plugin=ddk_vulkan_icd --backend-mode=uapi
+                ${_vk_closure_args} --emit-ll-only
+        COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
+                "${VK_AOT_UAPI_DIR}/aot_ll_manifest.txt" "${VK_AOT_UAPI_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
+        DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
+        COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, UAPI_PASSTHROUGH] -> ${VK_AOT_UAPI_OBJ}"
+    )
+
+    add_custom_command(
+        OUTPUT "${VK_AOT_DIRECT_OBJ}"
+        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS}
+                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_DIRECT_DIR}"
+                --plugin=ddk_vulkan_icd --backend-mode=kbase_direct
+                ${_vk_closure_args} --emit-ll-only
+        COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
+                "${VK_AOT_DIRECT_DIR}/aot_ll_manifest.txt" "${VK_AOT_DIRECT_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
+        DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
+        COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, KBASE_EMU_DIRECT] -> ${VK_AOT_DIRECT_OBJ}"
+    )
+
+    add_custom_target(mali_vulkan_icd_full_aot DEPENDS "${VK_AOT_UAPI_OBJ}" "${VK_AOT_DIRECT_OBJ}")
+endif()
+
 set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/elf_callgraph.cpp"
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
 )
 
-function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_libs)
-    add_library(${target_name} SHARED ${DDK_VULKAN_ICD_COMMON_SRCS})
+function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_libs lifted_obj)
+    set(_srcs ${DDK_VULKAN_ICD_COMMON_SRCS})
+    if(lifted_obj)
+        list(APPEND _srcs "${lifted_obj}")
+        if(BIONIC_RUNTIME_HELPERS_OBJ)
+            list(APPEND _srcs "${BIONIC_RUNTIME_HELPERS_OBJ}")
+        endif()
+    endif()
+    add_library(${target_name} SHARED ${_srcs})
     set_target_properties(${target_name} PROPERTIES
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED ON
@@ -41,6 +104,12 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     target_compile_definitions(${target_name} PRIVATE
         MALI_VK_BACKEND_MODE=${backend_mode_macro}
     )
+    if(lifted_obj)
+        target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_LIFTED_AOT=1)
+        if(TARGET bionic_runtime_helpers)
+            add_dependencies(${target_name} bionic_runtime_helpers)
+        endif()
+    endif()
     target_include_directories(${target_name} PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
@@ -63,8 +132,18 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     endif()
 endfunction()
 
-add_mali_vulkan_icd_variant(mali_r54p3_vulkan_icd_uapi MALI_VK_BACKEND_UAPI_PASSTHROUGH "")
-add_mali_vulkan_icd_variant(mali_r54p3_vulkan_icd_kbase_direct MALI_VK_BACKEND_KBASE_EMU_DIRECT "mali_kbase_emu_stub")
+add_mali_vulkan_icd_variant(
+    mali_r54p3_vulkan_icd_uapi
+    MALI_VK_BACKEND_UAPI_PASSTHROUGH
+    ""
+    "${VK_AOT_UAPI_OBJ}"
+)
+add_mali_vulkan_icd_variant(
+    mali_r54p3_vulkan_icd_kbase_direct
+    MALI_VK_BACKEND_KBASE_EMU_DIRECT
+    "mali_kbase_emu_stub"
+    "${VK_AOT_DIRECT_OBJ}"
+)
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_uapi.x86_64.json" CONTENT
 "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>\",\n    \"api_version\": \"1.3.250\"\n  }\n}\n"
@@ -72,23 +151,6 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_uapi.x86_64.jso
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_kbase_direct.x86_64.json" CONTENT
 "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"$<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct>\",\n    \"api_version\": \"1.3.250\"\n  }\n}\n"
 )
-
-if(MALI_VULKAN_ICD_AOT_FULL AND EXISTS "${MALI_DDK_LIB}")
-    set(VK_AOT_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/vk_aot_gen")
-    set(VK_AOT_OBJ "${VK_AOT_GEN_DIR}/r54p3_vulkan_full_lifted.o")
-    file(MAKE_DIRECTORY "${VK_AOT_GEN_DIR}")
-    add_custom_command(
-        OUTPUT "${VK_AOT_OBJ}"
-        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=4
-                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_DDK_LIB}" "${VK_AOT_GEN_DIR}"
-                --closure-mode full --hook-Vulkan-calls --emit-ll-only
-        COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
-                "${VK_AOT_GEN_DIR}/aot_ll_manifest.txt" "${VK_AOT_OBJ}" -j 8
-        DEPENDS bionic2llvm "${MALI_DDK_LIB}"
-        COMMENT "Lifting full 456-entrypoint Vulkan 1.3 surface -> ${VK_AOT_OBJ}"
-    )
-    add_custom_target(mali_vulkan_icd_full_aot DEPENDS "${VK_AOT_OBJ}")
-endif()
 
 add_executable(test_ddk_vulkan_icd tests/test_ddk_vulkan_icd.cpp)
 set_target_properties(test_ddk_vulkan_icd PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)

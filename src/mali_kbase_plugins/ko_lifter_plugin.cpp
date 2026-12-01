@@ -297,10 +297,16 @@ bool KoLifterPlugin::tryLiftInstruction(LifterEmitContext &ctx, const DecodedAAr
     }
 
     if (inst.kind == AArch64OpcodeKind::Brk) {
+        stats_.brk_traps++;
+        // On ARM64 Linux, WARN_ON() emits `brk #0x800` (BUG_BRK_IMM) followed
+        // by continuation instructions (`b ...`) inside the same function; the
+        // kernel trap handler advances PC+4 and continues execution.
+        if ((inst.pc + 4) < ctx.end_addr) {
+            return true;
+        }
         flushPendingInsnCount(ctx);
         B.CreateBr("exit_ret", ctx.end_addr);
         terminated = true;
-        stats_.brk_traps++;
         return true;
     }
 

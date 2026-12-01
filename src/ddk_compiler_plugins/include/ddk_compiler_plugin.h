@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "lifting/foreign_function_registry.h"
 #include "lifting/lifter_plugin.h"
@@ -11,8 +12,9 @@ namespace mali_bionic {
 
 /**
  * Lifting policy plugin for DDK offline shader compilers (`cmpbe` slice of
- * `libGLES_mali.so`). Isolates compiler-specific closure filtering, pass-hook
- * instrumentation, and no-op kbase FFI policy away from generic `bionic2llvm`.
+ * `libGLES_mali.so`). Isolates compiler-specific closure filtering, wrapper
+ * roots, pass-hook instrumentation, and no-op kbase FFI policy away from
+ * generic `bionic2llvm`.
  */
 class DdkCompilerLifterPlugin final : public AArch64LifterPlugin {
 public:
@@ -35,6 +37,12 @@ public:
 
     /** Returns true when `symbol_name` belongs to the `cmpbe` compiler root set. */
     static bool isCompilerRootSymbol(const std::string &symbol_name);
+
+    /** Returns the `cmpbe_*` seed & AOT wrapper symbols owned by the compiler plugin. */
+    static std::vector<std::string> compilerSeedSymbols();
+
+    /** Returns the symbol used to auto-detect the compiler context `malloc` offset. */
+    static std::string ctxMallocProbeSymbol();
 
 private:
     Options opts_;

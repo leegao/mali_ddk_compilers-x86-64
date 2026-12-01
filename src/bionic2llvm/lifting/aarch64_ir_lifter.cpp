@@ -88,7 +88,7 @@ AArch64ToLLVMIRLiftingPass::AArch64ToLLVMIRLiftingPass(const ELF64LoaderAndCallG
           instrument_calls(inst_calls),
           owned_image_view_(std::make_unique<SoGuestImageView>(ld)),
           owned_foreign_reg_(std::make_unique<ForeignFunctionRegistry>(
-              ForeignFunctionRegistry::forBionicSo(ld.closure_plts, plt_idx))) {
+              ForeignFunctionRegistry::forBionicSo(ld.closure_plts, plt_idx, &config.plt_symbol_overrides))) {
         image_view = owned_image_view_.get();
         foreign_reg = owned_foreign_reg_.get();
         stats.total_functions = static_cast<int>(ld.closure_funcs.size());
@@ -1255,6 +1255,26 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAA
                 else if (opcode2 == 0x0AU) res = builder.CreateAShr(ty_t, n, sh_amt);
                 else res = builder.CreateCall(ty_t, "llvm.fshr." + ty, {n, n, sh_amt}, "shv", IROpTag::RawIR);
                 storeGpr(rd, res, is64);
+            } else if (opcode2 >= 0x10U && opcode2 <= 0x17U) { // CRC32{,C}{B,H,W,X}
+                const bool is_crc32c = (opcode2 & 4U) != 0;
+                const unsigned sz = opcode2 & 3U; // 0=B(8), 1=H(16), 2=W(32), 3=X(64)
+                const unsigned nbits = 8U << sz;
+                const uint32_t poly = is_crc32c ? 0x82f63b78U : 0xedb88320U;
+                IRValue crc = loadGpr(rn, false);
+                IRValue data = loadGpr(rm, sz == 3U);
+                for (unsigned b = 0; b < nbits; ++b) {
+                    IRValue dbit = (sz == 3U)
+                        ? builder.binop("lshr", IRType::Int64, data, IRValue::imm(IRType::Int64, b), "crc_db")
+                        : builder.binop("lshr", IRType::Int32, data, IRValue::imm(IRType::Int32, b), "crc_db");
+                    IRValue dbit32 = (sz == 3U) ? builder.cast("trunc", dbit, IRType::Int32, "crc_dt") : dbit;
+                    IRValue x = builder.binop("xor", IRType::Int32, crc, dbit32, "crc_x");
+                    IRValue lsb = builder.binop("and", IRType::Int32, x, IRValue::imm(IRType::Int32, 1), "crc_lsb");
+                    IRValue is1 = builder.icmp("ne", IRType::Int32, lsb, IRValue::imm(IRType::Int32, 0), "crc_is1");
+                    IRValue shr = builder.binop("lshr", IRType::Int32, crc, IRValue::imm(IRType::Int32, 1), "crc_sh");
+                    IRValue xpoly = builder.binop("xor", IRType::Int32, shr, IRValue::imm(IRType::Int32, poly), "crc_xp");
+                    crc = builder.select(IRType::Int32, is1, xpoly, shr, "crc_nx");
+                }
+                storeGpr(rd, crc, false);
             }
             return true;
         }
@@ -1705,6 +1725,12 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
         }
         for (const auto &sym : plt_syms) {
             M.extra_decls.push_back("declare void @llvm.mali.bionic.plt64." + sym + "(ptr)");
+        }
+        std::set<std::string> direct_host_syms;
+        for (const auto &ov : cfg.plt_symbol_overrides) {
+            if (direct_host_syms.insert(ov.second).second) {
+                M.extra_decls.push_back("declare void @llvm.bionic2llvm.direct_host." + ov.second + "(ptr)");
+            }
         }
         if (plt_index_map && !plt_index_map->empty()) {
             M.global_defs.push_back("@" + cfg.plt_table_name + " = external global ptr, align 8");

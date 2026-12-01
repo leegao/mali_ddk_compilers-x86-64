@@ -30,4 +30,23 @@ bool DdkCompilerLifterPlugin::isCompilerRootSymbol(const std::string &symbol_nam
            symbol_name.find("mali_compiler") != std::string::npos;
 }
 
+std::vector<std::string> DdkCompilerLifterPlugin::compilerSeedSymbols() {
+    return {
+        "cmpbe_v2_deserialize_MBS2_to_C",
+        "cmpbe_v2_init_options",
+        "cmpbe_v2_set_option_value",
+        "cmpbe_v2_free_compilation_result",
+        "cmpbe_v2_compile_multiple_shaders",
+        "cmpbe_v2_compile_single_shader",
+        "cmpbe_blend_shadergen_generate_shader",
+        "cmpbep_v2_get_variant_info",
+        "cmpbe_has_robustness",
+        "cmpbep_shutdown_llvm",
+    };
+}
+
+std::string DdkCompilerLifterPlugin::ctxMallocProbeSymbol() {
+    return "cmpbe_v2_deserialize_MBS2_to_C";
+}
+
 } // namespace mali_bionic

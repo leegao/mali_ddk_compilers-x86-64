@@ -165,6 +165,140 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats) {
                 }
                 std::string name(cname, nameLen);
 
+                const std::string p_direct = "llvm.bionic2llvm.direct_host.";
+                if (name.rfind(p_direct, 0) == 0) {
+                    std::string host_sym = name.substr(p_direct.size());
+                    LLVMPositionBuilderBefore(B, inst);
+                    LLVMValueRef cpu = LLVMGetArgOperand(inst, 0);
+                    LLVMTypeRef i32Ty = LLVMInt32TypeInContext(C);
+
+                    auto call6_i64 = [&](const char *sym_name, int nargs, bool is_vararg) {
+                        std::vector<LLVMTypeRef> ptys(nargs, i64Ty);
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, sym_name, i64Ty, ptys, is_vararg);
+                        LLVMTypeRef fty = LLVMFunctionType(i64Ty, ptys.empty() ? nullptr : ptys.data(),
+                                                           static_cast<unsigned>(ptys.size()), is_vararg ? 1 : 0);
+                        std::vector<LLVMValueRef> args;
+                        args.reserve(nargs);
+                        for (int a = 0; a < nargs; ++a) args.push_back(loadReg64(cpu, static_cast<unsigned>(a)));
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args.empty() ? nullptr : args.data(),
+                                                          static_cast<unsigned>(args.size()), "");
+                        storeReg64(cpu, 0, res);
+                    };
+
+                    if (host_sym == "mali_kbase_backend_open" || host_sym == "open") {
+                        LLVMValueRef x0 = LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, "");
+                        LLVMValueRef x1 = LLVMBuildTrunc(B, loadReg64(cpu, 1), i32Ty, "");
+                        LLVMValueRef x2 = LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, "");
+                        bool is_va = (host_sym == "open");
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i32Ty,
+                                                                  is_va ? std::vector<LLVMTypeRef>{ptrTy, i32Ty}
+                                                                        : std::vector<LLVMTypeRef>{ptrTy, i32Ty, i32Ty},
+                                                                  is_va);
+                        LLVMTypeRef p_fixed[3] = {ptrTy, i32Ty, i32Ty};
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, is_va ? 2 : 3, is_va ? 1 : 0);
+                        LLVMValueRef args[3] = {x0, x1, x2};
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "openat") {
+                        LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
+                        LLVMValueRef x1 = LLVMBuildIntToPtr(B, loadReg64(cpu, 1), ptrTy, "");
+                        LLVMValueRef x2 = LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, "");
+                        LLVMValueRef x3 = LLVMBuildTrunc(B, loadReg64(cpu, 3), i32Ty, "");
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, "openat", i32Ty, {i32Ty, ptrTy, i32Ty}, true);
+                        LLVMTypeRef p_fixed[3] = {i32Ty, ptrTy, i32Ty};
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, 3, 1);
+                        LLVMValueRef args[4] = {x0, x1, x2, x3};
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 4, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_close" || host_sym == "close") {
+                        LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i32Ty, {i32Ty});
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, &i32Ty, 1, 0);
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, &x0, 1, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_ioctl" || host_sym == "ioctl") {
+                        LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
+                        LLVMValueRef x1 = loadReg64(cpu, 1);
+                        LLVMValueRef x2 = LLVMBuildIntToPtr(B, loadReg64(cpu, 2), ptrTy, "");
+                        bool is_va = (host_sym == "ioctl");
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i32Ty,
+                                                                  is_va ? std::vector<LLVMTypeRef>{i32Ty, i64Ty}
+                                                                        : std::vector<LLVMTypeRef>{i32Ty, i64Ty, ptrTy},
+                                                                  is_va);
+                        LLVMTypeRef p_fixed[3] = {i32Ty, i64Ty, ptrTy};
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, is_va ? 2 : 3, is_va ? 1 : 0);
+                        LLVMValueRef args[3] = {x0, x1, x2};
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_mmap" || host_sym == "mmap") {
+                        LLVMValueRef args[6] = {
+                            LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            loadReg64(cpu, 1),
+                            LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, ""),
+                            LLVMBuildTrunc(B, loadReg64(cpu, 3), i32Ty, ""),
+                            LLVMBuildTrunc(B, loadReg64(cpu, 4), i32Ty, ""),
+                            loadReg64(cpu, 5),
+                        };
+                        LLVMTypeRef ptys[6] = {ptrTy, i64Ty, i32Ty, i32Ty, i32Ty, i64Ty};
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), ptrTy,
+                                                                  {ptrTy, i64Ty, i32Ty, i32Ty, i32Ty, i64Ty});
+                        LLVMTypeRef fty = LLVMFunctionType(ptrTy, ptys, 6, 0);
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 6, "");
+                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_munmap" || host_sym == "munmap") {
+                        LLVMValueRef args[2] = {
+                            LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            loadReg64(cpu, 1),
+                        };
+                        LLVMTypeRef ptys[2] = {ptrTy, i64Ty};
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i32Ty, {ptrTy, i64Ty});
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, ptys, 2, 0);
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 2, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_poll" || host_sym == "poll") {
+                        LLVMValueRef args[3] = {
+                            LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            loadReg64(cpu, 1),
+                            LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, ""),
+                        };
+                        LLVMTypeRef ptys[3] = {ptrTy, i64Ty, i32Ty};
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i32Ty, {ptrTy, i64Ty, i32Ty});
+                        LLVMTypeRef fty = LLVMFunctionType(i32Ty, ptys, 3, 0);
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
+                        storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                    } else if (host_sym == "mali_kbase_backend_read" || host_sym == "read") {
+                        LLVMValueRef args[3] = {
+                            LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, ""),
+                            LLVMBuildIntToPtr(B, loadReg64(cpu, 1), ptrTy, ""),
+                            loadReg64(cpu, 2),
+                        };
+                        LLVMTypeRef ptys[3] = {i32Ty, ptrTy, i64Ty};
+                        LLVMValueRef fn_ref = getOrCreateFunction(M, host_sym.c_str(), i64Ty, {i32Ty, ptrTy, i64Ty});
+                        LLVMTypeRef fty = LLVMFunctionType(i64Ty, ptys, 3, 0);
+                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
+                        storeReg64(cpu, 0, res);
+                    } else if (host_sym == "mali_kbase_backend_dmabuf_create" ||
+                               host_sym == "mali_kbase_uapi_hook_CreateDmabufHeapAllocator") {
+                        call6_i64(host_sym.c_str(), 0, false);
+                    } else if (host_sym == "mali_kbase_backend_dmabuf_alloc" ||
+                               host_sym == "mali_kbase_uapi_hook_DmabufHeapAlloc2") {
+                        call6_i64(host_sym.c_str(), 5, false);
+                    } else if (host_sym == "mali_kbase_backend_sync_wait" ||
+                               host_sym == "mali_kbase_uapi_hook_sync_wait") {
+                        call6_i64(host_sym.c_str(), 2, false);
+                    } else if (host_sym == "mali_kbase_backend_sync_merge" ||
+                               host_sym == "mali_kbase_uapi_hook_sync_merge") {
+                        call6_i64(host_sym.c_str(), 3, false);
+                    } else {
+                        call6_i64(host_sym.c_str(), 6, false);
+                    }
+                    LLVMInstructionEraseFromParent(inst);
+                    stats.kbase_uapi_lowered++;
+                    stats.bionic_plt_lowered++;
+                    inst = nextInst;
+                    continue;
+                }
+
                 const std::string p64 = "llvm.mali.bionic.plt64.";
                 if (name.rfind(p64, 0) == 0) {
                     std::string sym = name.substr(p64.size());

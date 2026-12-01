@@ -775,3 +775,113 @@ void *vk_icdGetPhysicalDeviceProcAddr(void *instance, const char *pName) {
 }
 
 } // extern "C"
+
+extern "C" {
+
+// UAPI passthrough hooks for Android DMA-BUF / sync_file calls lowered by
+// `bionic2llvm --plugin=ddk_vulkan_icd --backend-mode=uapi`. Marked weak so
+// external LD_PRELOAD interposers or host runtimes can override them cleanly.
+__attribute__((visibility("default"), weak))
+uint64_t mali_kbase_uapi_hook_CreateDmabufHeapAllocator(void) {
+    const MaliKbaseBackendOps *ops = activeBackend();
+    if (ops && ops->dmabuf_create_allocator) return ops->dmabuf_create_allocator();
+    return 1ULL;
+}
+
+__attribute__((visibility("default"), weak))
+int mali_kbase_uapi_hook_DmabufHeapAlloc2(uint64_t allocator,
+                                          const char *heap,
+                                          size_t len,
+                                          unsigned int fd_flags,
+                                          uint64_t heap_flags) {
+    const MaliKbaseBackendOps *ops = activeBackend();
+    if (ops && ops->dmabuf_alloc) {
+        return ops->dmabuf_alloc(allocator, heap, len, fd_flags, heap_flags);
+    }
+    return -1;
+}
+
+__attribute__((visibility("default"), weak))
+int mali_kbase_uapi_hook_sync_wait(int fd, int timeout_ms) {
+    const MaliKbaseBackendOps *ops = activeBackend();
+    if (ops && ops->sync_wait) return ops->sync_wait(fd, timeout_ms);
+    return 0;
+}
+
+__attribute__((visibility("default"), weak))
+int mali_kbase_uapi_hook_sync_merge(const char *name, int fd1, int fd2) {
+    const MaliKbaseBackendOps *ops = activeBackend();
+    if (ops && ops->sync_merge) return ops->sync_merge(name, fd1, fd2);
+    return fd1;
+}
+
+// Weak AOT runtime bridge symbols so `r54p3_vk_uapi.o` and `r54p3_vk_direct.o`
+// link cleanly into `libmali_r54p3_vulkan_icd_{uapi,kbase_direct}.so` with
+// zero unresolved symbols even without the standalone compiler runtime.
+typedef void (*MaliVkPltFn)(AOTCPUState *cpu);
+
+__attribute__((visibility("default"), weak))
+MaliVkPltFn g_aot_plt_table[1024] = {};
+
+__attribute__((visibility("default"), weak))
+void *__mali_guest_malloc(size_t sz) {
+    return std::calloc(1, sz ? sz : 16);
+}
+
+__attribute__((visibility("default"), weak))
+void *__mali_guest_calloc(size_t n, size_t sz) {
+    return std::calloc(n ? n : 1, sz ? sz : 1);
+}
+
+__attribute__((visibility("default"), weak))
+void *__mali_guest_realloc(void *ptr, size_t sz) {
+    return std::realloc(ptr, sz ? sz : 16);
+}
+
+__attribute__((visibility("default"), weak))
+void *__mali_guest_aligned_alloc(size_t sz, size_t align) {
+    if (align < sizeof(void *)) align = sizeof(void *);
+    void *p = nullptr;
+    if (posix_memalign(&p, align, sz ? sz : 16) != 0) return nullptr;
+    if (p) std::memset(p, 0, sz ? sz : 16);
+    return p;
+}
+
+__attribute__((visibility("default"), weak))
+void __mali_guest_free(uint64_t addr) {
+    if (addr >= 0x10000ULL) std::free(reinterpret_cast<void *>(addr));
+}
+
+__attribute__((visibility("default"), weak))
+int64_t __mali_cxa_guard_acquire(uint64_t guard_va) {
+    auto *g = reinterpret_cast<volatile uint8_t *>(guard_va);
+    if (!g || *g != 0) return 0;
+    return 1;
+}
+
+__attribute__((visibility("default"), weak))
+void __mali_cxa_guard_release(uint64_t guard_va) {
+    auto *g = reinterpret_cast<volatile uint8_t *>(guard_va);
+    if (g) *g = 1;
+}
+
+__attribute__((visibility("default"), weak))
+uint64_t __mali_unhandled_plt_stub(AOTCPUState * /*cpu*/) {
+    return 0;
+}
+
+__attribute__((visibility("default"), weak))
+void mali_jit_dispatch(AOTCPUState *cpu, uint64_t /*target_va*/) {
+    if (cpu) cpu->x[0] = 0;
+}
+
+__attribute__((visibility("default"), weak))
+void aot_so_trace_fn_enter(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
+
+__attribute__((visibility("default"), weak))
+void aot_so_trace_fn_exit(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
+
+} // extern "C"
+
+extern "C" __attribute__((visibility("default"), weak))
+void aot_so_warn_jt_miss(uint64_t /*fn_pc*/, uint64_t /*br_pc*/, uint64_t /*target_va*/) {}

@@ -9,6 +9,8 @@
 #include "lowering/bionic_llvm_passes.h"
 #include "lifting/elf_callgraph.h"
 #include "lifting/lifter_config.h"
+#include "ddk_compiler_plugin.h"
+#include "ddk_vulkan_icd_plugin.h"
 #include "mali_jit_api.h"
 #include "llvm_backend.hpp"
 #include "llvm_ir.hpp"
@@ -318,6 +320,8 @@ int mali_llvm_passes_main(int argc, char **argv) {
 
         std::string soPath = argv[2];
         std::string outDir = argv[3];
+        std::string plugin_name = "default";
+        std::string backend_mode_str = "default";
 
         for (int i = 4; i < argc; ++i) {
             if (std::strcmp(argv[i], "--closure-mode") == 0 && i + 1 < argc) {
@@ -336,24 +340,57 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 cfg.bootstrap_seeds_file = argv[++i];
             } else if (std::strncmp(argv[i], "--bootstrap-seeds=", 18) == 0) {
                 cfg.bootstrap_seeds_file = argv[i] + 18;
-            } else if (std::strcmp(argv[i], "--cmpbe-only") == 0 ||
-                       std::strcmp(argv[i], "--plugin=ddk_compiler") == 0) {
-                cfg.cmpbe_only = true;
+            } else if (std::strcmp(argv[i], "--plugin=ddk_compiler") == 0 ||
+                       std::strcmp(argv[i], "--cmpbe-only") == 0) {
+                plugin_name = "ddk_compiler";
             } else if (std::strcmp(argv[i], "--plugin=ddk_vulkan_icd") == 0) {
-                cfg.cmpbe_only = false;
+                plugin_name = "ddk_vulkan_icd";
             } else if (std::strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) {
-                const char *pname = argv[++i];
-                cfg.cmpbe_only = (std::strcmp(pname, "ddk_compiler") == 0);
+                plugin_name = argv[++i];
+            } else if (std::strcmp(argv[i], "--backend-mode") == 0 && i + 1 < argc) {
+                backend_mode_str = argv[++i];
+            } else if (std::strncmp(argv[i], "--backend-mode=", 15) == 0) {
+                backend_mode_str = argv[i] + 15;
+            } else if (std::strcmp(argv[i], "--out-obj-name") == 0 && i + 1 < argc) {
+                cfg.out_obj_name = argv[++i];
+            } else if (std::strncmp(argv[i], "--out-obj-name=", 15) == 0) {
+                cfg.out_obj_name = argv[i] + 15;
             }
         }
 
-        printf("[LLVM Pass 1] ELF64LoaderAndCallGraphPass (%s): %s\n", cfg.prefix.c_str(), soPath.c_str());
+        if (plugin_name == "ddk_compiler") {
+            cfg.include_dispatch_table_roots = false;
+            cfg.extra_seed_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
+            cfg.extra_wrapper_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
+            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+        } else if (plugin_name == "ddk_vulkan_icd") {
+            cfg.include_dispatch_table_roots = true;
+            cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+            cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+            DdkVulkanIcdLifterPlugin::Options vk_opts;
+            vk_opts.backend_mode = (backend_mode_str == "uapi" || backend_mode_str == "uapi_passthrough")
+                                       ? VulkanBackendLoweringMode::UapiPassthrough
+                                       : VulkanBackendLoweringMode::KbaseEmuDirect;
+            DdkVulkanIcdLifterPlugin vk_plugin(vk_opts);
+            cfg.plt_symbol_overrides = vk_plugin.buildPltOverrides();
+        } else if (!is_libcpp) {
+            cfg.include_dispatch_table_roots = true;
+            cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+            cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+        }
+
+        printf("[LLVM Pass 1] ELF64LoaderAndCallGraphPass (%s, plugin=%s, backend=%s): %s\n",
+               cfg.prefix.c_str(), plugin_name.c_str(), backend_mode_str.c_str(), soPath.c_str());
         ELF64LoaderAndCallGraphPass loader;
         loader.closure_mode = cfg.closure_mode;
         loader.closure_depth = cfg.closure_depth;
         loader.seed_file = cfg.seed_file;
         loader.bootstrap_seeds_file = cfg.bootstrap_seeds_file;
-        loader.cmpbe_only = cfg.cmpbe_only;
+        loader.include_dispatch_table_roots = cfg.include_dispatch_table_roots;
+        loader.extra_seed_symbols = cfg.extra_seed_symbols;
+        loader.ctx_malloc_probe_symbol = cfg.ctx_malloc_probe_symbol;
         if (!loader.run(soPath, cfg.image_base, cfg.seed_all_dynsyms)) {
             fprintf(stderr, "Failed to load 64-bit ELF64 AArch64 binary: %s\n", soPath.c_str());
             return 1;
@@ -397,7 +434,9 @@ int mali_llvm_passes_main(int argc, char **argv) {
         // Build deterministic PLT dispatch table index map (0..N-1) for all non-hot PLT imports
         std::set<std::string> non_hot_syms;
         for (const auto &kv : loader.closure_plts) {
-            if (!isHotInlinePltSym(kv.second)) non_hot_syms.insert(kv.second);
+            if (!isHotInlinePltSym(kv.second) && !cfg.plt_symbol_overrides.count(kv.second)) {
+                non_hot_syms.insert(kv.second);
+            }
         }
         std::map<std::string, size_t> plt_index_map;
         std::vector<std::string> plt_index_list;
@@ -505,7 +544,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
         size_t chunk_limit_bytes = chunk_mb * 1024ULL * 1024ULL;
         const char *keep_ll_env = std::getenv("MALI_AOT_KEEP_LL");
         bool keep_ll = (keep_ll_env && std::strcmp(keep_ll_env, "1") == 0);
-        std::string objPath = outDir + "/" + (is_libcpp ? "r54p3_libcpp_lifted.o" : "r54p3_lifted.o");
+        std::string objPath = outDir + "/" + (!cfg.out_obj_name.empty() ? cfg.out_obj_name : (is_libcpp ? "r54p3_libcpp_lifted.o" : "r54p3_lifted.o"));
 
         // Remove stale monolithic/chunk artifacts before lifting
         std::remove((outDir + "/mali_mbs2_unopt.ll").c_str());

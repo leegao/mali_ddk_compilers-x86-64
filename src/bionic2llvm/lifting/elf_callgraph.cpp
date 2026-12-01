@@ -637,89 +637,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
         // has a deterministic 398-slot layout across minimal, full, and JIT modes.
         closure_plts = plt_map;
         std::deque<uint64_t> q;
-        for (const char *sym : {
-                "cmpbe_v2_deserialize_MBS2_to_C",
-                "cmpbe_v2_init_options",
-                "cmpbe_v2_set_option_value",
-                "cmpbe_v2_free_compilation_result",
-                "cmpbe_v2_compile_multiple_shaders",
-                "cmpbe_v2_compile_single_shader",
-                "cmpbe_blend_shadergen_generate_shader",
-                "cmpbep_v2_get_variant_info",
-                "cmpbe_has_robustness",
-                "cmpbep_shutdown_llvm",
-                "vk_hal_open",
-                "vkGetInstanceProcAddr",
-                "vkGetDeviceProcAddr",
-                "vkEnumerateInstanceVersion",
-                "vkEnumerateInstanceLayerProperties",
-                "vkEnumerateInstanceExtensionProperties",
-                "vkEnumeratePhysicalDevices",
-                "vkEnumeratePhysicalDeviceGroups",
-                "vkGetPhysicalDeviceProperties",
-                "vkGetPhysicalDeviceFeatures",
-                "vkGetPhysicalDeviceFeatures2",
-                "vkGetPhysicalDeviceMemoryProperties",
-                "vkGetPhysicalDeviceMemoryProperties2",
-                "vkGetPhysicalDeviceQueueFamilyProperties",
-                "vkGetPhysicalDeviceQueueFamilyProperties2",
-                "vkEnumerateDeviceExtensionProperties",
-                "vkEnumerateDeviceLayerProperties",
-                "vkGetDeviceQueue",
-                "vkGetDeviceQueue2",
-                "vkGetBufferMemoryRequirements",
-                "vkGetBufferMemoryRequirements2",
-                "vkGetBufferDeviceAddress",
-                "vkGetImageMemoryRequirements",
-                "vkGetImageMemoryRequirements2",
-                "vkMapMemory",
-                "vkUnmapMemory",
-                "vkResetFences",
-                "vkDestroyFence",
-                "vkDestroyDescriptorSetLayout",
-                "vkDestroyPipelineLayout",
-                "vkCreateShaderModule",
-                "vkDestroyShaderModule",
-                "vkCmdSetBlendConstants",
-                "vkCmdSetDepthBias",
-                "vkCmdSetDepthBounds",
-                "vkCmdSetLineWidth",
-                "vkCmdSetStencilCompareMask",
-                "vkCmdSetStencilReference",
-                "vkCmdSetStencilWriteMask",
-                "mali_gpu_props_get",
-                "kbase_version_check_csf",
-                "kbase_version_check_jm",
-                "kbase_version_check_reserved",
-                "kbase_set_flags",
-                "kbase_job_submit",
-                "kbase_post_term",
-                "kbase_soft_event_update",
-                "kbase_mem_jit_init",
-                "kbase_mem_exec_init",
-                "kbase_mem_alloc",
-                "kbase_mem_free",
-                "kbase_mem_query",
-                "kbase_mem_commit",
-                "kbase_mem_alias",
-                "kbase_mem_import",
-                "kbase_mem_flags_change",
-                "kbase_mem_sync",
-                "kbase_cs_get_glb_iface",
-                "kbase_cs_event_signal",
-                "kbase_cs_queue_register",
-                "kbase_cs_queue_register_ex",
-                "kbase_cs_queue_terminate",
-                "kbase_cs_queue_bind",
-                "kbase_cs_queue_kick",
-                "kbase_cs_queue_group_create",
-                "kbase_cs_queue_group_terminate",
-                "kbase_cs_tiler_heap_init",
-                "kbase_cs_tiler_heap_term",
-                "kbase_kcpu_queue_create",
-                "kbase_kcpu_queue_delete",
-                "kbase_kcpu_queue_enqueue",
-             }) {
+        for (const std::string &sym : extra_seed_symbols) {
             if (addr_by_name.count(sym)) {
                 uint64_t st = findFuncStart(addr_by_name[sym]);
                 q.push_back(st ? st : addr_by_name[sym]);
@@ -749,7 +667,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
                 q.push_back(cand);
             }
         }
-        if (!cmpbe_only) {
+        if (include_dispatch_table_roots) {
             for (const auto &vk_ent : vk_dispatch_entries) {
                 uint64_t faddr = findFuncStart(vk_ent.second);
                 if (faddr == 0) faddr = vk_ent.second;
@@ -809,7 +727,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
                 }
             }
 
-            // 2. Seed core vk*, kbase_*, and cmpbe_* entrypoints up to closure_depth
+            // 2. Seed plugin-supplied root entrypoints up to closure_depth
             for (uint64_t seed_rva : q) {
                 uint64_t fstart = findFuncStart(seed_rva);
                 uint64_t cand = fstart ? fstart : seed_rva;
@@ -1128,8 +1046,8 @@ void ELF64LoaderAndCallGraphPass::loadDwarfDebugLines() {
     }
 
 void ELF64LoaderAndCallGraphPass::detectCtxMallocOffset() {
-        if (!addr_by_name.count("cmpbe_v2_deserialize_MBS2_to_C")) return;
-        uint64_t entry = addr_by_name["cmpbe_v2_deserialize_MBS2_to_C"];
+        if (ctx_malloc_probe_symbol.empty() || !addr_by_name.count(ctx_malloc_probe_symbol)) return;
+        uint64_t entry = addr_by_name[ctx_malloc_probe_symbol];
         const auto &mc_dec = AArch64MCDecoder::instance();
         for (uint64_t off = 0; off < 64; off += 4) {
             const auto d = mc_dec.decode(entry + off, readU32(elf, entry + off));

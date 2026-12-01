@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -31,8 +32,9 @@ enum class VulkanBackendLoweringMode {
 /**
  * Generalization of `DdkCompilerLifterPlugin` to the full 456-entrypoint
  * Vulkan 1.3 ICD surface of `libGLES_mali.so`. Owns ONLY lifting/lowering
- * policy (root discovery filtering and dual-mode UAPI vs `kbase_emu` foreign
- * symbol binding); contains zero emulator or hardware backend logic.
+ * policy (root discovery filtering, wrapper symbols, and dual-mode UAPI vs
+ * `kbase_emu` foreign symbol binding); contains zero emulator or hardware
+ * backend logic.
  */
 class DdkVulkanIcdLifterPlugin final : public AArch64LifterPlugin {
 public:
@@ -51,11 +53,21 @@ public:
      */
     void registerForeignSymbols(ForeignFunctionRegistry &reg) const;
 
+    /**
+     * Builds the guest-PLT -> host-symbol override map passed to `LifterConfig`
+     * so `bionic2llvm` lowers intercepted PLT calls directly to POSIX or
+     * `mali_kbase_backend_*` symbols according to `backendMode()`.
+     */
+    std::map<std::string, std::string> buildPltOverrides() const;
+
     /** Returns the target host symbol name for a guest UAPI/FFI symbol. */
     std::string resolveHostSymbol(const std::string &guest_symbol) const;
 
     /** Lists all canonical UAPI/FFI guest symbols intercepted by this plugin. */
     static std::vector<std::string> interceptedGuestSymbols();
+
+    /** Returns the full Vulkan + kbase + cmpbe seed & wrapper symbol list. */
+    static std::vector<std::string> vulkanSeedSymbols();
 
 private:
     Options opts_;

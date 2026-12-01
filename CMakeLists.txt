@@ -167,9 +167,11 @@ if(LLVM21_LINK_LIBS)
     target_compile_options(bionic2llvm PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(bionic2llvm PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(bionic2llvm PRIVATE ddk_compiler_plugins ddk_vulkan_icd_plugins ${LLVM21_LINK_LIBS} ${_ext_libs})
 
     # 2. libmali_jit.so (runtime fallback JIT)
     add_library(mali_jit SHARED ${BIONIC2LLVM_PASS_SRCS})
@@ -177,10 +179,12 @@ if(LLVM21_LINK_LIBS)
     target_compile_options(mali_jit PRIVATE -O2 -fPIC)
     target_include_directories(mali_jit PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
         "${LLVM21_INC_DIR}"
     )
     target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
-    target_link_libraries(mali_jit PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(mali_jit PRIVATE ddk_compiler_plugins ddk_vulkan_icd_plugins ${LLVM21_LINK_LIBS} ${_ext_libs})
 
     if(LLVM21_RPATH_DIR)
         set_target_properties(bionic2llvm PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")

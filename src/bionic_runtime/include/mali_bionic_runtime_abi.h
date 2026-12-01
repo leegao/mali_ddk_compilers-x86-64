@@ -2,22 +2,41 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
+
+#include "aot_cpu_state.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * Shared Bionic libc / TLS / Android property runtime interface consumed by
- * both `ddk_compiler` (compiler-only slice) and `ddk_vulkan_icd` (full Vulkan
- * driver slice). Keeps libc/Bionic shims out of `bionic2llvm` core and out of
- * external `libmali_kbase_emu`.
+ * Shared Bionic libc / pthread / TLS / Android property runtime interface
+ * consumed by both `ddk_compiler` (compiler-only slice) and `ddk_vulkan_icd`
+ * (full Vulkan driver slice). Keeps Android userspace libc shims out of
+ * `bionic2llvm` core and out of external `libmali_kbase_emu`.
  */
 typedef struct MaliBionicRuntimeStats {
     uint64_t property_queries;
     uint64_t tls_slots_allocated;
     uint64_t dl_lookups;
+    uint64_t mutex_locks;
+    uint64_t mutex_contentions;
+    uint64_t cond_waits;
+    uint64_t cond_wakes;
+    uint64_t threads_created;
+    uint64_t dsl_dispatches;
 } MaliBionicRuntimeStats;
+
+/** Bionic `pthread_mutexattr_settype` constants (AArch64 Android). */
+enum {
+    MALI_BIONIC_PTHREAD_MUTEX_NORMAL = 0,
+    MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE = 1,
+    MALI_BIONIC_PTHREAD_MUTEX_ERRORCHECK = 2,
+};
+
+/** Callback used by `mali_bionic_pthread_create` to enter a lifted guest thread routine. */
+typedef void (*MaliBionicGuestEntryDispatcher)(AOTCPUState *cpu, uint64_t entry_va);
 
 /**
  * Registers or overrides an Android system property (e.g. `debug.mali.*` or
@@ -31,11 +50,97 @@ int mali_bionic_runtime_set_property(const char *key, const char *value);
  */
 int mali_bionic_runtime_get_property(const char *key, char *out_buf, size_t out_cap);
 
+/**
+ * Looks up a property handle (`prop_info*`) compatible with Bionic's
+ * `__system_property_find` / `__system_property_read`. Returns NULL if unset.
+ */
+const void *mali_bionic_runtime_find_property(const char *key);
+
+/** Reads a property previously located by `mali_bionic_runtime_find_property`. */
+int mali_bionic_runtime_read_property(const void *prop_info, char *out_name, char *out_value);
+
 /** Returns cumulative runtime telemetry for diagnostics and tests. */
 void mali_bionic_runtime_get_stats(MaliBionicRuntimeStats *out_stats);
 
 /** Resets runtime telemetry counters. */
 void mali_bionic_runtime_reset_stats(void);
+
+/**
+ * 4-byte Bionic `pthread_mutex_t` over Linux `SYS_futex`.
+ * Touches ONLY the first 4 bytes (`uint32_t`) of `guest_mutex` so forwarding
+ * compact Bionic mutexes never overwrites adjacent guest heap memory.
+ */
+int mali_bionic_pthread_mutexattr_init(uint32_t *guest_attr);
+int mali_bionic_pthread_mutexattr_destroy(uint32_t *guest_attr);
+int mali_bionic_pthread_mutexattr_settype(uint32_t *guest_attr, int type);
+int mali_bionic_pthread_mutexattr_gettype(const uint32_t *guest_attr, int *out_type);
+
+int mali_bionic_pthread_mutex_init(uint32_t *guest_mutex, const uint32_t *guest_attr);
+int mali_bionic_pthread_mutex_destroy(uint32_t *guest_mutex);
+int mali_bionic_pthread_mutex_lock(uint32_t *guest_mutex);
+int mali_bionic_pthread_mutex_trylock(uint32_t *guest_mutex);
+int mali_bionic_pthread_mutex_unlock(uint32_t *guest_mutex);
+
+/**
+ * 4-byte Bionic `pthread_cond_t` over Linux `SYS_futex`.
+ * Uses a 32-bit generation sequence word at offset 0 of `guest_cond`.
+ */
+int mali_bionic_pthread_condattr_init(uint32_t *guest_attr);
+int mali_bionic_pthread_condattr_destroy(uint32_t *guest_attr);
+int mali_bionic_pthread_condattr_setclock(uint32_t *guest_attr, int clock_id);
+int mali_bionic_pthread_condattr_getclock(const uint32_t *guest_attr, int *out_clock_id);
+
+int mali_bionic_pthread_cond_init(uint32_t *guest_cond, const uint32_t *guest_attr);
+int mali_bionic_pthread_cond_destroy(uint32_t *guest_cond);
+int mali_bionic_pthread_cond_wait(uint32_t *guest_cond, uint32_t *guest_mutex);
+int mali_bionic_pthread_cond_timedwait(uint32_t *guest_cond,
+                                       uint32_t *guest_mutex,
+                                       const struct timespec *abstime);
+int mali_bionic_pthread_cond_signal(uint32_t *guest_cond);
+int mali_bionic_pthread_cond_broadcast(uint32_t *guest_cond);
+
+/** 4-byte Bionic `pthread_rwlock_t` and `pthread_once_t` over `SYS_futex`. */
+int mali_bionic_pthread_rwlock_init(uint32_t *guest_rwlock, const void *guest_attr);
+int mali_bionic_pthread_rwlock_destroy(uint32_t *guest_rwlock);
+int mali_bionic_pthread_rwlock_rdlock(uint32_t *guest_rwlock);
+int mali_bionic_pthread_rwlock_wrlock(uint32_t *guest_rwlock);
+int mali_bionic_pthread_rwlock_unlock(uint32_t *guest_rwlock);
+
+int mali_bionic_pthread_once(uint32_t *once_ctrl, uint64_t init_routine_va);
+
+/**
+ * Guest thread bootstrap (`pthread_create` / `join` / `detach` / TLS keys).
+ * Each spawned guest thread receives its own `AOTCPUState`, 1 MiB aligned guest
+ * stack, and 4 KiB `TPIDR_EL0` TLS block (with Bionic stack canary at `+0x28`).
+ */
+void mali_bionic_set_guest_dispatcher(MaliBionicGuestEntryDispatcher fn);
+int mali_bionic_pthread_create(uint64_t *thread_out,
+                               const void *guest_attr,
+                               uint64_t start_routine_va,
+                               uint64_t arg);
+int mali_bionic_pthread_join(uint64_t thread_id, uint64_t *retval_out);
+int mali_bionic_pthread_detach(uint64_t thread_id);
+uint64_t mali_bionic_pthread_self(void);
+uint64_t mali_bionic_current_tpidr_el0(void);
+
+int mali_bionic_pthread_key_create(uint32_t *key_out, uint64_t destructor_va);
+int mali_bionic_pthread_key_delete(uint32_t key);
+int mali_bionic_pthread_setspecific(uint32_t key, uint64_t value);
+uint64_t mali_bionic_pthread_getspecific(uint32_t key);
+
+/** Core Bionic libc shims (ABI-translated where Bionic differs from glibc). */
+int *mali_bionic_errno(void);
+int mali_bionic_clock_gettime(int bionic_clk_id, struct timespec *tp);
+int mali_bionic_prctl(int option,
+                      unsigned long arg2,
+                      unsigned long arg3,
+                      unsigned long arg4,
+                      unsigned long arg5);
+long mali_bionic_sysconf(int bionic_name);
+int mali_bionic_gettid(void);
+
+/** Dispatches a Bionic PLT symbol through the default declarative stub DSL registry. */
+int mali_bionic_dispatch_plt_symbol(const char *symbol_name, AOTCPUState *cpu);
 
 #ifdef __cplusplus
 }

@@ -57,7 +57,9 @@ public:
     int closure_depth = 2;
     std::string seed_file = "";
     std::string bootstrap_seeds_file = "";
-    bool cmpbe_only = false;
+    bool include_dispatch_table_roots = true;
+    std::vector<std::string> extra_seed_symbols;
+    std::string ctx_malloc_probe_symbol;
     size_t seed_file_loaded_count = 0;
     size_t core_seed_count = 0;
     std::string so_path_loaded;

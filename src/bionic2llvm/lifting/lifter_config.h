@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,7 +22,12 @@ struct LifterConfig {
     int closure_depth = 2;
     std::string seed_file = "";
     std::string bootstrap_seeds_file = "";
-    bool cmpbe_only = false;
+    bool include_dispatch_table_roots = true;
+    std::vector<std::string> extra_seed_symbols;
+    std::vector<std::string> extra_wrapper_symbols;
+    std::string ctx_malloc_probe_symbol;
+    std::map<std::string, std::string> plt_symbol_overrides;
+    std::string out_obj_name;
     bool is_jit_module = false;
     bool emit_debug_info = true;
     std::set<uint64_t> aot_known_funcs;

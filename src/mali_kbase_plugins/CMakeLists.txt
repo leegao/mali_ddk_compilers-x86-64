@@ -47,14 +47,28 @@ if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase
             "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
             "${LLVM21_INC_DIR}"
         )
-        add_dependencies(test_ko_qemu_diff
+        set(_ko_diff_deps
             lifted_mali_kbase_mt6878_r44p1_ko_archive
             lifted_mali_kbase_husky_r54p1_ko_archive
         )
-        target_link_libraries(test_ko_qemu_diff PRIVATE
-            lifted_kbase_abi
+        set(_ko_diff_libs
             "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_mt6878_r44p1_ko.a"
             "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_husky_r54p1_ko.a"
+        )
+        if(TARGET lifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko_archive)
+            list(APPEND _ko_diff_deps lifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko_archive)
+            list(APPEND _ko_diff_libs "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko.a")
+            target_compile_definitions(test_ko_qemu_diff PRIVATE HAVE_KO_GS201_CSF=1)
+        endif()
+        if(TARGET lifted_mali_kbase_gs101_r47p0_jm_5_10_198_ko_archive)
+            list(APPEND _ko_diff_deps lifted_mali_kbase_gs101_r47p0_jm_5_10_198_ko_archive)
+            list(APPEND _ko_diff_libs "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_gs101_r47p0_jm_5_10_198_ko.a")
+            target_compile_definitions(test_ko_qemu_diff PRIVATE HAVE_KO_GS101_JM=1)
+        endif()
+        add_dependencies(test_ko_qemu_diff ${_ko_diff_deps})
+        target_link_libraries(test_ko_qemu_diff PRIVATE
+            lifted_kbase_abi
+            ${_ko_diff_libs}
             ${LLVM21_LINK_LIBS}
             pthread
         )

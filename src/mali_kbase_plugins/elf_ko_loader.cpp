@@ -45,9 +45,9 @@ int64_t readS64Le(const uint8_t *p) {
 } // namespace
 
 uint32_t ELF64KoLoaderPass::resolveProfileId(const std::string &mod_label) {
-    if (mod_label == "husky_r54p1") return KO_PROFILE_HUSKY_R54P1;
-    if (mod_label == "gs201_r47p0") return KO_PROFILE_GS201_R47P0;
-    if (mod_label == "gs101_r47p0_jm") return KO_PROFILE_GS101_R47P0_JM;
+    if (mod_label.find("husky_r54p1") != std::string::npos) return KO_PROFILE_HUSKY_R54P1;
+    if (mod_label.find("gs201_r47p0") != std::string::npos) return KO_PROFILE_GS201_R47P0;
+    if (mod_label.find("gs101_r47p0") != std::string::npos) return KO_PROFILE_GS101_R47P0_JM;
     return KO_PROFILE_R44P1;
 }
 
