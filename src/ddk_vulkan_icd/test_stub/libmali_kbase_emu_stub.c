@@ -54,6 +54,12 @@ static atomic_uint_fast64_t g_csf_groups = 0;
 static atomic_uint_fast64_t g_csf_kicks = 0;
 static atomic_uint_fast64_t g_csf_non_empty_kicks = 0;
 static atomic_uint_fast64_t g_last_csf_ring_nonzero_bytes = 0;
+static atomic_uint_fast64_t g_csf_nonzero_words = 0;
+static atomic_uint_fast64_t g_csf_move48_ops = 0;
+static atomic_uint_fast64_t g_csf_call_ops = 0;
+static atomic_uint_fast64_t g_csf_run_compute_ops = 0;
+static atomic_uint_fast64_t g_csf_flush_cache_ops = 0;
+static atomic_uint_fast64_t g_csf_sync_ops = 0;
 static atomic_uint_fast64_t g_dmabuf_allocs = 0;
 static atomic_uint_fast64_t g_sync_waits = 0;
 
@@ -95,10 +101,10 @@ static size_t append_gpuprop_u64(uint8_t *buf, size_t cap, size_t off, uint32_t 
 static size_t serialize_stub_gpuprops(uint8_t *buf, size_t cap) {
     size_t off = 0;
     /* Property IDs from Mali kbase UAPI: PRODUCT_ID=1, L2_FEATURES=3, CORE_FEATURES=7, RAW_GPU_ID=55 */
-    off = append_gpuprop_u32(buf, cap, off, 1U, 0x1086U);
+    off = append_gpuprop_u32(buf, cap, off, 1U, 0xB883U);
     off = append_gpuprop_u32(buf, cap, off, 3U, 0x07130206U);
     off = append_gpuprop_u32(buf, cap, off, 7U, 0x00000000U);
-    off = append_gpuprop_u64(buf, cap, off, 55U, 0x10860000ULL);
+    off = append_gpuprop_u64(buf, cap, off, 55U, 0xB8830001ULL);
     return off;
 }
 
@@ -258,6 +264,9 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         atomic_fetch_add(&g_csf_kicks, 1);
         uint64_t target_va = kick->buffer_gpu_addr ? kick->buffer_gpu_addr : ctx->csf_ring_gpu_va;
         uint64_t nonzero = 0;
+        uint64_t ring_words = 0, move48_cnt = 0, call_cnt = 0, run_compute_cnt = 0, flush_cnt = 0, sync_cnt = 0;
+        uint64_t cs_regs[96];
+        memset(cs_regs, 0, sizeof(cs_regs));
         for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
             if (ctx->mappings[m].gpu_va == target_va && ctx->mappings[m].host_ptr) {
                 const uint8_t *p = (const uint8_t *)ctx->mappings[m].host_ptr;
@@ -267,16 +276,74 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
                 for (size_t b = 0; b < check_len; ++b) {
                     if (p[b] != 0) nonzero++;
                 }
+                size_t max_words = check_len / 8U;
+                if (max_words > 4096U) max_words = 4096U;
+                const uint64_t *words = (const uint64_t *)p;
+                for (size_t wi = 0; wi < max_words; ++wi) {
+                    uint64_t w = words[wi];
+                    if (w == 0) continue;
+                    ring_words++;
+                    uint8_t op = (uint8_t)(w >> 56);
+                    uint8_t dest = (uint8_t)((w >> 48) & 0x7FU);
+                    if (op == 0x01U) {
+                        move48_cnt++;
+                        if (dest < 96U) cs_regs[dest] = w & 0x0000FFFFFFFFFFFFULL;
+                    } else if (op == 0x07U || op == 0x29U) {
+                        run_compute_cnt++;
+                    } else if (op == 0x24U) {
+                        flush_cnt++;
+                    } else if (op == 0x25U || op == 0x26U) {
+                        sync_cnt++;
+                    } else if (op == 0x20U) {
+                        call_cnt++;
+                        uint8_t addr_reg = (uint8_t)((w >> 40) & 0x7FU);
+                        uint64_t call_va = (addr_reg < 96U) ? cs_regs[addr_reg] : 0ULL;
+                        if (call_va) {
+                            for (uint32_t sm = 0; sm < ctx->mapping_count; ++sm) {
+                                uint64_t base = ctx->mappings[sm].gpu_va;
+                                size_t msz = ctx->mappings[sm].size;
+                                if (ctx->mappings[sm].host_ptr && call_va >= base && call_va + 8U <= base + msz) {
+                                    const uint64_t *sw = (const uint64_t *)((const uint8_t *)ctx->mappings[sm].host_ptr + (call_va - base));
+                                    size_t sw_max = (base + msz - call_va) / 8U;
+                                    if (sw_max > 1024U) sw_max = 1024U;
+                                    for (size_t sj = 0; sj < sw_max; ++sj) {
+                                        uint64_t cw = sw[sj];
+                                        if (cw == 0) continue;
+                                        uint8_t cop = (uint8_t)(cw >> 56);
+                                        if (cop == 0x01U) move48_cnt++;
+                                        else if (cop == 0x07U || cop == 0x29U) run_compute_cnt++;
+                                        else if (cop == 0x24U) flush_cnt++;
+                                        else if (cop == 0x25U || cop == 0x26U) sync_cnt++;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (stub_trace_enabled() && ring_words <= 16U) {
+                        fprintf(stderr, "  [csf_word %zu] va=0x%llx word=0x%016llx op=0x%02x\n",
+                                wi, (unsigned long long)(target_va + wi * 8U),
+                                (unsigned long long)w, (unsigned)op);
+                    }
+                }
                 break;
             }
         }
         if (nonzero > 0) {
             atomic_fetch_add(&g_csf_non_empty_kicks, 1);
             atomic_store(&g_last_csf_ring_nonzero_bytes, nonzero);
+            atomic_fetch_add(&g_csf_nonzero_words, ring_words);
+            atomic_fetch_add(&g_csf_move48_ops, move48_cnt);
+            atomic_fetch_add(&g_csf_call_ops, call_cnt);
+            atomic_fetch_add(&g_csf_run_compute_ops, run_compute_cnt);
+            atomic_fetch_add(&g_csf_flush_cache_ops, flush_cnt);
+            atomic_fetch_add(&g_csf_sync_ops, sync_cnt);
         }
         if (stub_trace_enabled()) {
-            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu) total_kicks=%llu\n",
+            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu, words=%llu, move48=%llu, call=%llu, run_compute=%llu) total_kicks=%llu\n",
                     fd, (unsigned long long)target_va, (unsigned long long)nonzero,
+                    (unsigned long long)ring_words, (unsigned long long)move48_cnt,
+                    (unsigned long long)call_cnt, (unsigned long long)run_compute_cnt,
                     (unsigned long long)atomic_load(&g_csf_kicks));
         }
         return 0;
@@ -389,6 +456,12 @@ void mali_kbase_backend_reset_stats(void) {
     atomic_store(&g_csf_kicks, 0);
     atomic_store(&g_csf_non_empty_kicks, 0);
     atomic_store(&g_last_csf_ring_nonzero_bytes, 0);
+    atomic_store(&g_csf_nonzero_words, 0);
+    atomic_store(&g_csf_move48_ops, 0);
+    atomic_store(&g_csf_call_ops, 0);
+    atomic_store(&g_csf_run_compute_ops, 0);
+    atomic_store(&g_csf_flush_cache_ops, 0);
+    atomic_store(&g_csf_sync_ops, 0);
     atomic_store(&g_dmabuf_allocs, 0);
     atomic_store(&g_sync_waits, 0);
 }
@@ -423,4 +496,18 @@ void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
     if (out_last_nonzero_bytes) {
         *out_last_nonzero_bytes = atomic_load(&g_last_csf_ring_nonzero_bytes);
     }
+}
+
+void mali_kbase_stub_get_csf_opcode_stats(uint64_t *out_nonzero_words,
+                                          uint64_t *out_move48_ops,
+                                          uint64_t *out_call_ops,
+                                          uint64_t *out_run_compute_ops,
+                                          uint64_t *out_flush_cache_ops,
+                                          uint64_t *out_sync_ops) {
+    if (out_nonzero_words) *out_nonzero_words = atomic_load(&g_csf_nonzero_words);
+    if (out_move48_ops) *out_move48_ops = atomic_load(&g_csf_move48_ops);
+    if (out_call_ops) *out_call_ops = atomic_load(&g_csf_call_ops);
+    if (out_run_compute_ops) *out_run_compute_ops = atomic_load(&g_csf_run_compute_ops);
+    if (out_flush_cache_ops) *out_flush_cache_ops = atomic_load(&g_csf_flush_cache_ops);
+    if (out_sync_ops) *out_sync_ops = atomic_load(&g_csf_sync_ops);
 }

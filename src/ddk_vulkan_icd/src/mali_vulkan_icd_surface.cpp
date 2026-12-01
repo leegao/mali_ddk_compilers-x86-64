@@ -341,8 +341,9 @@ int32_t mali_vkEnumerateInstanceExtensionProperties(const char *pLayerName,
         {"VK_KHR_xcb_surface", 6},
         {"VK_KHR_xlib_surface", 6},
         {"VK_KHR_wayland_surface", 6},
+        {"VK_KHR_display", 23},
     };
-    constexpr uint32_t kCount = 5;
+    constexpr uint32_t kCount = 6;
     if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     if (!pProperties) {
         *pPropertyCount = kCount;
@@ -426,7 +427,14 @@ void mali_vkGetPhysicalDeviceProperties(void *physicalDevice, void *pProperties)
 
 void mali_vkGetPhysicalDeviceFormatProperties(void *physicalDevice, uint32_t format, void *pFormatProperties) {
     (void)physicalDevice; (void)format;
-    if (pFormatProperties) std::memset(pFormatProperties, 0, 12);
+    if (!pFormatProperties) return;
+    auto *fp = static_cast<uint32_t *>(pFormatProperties);
+    // SAMPLED_IMAGE | COLOR_ATTACHMENT | COLOR_ATTACHMENT_BLEND | DEPTH_STENCIL_ATTACHMENT |
+    // BLIT_SRC | BLIT_DST | SAMPLED_IMAGE_FILTER_LINEAR | TRANSFER_SRC | TRANSFER_DST
+    constexpr uint32_t kImageFlags = 0x0000DC81U | 0x00000300U | 0x00000080U;
+    fp[0] = kImageFlags; // linearTilingFeatures
+    fp[1] = kImageFlags; // optimalTilingFeatures
+    fp[2] = 0x0000007CU; // bufferFeatures (VERTEX/UNIFORM/STORAGE_TEXEL)
 }
 
 int32_t mali_vkGetPhysicalDeviceImageFormatProperties(void *physicalDevice, uint32_t format, uint32_t type,
@@ -1032,6 +1040,119 @@ int32_t vk_icdNegotiateLoaderICDInterfaceVersion(uint32_t *pSupportedVersion) {
     return VK_SUCCESS_LOCAL;
 }
 
+
+struct VkDisplayPropertiesKHRLocal {
+    uint64_t display;
+    const char *displayName;
+    uint32_t physicalDimensions[2];
+    uint32_t physicalResolution[2];
+    uint32_t supportedTransforms;
+    uint32_t planeReorderPossible;
+    uint32_t persistentContent;
+};
+
+struct VkDisplayPlanePropertiesKHRLocal {
+    uint64_t currentDisplay;
+    uint32_t currentStackIndex;
+};
+
+struct VkDisplayModePropertiesKHRLocal {
+    uint64_t displayMode;
+    uint32_t visibleRegion[2];
+    uint32_t refreshRate;
+};
+
+struct VkDisplayPlaneCapabilitiesKHRLocal {
+    uint32_t supportedAlpha;
+    int32_t minSrcPosition[2];
+    int32_t maxSrcPosition[2];
+    uint32_t minSrcExtent[2];
+    uint32_t maxSrcExtent[2];
+    int32_t minDstPosition[2];
+    int32_t maxDstPosition[2];
+    uint32_t minDstExtent[2];
+    uint32_t maxDstExtent[2];
+};
+
+constexpr uint64_t kVirtualDisplayHandle = 0xD1500001ULL;
+constexpr uint64_t kVirtualDisplayModeHandle = 0xD1500002ULL;
+
+int32_t mali_vkGetPhysicalDeviceDisplayPropertiesKHR(void *physicalDevice,
+                                                     uint32_t *pPropertyCount,
+                                                     VkDisplayPropertiesKHRLocal *pProperties) {
+    (void)physicalDevice;
+    if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pProperties) {
+        *pPropertyCount = 1;
+        return VK_SUCCESS_LOCAL;
+    }
+    if (*pPropertyCount == 0) return VK_INCOMPLETE_LOCAL;
+    pProperties[0] = {kVirtualDisplayHandle, "Mali Virtual Display", {500, 500}, {500, 500}, 1U, 0U, 0U};
+    *pPropertyCount = 1;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetPhysicalDeviceDisplayPlanePropertiesKHR(void *physicalDevice,
+                                                          uint32_t *pPropertyCount,
+                                                          VkDisplayPlanePropertiesKHRLocal *pProperties) {
+    (void)physicalDevice;
+    if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pProperties) {
+        *pPropertyCount = 1;
+        return VK_SUCCESS_LOCAL;
+    }
+    if (*pPropertyCount == 0) return VK_INCOMPLETE_LOCAL;
+    pProperties[0] = {kVirtualDisplayHandle, 0U};
+    *pPropertyCount = 1;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetDisplayPlaneSupportedDisplaysKHR(void *physicalDevice,
+                                                   uint32_t planeIndex,
+                                                   uint32_t *pDisplayCount,
+                                                   uint64_t *pDisplays) {
+    (void)physicalDevice;
+    (void)planeIndex;
+    if (!pDisplayCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pDisplays) {
+        *pDisplayCount = 1;
+        return VK_SUCCESS_LOCAL;
+    }
+    if (*pDisplayCount == 0) return VK_INCOMPLETE_LOCAL;
+    pDisplays[0] = kVirtualDisplayHandle;
+    *pDisplayCount = 1;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetDisplayModePropertiesKHR(void *physicalDevice,
+                                           uint64_t display,
+                                           uint32_t *pPropertyCount,
+                                           VkDisplayModePropertiesKHRLocal *pProperties) {
+    (void)physicalDevice;
+    (void)display;
+    if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    if (!pProperties) {
+        *pPropertyCount = 1;
+        return VK_SUCCESS_LOCAL;
+    }
+    if (*pPropertyCount == 0) return VK_INCOMPLETE_LOCAL;
+    pProperties[0] = {kVirtualDisplayModeHandle, {500, 500}, 60000U};
+    *pPropertyCount = 1;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkGetDisplayPlaneCapabilitiesKHR(void *physicalDevice,
+                                              uint64_t mode,
+                                              uint32_t planeIndex,
+                                              VkDisplayPlaneCapabilitiesKHRLocal *pCapabilities) {
+    (void)physicalDevice;
+    (void)mode;
+    (void)planeIndex;
+    if (!pCapabilities) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    *pCapabilities = {1U, {0, 0}, {500, 500}, {1, 1}, {500, 500}, {0, 0}, {500, 500}, {1, 1}, {500, 500}};
+    return VK_SUCCESS_LOCAL;
+}
+
 void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
     if (!pName) return nullptr;
     if (std::strcmp(pName, "vkGetInstanceProcAddr") == 0) return reinterpret_cast<void *>(&vk_icdGetInstanceProcAddr);
@@ -1058,6 +1179,12 @@ void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
     if (std::strcmp(pName, "vkCreateXcbSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
     if (std::strcmp(pName, "vkCreateXlibSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
     if (std::strcmp(pName, "vkCreateWaylandSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkCreateDisplayPlaneSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceDisplayPropertiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceDisplayPropertiesKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceDisplayPlanePropertiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceDisplayPlanePropertiesKHR);
+    if (std::strcmp(pName, "vkGetDisplayPlaneSupportedDisplaysKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetDisplayPlaneSupportedDisplaysKHR);
+    if (std::strcmp(pName, "vkGetDisplayModePropertiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetDisplayModePropertiesKHR);
+    if (std::strcmp(pName, "vkGetDisplayPlaneCapabilitiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetDisplayPlaneCapabilitiesKHR);
     if (std::strcmp(pName, "vkGetPhysicalDeviceXcbPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);
     if (std::strcmp(pName, "vkGetPhysicalDeviceXlibPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);
     if (std::strcmp(pName, "vkGetPhysicalDeviceWaylandPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);

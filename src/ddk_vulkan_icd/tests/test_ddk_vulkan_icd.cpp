@@ -16,6 +16,12 @@
 
 extern "C" void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
                                                    uint64_t *out_last_nonzero_bytes);
+extern "C" void mali_kbase_stub_get_csf_opcode_stats(uint64_t *out_nonzero_words,
+                                                     uint64_t *out_move48_ops,
+                                                     uint64_t *out_call_ops,
+                                                     uint64_t *out_run_compute_ops,
+                                                     uint64_t *out_flush_cache_ops,
+                                                     uint64_t *out_sync_ops);
 
 namespace {
 
@@ -636,6 +642,9 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     uint64_t non_empty_kicks = 0, last_nonzero_bytes = 0;
     mali_kbase_stub_get_csf_ring_stats(&non_empty_kicks, &last_nonzero_bytes);
     assert(non_empty_kicks >= 1 && last_nonzero_bytes >= 12);
+    uint64_t csf_words = 0, move48_ops = 0, call_ops = 0, run_compute_ops = 0, flush_ops = 0, sync_ops = 0;
+    mali_kbase_stub_get_csf_opcode_stats(&csf_words, &move48_ops, &call_ops, &run_compute_ops, &flush_ops, &sync_ops);
+    assert(csf_words >= 1);
 
     free_cb(dev, pool, 1, &cb);
     destroy_pool(dev, pool, nullptr);
@@ -683,6 +692,19 @@ void exerciseGuestBootstrap() {
     assert(res.glob_dat_relocs_applied > 0);
     assert(res.plt_slots_bound > 0);
     assert(res.vk_entrypoints_discovered == 456);
+    auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
+    assert(get_ddk_rel != nullptr);
+    const char *rel = get_ddk_rel();
+    assert(rel != nullptr && std::strncmp(rel, "r54p3-", 6) == 0);
+    auto get_unlifted = reinterpret_cast<uint64_t (*)()>(dlsym(h, "mali_vulkan_icd_get_unlifted_guest_hits"));
+    auto jit_dispatch = reinterpret_cast<void (*)(AOTCPUState *, uint64_t)>(dlsym(h, "mali_jit_dispatch"));
+    assert(get_unlifted != nullptr && jit_dispatch != nullptr);
+    uint64_t before_hits = get_unlifted();
+    AOTCPUState dummy_cpu{};
+    dummy_cpu.x[0] = 0x12345678ULL;
+    jit_dispatch(&dummy_cpu, 0x400001234ULL);
+    assert(get_unlifted() == before_hits + 1);
+    assert(dummy_cpu.x[0] == 0ULL);
     std::printf("[ddk_vulkan_icd:guest_bootstrap] img=0x%llx (%llu B) rel=%u glob=%u plt=%u/%u ia=%u/%u vk_bound=%u/%u aot=%u PASS\n",
                 static_cast<unsigned long long>(res.image_base),
                 static_cast<unsigned long long>(res.image_size),

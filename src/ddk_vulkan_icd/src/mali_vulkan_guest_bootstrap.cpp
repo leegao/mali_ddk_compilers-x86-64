@@ -1,3 +1,4 @@
+#include <cwchar>
 #include "mali_vulkan_guest_bootstrap.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
@@ -86,14 +87,16 @@ namespace {
 constexpr uint64_t kGuestImageBase = 0x400000000ULL;
 constexpr uint64_t kLibcppImageBase = 0x500000000ULL;
 constexpr uint64_t kSynthPltVaBase = 0x600000000ULL;
+constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
+constexpr uint64_t kTlsDataBaseOffset = 0x100ULL;
 const char *g_guest_progname = "mali_vk_client";
 const char *g_aidl_allocator_desc = "android.hardware.graphics.allocator.IAllocator";
 constexpr size_t kBootstrapStackSize = 1024U * 1024U;
-constexpr size_t kBootstrapTlsSize = 4096U;
+constexpr size_t kBootstrapTlsSize = 65536U;
 constexpr uint64_t kTlsCanaryMagic = 0x544c5343414e4152ULL;
 constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
 constexpr size_t kMaxPltSlots = 1024U;
-constexpr uint32_t kMaliProfileG615Csf = 0x10860000U;
+constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
 const char *kGeneratedPltNames[MALI_PLT_TABLE_COUNT > 0 ? MALI_PLT_TABLE_COUNT : 1] = {
@@ -148,8 +151,90 @@ std::unordered_map<std::string, uint64_t> g_libcpp_data_rvas;
 std::unordered_map<std::string, uint64_t> g_libcpp_func_rvas;
 std::string g_plt_slot_names[kMaxPltSlots];
 std::atomic<uint64_t> g_unhandled_plt_hits{0};
+std::atomic<uint64_t> g_unlifted_guest_hits{0};
 std::mutex g_unhandled_log_mu;
 std::unordered_set<std::string> g_unhandled_logged;
+std::unordered_set<uint64_t> g_unlifted_va_logged;
+std::mutex g_va_cache_mu;
+std::unordered_map<uint64_t, MaliVulkanLiftedGuestFn> g_resolved_va_cache;
+std::string g_detected_ddk_release;
+
+struct MaliDdkBssLayout {
+    const char *release_prefix;
+    uint64_t min_image_size;
+    uint64_t fmt_rodata_src;
+    uint64_t fmt_dst_scratch;
+    uint64_t fmt_table_bytes;
+    uint64_t fmt_max_bw_off;
+    uint64_t fmt_max_bh_off;
+    uint64_t fmt_max_layers_off;
+    uint64_t fmt_table_ptr_off;
+    uint64_t gpu_count_off;
+    uint64_t gpu_tbl_ptr_off;
+    uint64_t gpu_ready_flag_off;
+    uint64_t gpu_entry_ptr_off;
+    uint64_t ddebug_magic_off;
+    uint64_t ddebug_cfg_ptr1_off;
+    uint64_t ddebug_cfg_ptr2_off;
+    uint64_t gpu_entry_alias_off;
+};
+
+constexpr MaliDdkBssLayout kKnownDdkBssLayouts[] = {
+    {
+        "r54p3-",
+        0x03150000ULL,
+        0x003ff0e0ULL,
+        0x03fd0000ULL,
+        0x3b48ULL,
+        0x0314158cULL,
+        0x03141590ULL,
+        0x03141594ULL,
+        0x031462a0ULL,
+        0x0314d170ULL,
+        0x0314d178ULL,
+        0x0314d180ULL,
+        0x0314d190ULL,
+        0x0314d1c0ULL,
+        0x0314d1c8ULL,
+        0x0314d1f0ULL,
+        0x0314d9d0ULL,
+    },
+};
+
+std::string detectMaliDdkRelease(const std::vector<uint8_t> &elf_bytes) {
+    const uint8_t *d = elf_bytes.data();
+    const size_t n = elf_bytes.size();
+    for (size_t i = 0; i + 12 < n; ++i) {
+        if (d[i] == 'r' &&
+            d[i + 1] >= '3' && d[i + 1] <= '6' &&
+            d[i + 2] >= '0' && d[i + 2] <= '9' &&
+            d[i + 3] == 'p' &&
+            d[i + 4] >= '0' && d[i + 4] <= '9' &&
+            d[i + 5] == '-') {
+            if (i > 0 && d[i - 1] != 0 && d[i - 1] != ' ' && d[i - 1] != ':') continue;
+            size_t end = i + 6;
+            while (end < n && end < i + 24 &&
+                   ((d[end] >= '0' && d[end] <= '9') ||
+                    (d[end] >= 'a' && d[end] <= 'z') ||
+                    (d[end] >= 'A' && d[end] <= 'Z'))) {
+                end++;
+            }
+            if (end >= i + 10) {
+                return std::string(reinterpret_cast<const char *>(d + i), end - i);
+            }
+        }
+    }
+    return std::string();
+}
+
+const MaliDdkBssLayout *lookupDdkBssLayout(const std::string &release) {
+    for (const auto &layout : kKnownDdkBssLayouts) {
+        if (release.rfind(layout.release_prefix, 0) == 0) {
+            return &layout;
+        }
+    }
+    return nullptr;
+}
 uint64_t g_host_stack_chk_guard = kTlsCanaryMagic;
 
 sigjmp_buf g_ia_jmp_buf;
@@ -171,6 +256,11 @@ bool pltTraceEnabled() {
 
 bool tryDispatchGuestVa(AOTCPUState *cpu, uint64_t entry_va) {
     if (!cpu) return false;
+    if (entry_va == kHleTlsdescMagic) {
+        uint64_t tls_slot = cpu->x[0];
+        cpu->x[0] = *reinterpret_cast<const uint64_t *>(tls_slot + 8ULL);
+        return true;
+    }
     if (entry_va >= kSynthPltVaBase && entry_va < kSynthPltVaBase + kMaxPltSlots * 4ULL &&
         ((entry_va - kSynthPltVaBase) & 3ULL) == 0ULL) {
         size_t idx = static_cast<size_t>((entry_va - kSynthPltVaBase) / 4ULL);
@@ -189,10 +279,24 @@ bool tryDispatchGuestVa(AOTCPUState *cpu, uint64_t entry_va) {
     } else {
         return false;
     }
+    {
+        std::lock_guard<std::mutex> lk(g_va_cache_mu);
+        auto it = g_resolved_va_cache.find(entry_va);
+        if (it != g_resolved_va_cache.end()) {
+            if (!it->second) return false;
+            it->second(cpu);
+            return true;
+        }
+    }
     void *fn = dlsym(g_self_dl_handle, sym);
     if (!fn && g_self_dl_handle != RTLD_DEFAULT) fn = dlsym(RTLD_DEFAULT, sym);
-    if (fn) {
-        reinterpret_cast<MaliVulkanLiftedGuestFn>(fn)(cpu);
+    auto typed_fn = reinterpret_cast<MaliVulkanLiftedGuestFn>(fn);
+    {
+        std::lock_guard<std::mutex> lk(g_va_cache_mu);
+        g_resolved_va_cache[entry_va] = typed_fn;
+    }
+    if (typed_fn) {
+        typed_fn(cpu);
         return true;
     }
     return false;
@@ -278,6 +382,90 @@ void *mapGuestElfImage(uint64_t target_base, const std::vector<uint8_t> &elf_byt
     return mapped;
 }
 
+
+uint32_t applyTlsDescRelocations(void *mapped, size_t img_sz, const std::vector<uint8_t> &raw_elf) {
+    if (!mapped || raw_elf.size() < 64) return 0;
+    const uint8_t *e = raw_elf.data();
+    uint64_t shoff = 0;
+    uint16_t shentsize = 0, shnum = 0;
+    std::memcpy(&shoff, e + 40, 8);
+    std::memcpy(&shentsize, e + 58, 2);
+    std::memcpy(&shnum, e + 60, 2);
+    if (!shoff || !shentsize || !shnum || shoff + static_cast<uint64_t>(shentsize) * shnum > raw_elf.size()) {
+        return 0;
+    }
+    auto readSLEB = [](const uint8_t *buf, size_t len, size_t &pos) -> int64_t {
+        int64_t res = 0;
+        int shift = 0;
+        uint8_t b = 0;
+        while (pos < len) {
+            b = buf[pos++];
+            res |= static_cast<int64_t>(b & 0x7FU) << shift;
+            shift += 7;
+            if ((b & 0x80U) == 0) break;
+        }
+        if (shift < 64 && (b & 0x40U)) res |= (~0LL << shift);
+        return res;
+    };
+    uint32_t applied = 0;
+    uint8_t *base = static_cast<uint8_t *>(mapped);
+    for (uint16_t i = 0; i < shnum; ++i) {
+        const uint8_t *sh = e + shoff + static_cast<size_t>(i) * shentsize;
+        uint32_t sh_type = 0;
+        uint64_t sh_offset = 0, sh_size = 0;
+        std::memcpy(&sh_type, sh + 4, 4);
+        std::memcpy(&sh_offset, sh + 24, 8);
+        std::memcpy(&sh_size, sh + 32, 8);
+        if (sh_offset + sh_size > raw_elf.size()) continue;
+        if (sh_type == 4U /* SHT_RELA */) {
+            for (size_t p = sh_offset; p + 24 <= sh_offset + sh_size; p += 24) {
+                uint64_t r_offset = 0, r_info = 0;
+                int64_t r_addend = 0;
+                std::memcpy(&r_offset, e + p, 8);
+                std::memcpy(&r_info, e + p + 8, 8);
+                std::memcpy(&r_addend, e + p + 16, 8);
+                uint32_t r_type = static_cast<uint32_t>(r_info & 0xFFFFFFFFU);
+                if (r_type == 1031U /* R_AARCH64_TLSDESC */ && r_offset + 16 <= img_sz) {
+                    auto *slot = reinterpret_cast<uint64_t *>(base + r_offset);
+                    slot[0] = kHleTlsdescMagic;
+                    slot[1] = kTlsDataBaseOffset + static_cast<uint64_t>(r_addend);
+                    applied++;
+                }
+            }
+        } else if (sh_type == 0x60000002U /* SHT_ANDROID_RELA */ && sh_size > 4 &&
+                   std::memcmp(e + sh_offset, "APS2", 4) == 0) {
+            const uint8_t *aps2 = e + sh_offset;
+            size_t pos = 4;
+            int64_t total = readSLEB(aps2, sh_size, pos);
+            int64_t cur_off = readSLEB(aps2, sh_size, pos);
+            int64_t cur_addend = 0;
+            int64_t done = 0;
+            while (done < total && pos < sh_size) {
+                int64_t gsize = readSLEB(aps2, sh_size, pos);
+                int64_t gflags = readSLEB(aps2, sh_size, pos);
+                int64_t goff_delta = (gflags & 2) ? readSLEB(aps2, sh_size, pos) : 0;
+                int64_t ginfo = (gflags & 1) ? readSLEB(aps2, sh_size, pos) : 0;
+                if ((gflags & 8) && (gflags & 4)) cur_addend += readSLEB(aps2, sh_size, pos);
+                if (!(gflags & 8)) cur_addend = 0;
+                for (int64_t g = 0; g < gsize && done < total; ++g, ++done) {
+                    cur_off += (gflags & 2) ? goff_delta : readSLEB(aps2, sh_size, pos);
+                    uint64_t r_info = (gflags & 1) ? static_cast<uint64_t>(ginfo)
+                                                   : static_cast<uint64_t>(readSLEB(aps2, sh_size, pos));
+                    if ((gflags & 8) && !(gflags & 4)) cur_addend += readSLEB(aps2, sh_size, pos);
+                    uint32_t r_type = static_cast<uint32_t>(r_info & 0xFFFFFFFFU);
+                    if (r_type == 1031U && cur_off >= 0 && static_cast<uint64_t>(cur_off) + 16 <= img_sz) {
+                        auto *slot = reinterpret_cast<uint64_t *>(base + static_cast<uint64_t>(cur_off));
+                        slot[0] = kHleTlsdescMagic;
+                        slot[1] = kTlsDataBaseOffset + static_cast<uint64_t>(cur_addend);
+                        applied++;
+                    }
+                }
+            }
+        }
+    }
+    return applied;
+}
+
 uint32_t rebaseRelativeDataSlots(void *mapped, size_t img_sz, uint64_t base_va,
                                  const std::set<uint64_t> &slots) {
     uint8_t *bytes = static_cast<uint8_t *>(mapped);
@@ -295,25 +483,26 @@ uint32_t rebaseRelativeDataSlots(void *mapped, size_t img_sz, uint64_t base_va,
     return rebased;
 }
 
-void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz) {
-    constexpr size_t kFormatTableBytes = 0x3b48ULL;
+void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz, const MaliDdkBssLayout *layout) {
+    if (!img_base || !layout) return;
+    const size_t kFormatTableBytes = static_cast<size_t>(layout->fmt_table_bytes);
     constexpr size_t kFormatStride = 56ULL;
-    constexpr size_t kFormatCount = kFormatTableBytes / kFormatStride;
-    if (!img_base || img_sz < 0x003ff0e0ULL + kFormatTableBytes || map_sz < 0x03fd0000ULL + kFormatTableBytes) {
+    const size_t kFormatCount = kFormatTableBytes / kFormatStride;
+    if (img_sz < layout->fmt_rodata_src + kFormatTableBytes || map_sz < layout->fmt_dst_scratch + kFormatTableBytes) {
         return;
     }
-    uint8_t *cfg_blob = img_base + 0x03fd0000ULL;
-    std::memcpy(cfg_blob, img_base + 0x003ff0e0ULL, kFormatTableBytes);
-    uint32_t max_bw = *reinterpret_cast<uint32_t *>(img_base + 0x0314158cULL);
+    uint8_t *cfg_blob = img_base + layout->fmt_dst_scratch;
+    std::memcpy(cfg_blob, img_base + layout->fmt_rodata_src, kFormatTableBytes);
+    uint32_t max_bw = *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bw_off);
     if (max_bw == 0U) {
         max_bw = 8192U;
-        *reinterpret_cast<uint32_t *>(img_base + 0x0314158cULL) = max_bw;
+        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bw_off) = max_bw;
     }
-    if (*reinterpret_cast<uint32_t *>(img_base + 0x03141590ULL) == 0U) {
-        *reinterpret_cast<uint32_t *>(img_base + 0x03141590ULL) = 4096U;
+    if (*reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bh_off) == 0U) {
+        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bh_off) = 4096U;
     }
-    if (*reinterpret_cast<uint32_t *>(img_base + 0x03141594ULL) == 0U) {
-        *reinterpret_cast<uint32_t *>(img_base + 0x03141594ULL) = 16U;
+    if (*reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_layers_off) == 0U) {
+        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_layers_off) = 16U;
     }
     for (size_t idx = 0; idx < kFormatCount; ++idx) {
         int8_t *sc_byte = reinterpret_cast<int8_t *>(cfg_blob + idx * kFormatStride + 32);
@@ -327,7 +516,7 @@ void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz) {
     }
     cfg_blob[704] = static_cast<uint8_t>(cfg_blob[704] | 0x0FU);
     cfg_blob[7368] = static_cast<uint8_t>(cfg_blob[7368] | 0x0FU);
-    *reinterpret_cast<uint64_t *>(img_base + 0x031462a0ULL) = reinterpret_cast<uint64_t>(cfg_blob);
+    *reinterpret_cast<uint64_t *>(img_base + layout->fmt_table_ptr_off) = reinterpret_cast<uint64_t>(cfg_blob);
 }
 
 /**
@@ -336,12 +525,12 @@ void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz) {
  * so `vkCreateInstance` and `vulkan::physical_device::initialize` observe a
  * valid Valhall CSF device entry.
  */
-bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz) {
+bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const MaliDdkBssLayout *layout) {
     uint64_t ps_addr = aot_get_kbase_page_shift_addr();
     if (ps_addr >= kGuestImageBase && ps_addr + 4 <= kGuestImageBase + img_sz) {
         *reinterpret_cast<uint32_t *>(ps_addr) = 12U;
     }
-    if (!img_base || img_sz < 0x03150000ULL) {
+    if (!img_base || !layout || img_sz < layout->min_image_size) {
         return false;
     }
 
@@ -430,14 +619,14 @@ bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz) {
     *reinterpret_cast<uint64_t *>(ddebug_cfg_va + 0x1338ULL) = reinterpret_cast<uint64_t>(gpu_name_ptr_cell);
     *reinterpret_cast<uint8_t *>(ddebug_cfg_va + 0x1349ULL) = 1U;
 
-    *reinterpret_cast<uint32_t *>(img_base + 0x0314d1c0ULL) = 0x10000U;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d170ULL) = 8ULL;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d178ULL) = gpu_tbl_va;
-    *reinterpret_cast<uint32_t *>(img_base + 0x0314d180ULL) = 1U;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d190ULL) = gpu_entry_va;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d1c8ULL) = ddebug_cfg_va;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d1f0ULL) = ddebug_cfg_va;
-    *reinterpret_cast<uint64_t *>(img_base + 0x0314d9d0ULL) = gpu_entry_va;
+    *reinterpret_cast<uint32_t *>(img_base + layout->ddebug_magic_off) = 0x10000U;
+    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_count_off) = 8ULL;
+    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_tbl_ptr_off) = gpu_tbl_va;
+    *reinterpret_cast<uint32_t *>(img_base + layout->gpu_ready_flag_off) = 1U;
+    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_entry_ptr_off) = gpu_entry_va;
+    *reinterpret_cast<uint64_t *>(img_base + layout->ddebug_cfg_ptr1_off) = ddebug_cfg_va;
+    *reinterpret_cast<uint64_t *>(img_base + layout->ddebug_cfg_ptr2_off) = ddebug_cfg_va;
+    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_entry_alias_off) = gpu_entry_va;
     return true;
 }
 
@@ -721,6 +910,138 @@ bool dispatchCoreLibcPlt(const std::string &sym, AOTCPUState *cpu) {
             if (isValidGuestPtr(cpu->x[1])) *reinterpret_cast<int *>(cpu->x[1]) = v;
             cpu->x[0] = 0;
         }
+        return true;
+    }
+    if (sym == "qsort") {
+        void *base = reinterpret_cast<void *>(cpu->x[0]);
+        size_t nmemb = static_cast<size_t>(cpu->x[1]);
+        size_t size = static_cast<size_t>(cpu->x[2]);
+        uint64_t cmp_va = cpu->x[3];
+        if (base && nmemb > 1 && size > 0 && cmp_va) {
+            struct GuestCmpCtx {
+                uint64_t cmp_va;
+                AOTCPUState *caller_cpu;
+            } gctx{cmp_va, cpu};
+            auto cmp_tramp = [](const void *a, const void *b, void *arg) -> int {
+                auto *c = static_cast<GuestCmpCtx *>(arg);
+                AOTCPUState sub = *c->caller_cpu;
+                sub.x[0] = reinterpret_cast<uint64_t>(a);
+                sub.x[1] = reinterpret_cast<uint64_t>(b);
+                sub.x[30] = kSentinelLr;
+                if (!tryDispatchGuestVa(&sub, c->cmp_va)) return 0;
+                return static_cast<int>(static_cast<int32_t>(sub.x[0]));
+            };
+            ::qsort_r(base, nmemb, size, cmp_tramp, &gctx);
+        }
+        return true;
+    }
+    if (sym == "bsearch") {
+        const void *key = reinterpret_cast<const void *>(cpu->x[0]);
+        const void *base = reinterpret_cast<const void *>(cpu->x[1]);
+        size_t nmemb = static_cast<size_t>(cpu->x[2]);
+        size_t size = static_cast<size_t>(cpu->x[3]);
+        uint64_t cmp_va = cpu->x[4];
+        const void *found = nullptr;
+        if (key && base && nmemb > 0 && size > 0 && cmp_va) {
+            size_t lo = 0, hi = nmemb;
+            while (lo < hi) {
+                size_t mid = lo + (hi - lo) / 2U;
+                const void *elem = static_cast<const uint8_t *>(base) + mid * size;
+                AOTCPUState sub = *cpu;
+                sub.x[0] = reinterpret_cast<uint64_t>(key);
+                sub.x[1] = reinterpret_cast<uint64_t>(elem);
+                sub.x[30] = kSentinelLr;
+                int cmp = tryDispatchGuestVa(&sub, cmp_va)
+                              ? static_cast<int>(static_cast<int32_t>(sub.x[0]))
+                              : 0;
+                if (cmp == 0) { found = elem; break; }
+                if (cmp < 0) hi = mid;
+                else lo = mid + 1U;
+            }
+        }
+        cpu->x[0] = reinterpret_cast<uint64_t>(found);
+        return true;
+    }
+    if (sym == "div") {
+        int n = static_cast<int>(static_cast<int32_t>(cpu->x[0]));
+        int d = static_cast<int>(static_cast<int32_t>(cpu->x[1]));
+        uint32_t q = d ? static_cast<uint32_t>(n / d) : 0U;
+        uint32_t r = d ? static_cast<uint32_t>(n % d) : 0U;
+        cpu->x[0] = static_cast<uint64_t>(q) | (static_cast<uint64_t>(r) << 32);
+        return true;
+    }
+    if (sym == "strtoull" || sym == "strtoul") {
+        const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+        char **endp = reinterpret_cast<char **>(cpu->x[1]);
+        int base = static_cast<int>(cpu->x[2]);
+        char *local_end = nullptr;
+        unsigned long long v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtoull(s, &local_end, base) : 0ULL;
+        if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+        cpu->x[0] = static_cast<uint64_t>(v);
+        return true;
+    }
+    if (sym == "strtoll" || sym == "strtol") {
+        const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+        char **endp = reinterpret_cast<char **>(cpu->x[1]);
+        int base = static_cast<int>(cpu->x[2]);
+        char *local_end = nullptr;
+        long long v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtoll(s, &local_end, base) : 0LL;
+        if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+        cpu->x[0] = static_cast<uint64_t>(v);
+        return true;
+    }
+    if (sym == "strtod") {
+        const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+        char **endp = reinterpret_cast<char **>(cpu->x[1]);
+        char *local_end = nullptr;
+        double v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtod(s, &local_end) : 0.0;
+        if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+        std::memcpy(&cpu->v[0], &v, sizeof(v));
+        return true;
+    }
+    if (sym == "strtof") {
+        const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+        char **endp = reinterpret_cast<char **>(cpu->x[1]);
+        char *local_end = nullptr;
+        float v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtof(s, &local_end) : 0.0f;
+        if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+        std::memcpy(&cpu->v[0], &v, sizeof(v));
+        return true;
+    }
+    if (sym == "wmemchr") {
+        const wchar_t *s = reinterpret_cast<const wchar_t *>(cpu->x[0]);
+        wchar_t c = static_cast<wchar_t>(static_cast<int32_t>(cpu->x[1]));
+        size_t n = static_cast<size_t>(cpu->x[2]);
+        cpu->x[0] = reinterpret_cast<uint64_t>((s && isValidGuestPtr(cpu->x[0])) ? std::wmemchr(s, c, n) : nullptr);
+        return true;
+    }
+    if (sym == "wmemcpy") {
+        wchar_t *d = reinterpret_cast<wchar_t *>(cpu->x[0]);
+        const wchar_t *s = reinterpret_cast<const wchar_t *>(cpu->x[1]);
+        size_t n = static_cast<size_t>(cpu->x[2]);
+        if (d && s && n) std::wmemcpy(d, s, n);
+        return true;
+    }
+    if (sym == "wmemmove") {
+        wchar_t *d = reinterpret_cast<wchar_t *>(cpu->x[0]);
+        const wchar_t *s = reinterpret_cast<const wchar_t *>(cpu->x[1]);
+        size_t n = static_cast<size_t>(cpu->x[2]);
+        if (d && s && n) std::wmemmove(d, s, n);
+        return true;
+    }
+    if (sym == "wmemset") {
+        wchar_t *d = reinterpret_cast<wchar_t *>(cpu->x[0]);
+        wchar_t c = static_cast<wchar_t>(static_cast<int32_t>(cpu->x[1]));
+        size_t n = static_cast<size_t>(cpu->x[2]);
+        if (d && n) std::wmemset(d, c, n);
+        return true;
+    }
+    if (sym == "lseek" || sym == "lseek64") {
+        int fd = static_cast<int>(cpu->x[0]);
+        off_t off = static_cast<off_t>(cpu->x[1]);
+        int whence = static_cast<int>(cpu->x[2]);
+        off_t r = (fd >= 10000) ? static_cast<off_t>(-1) : ::lseek(fd, off, whence);
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
         return true;
     }
     if (sym == "getenv") {
@@ -1021,11 +1342,30 @@ extern "C" {
 
 void mali_vk_dispatch_indirect_target(AOTCPUState *cpu, uint64_t pc) {
     if (tryDispatchGuestVa(cpu, pc)) return;
+    g_unlifted_guest_hits.fetch_add(1, std::memory_order_relaxed);
     if (pltTraceEnabled()) {
-        std::fprintf(stderr, "[vk_guest_indirect] unlifted target_va=0x%" PRIx64 " x0=0x%" PRIx64 " lr=0x%" PRIx64 "\n",
-                     pc, cpu ? cpu->x[0] : 0ULL, cpu ? cpu->x[30] : 0ULL);
+        bool first = false;
+        {
+            std::lock_guard<std::mutex> lk(g_unhandled_log_mu);
+            first = g_unlifted_va_logged.insert(pc).second;
+        }
+        if (first) {
+            uint64_t rva = (pc >= kGuestImageBase && pc < kGuestImageBase + 0x10000000ULL)
+                               ? (pc - kGuestImageBase)
+                               : ((pc >= kLibcppImageBase && pc < kLibcppImageBase + 0x10000000ULL)
+                                      ? (pc - kLibcppImageBase)
+                                      : pc);
+            std::fprintf(stderr,
+                         "[vk_guest_indirect] unlifted target_va=0x%" PRIx64 " rva=0x%08" PRIx64
+                         " x0=0x%" PRIx64 " lr=0x%" PRIx64 "\n",
+                         pc, rva, cpu ? cpu->x[0] : 0ULL, cpu ? cpu->x[30] : 0ULL);
+        }
     }
     if (cpu) cpu->x[0] = 0;
+}
+
+void mali_jit_dispatch(AOTCPUState *cpu, uint64_t target_va) {
+    mali_vk_dispatch_indirect_target(cpu, target_va);
 }
 
 int64_t mali_vulkan_icd_invoke_guest_fn(MaliVulkanLiftedGuestFn fn,
@@ -1184,9 +1524,19 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
         glob_applied++;
     }
     res.glob_dat_relocs_applied = glob_applied;
+    {
+        std::ifstream raw_in(ddk_so_path, std::ios::binary);
+        if (raw_in) {
+            std::vector<uint8_t> raw_elf((std::istreambuf_iterator<char>(raw_in)),
+                                         std::istreambuf_iterator<char>());
+            (void)applyTlsDescRelocations(mapped, img_sz, raw_elf);
+        }
+    }
 
     // Seed static BSS device discovery and ddebug tables before .init_array.
-    res.bss_seeded = seedMaliStaticBssPointers(static_cast<uint8_t *>(mapped), map_sz) ? 1U : 0U;
+    g_detected_ddk_release = detectMaliDdkRelease(loader.elf);
+    const MaliDdkBssLayout *ddk_layout = lookupDdkBssLayout(g_detected_ddk_release);
+    res.bss_seeded = seedMaliStaticBssPointers(static_cast<uint8_t *>(mapped), map_sz, ddk_layout) ? 1U : 0U;
 
     // Install PLT dispatch trampolines for libGLES_mali.so and libc++_shared.so.
     installPltTrampolinesImpl(std::make_index_sequence<kMaxPltSlots>{});
@@ -1297,7 +1647,7 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
         if (ia_tls && ia_tls != MAP_FAILED) ::munmap(ia_tls, kBootstrapTlsSize);
         sigaction(SIGSEGV, &sa_old, nullptr);
     }
-    seedMaliFormatTable(static_cast<uint8_t *>(mapped), img_sz, map_sz);
+    seedMaliFormatTable(static_cast<uint8_t *>(mapped), img_sz, map_sz, ddk_layout);
 
     void *self_handle = g_self_dl_handle;
     res.vk_entrypoints_discovered = static_cast<uint32_t>(loader.vk_dispatch_entries.size());
@@ -1339,6 +1689,14 @@ MaliVulkanLiftedGuestFn mali_vulkan_icd_get_guest_entrypoint_fn(const char *vk_n
 
 uint64_t mali_vulkan_icd_get_unhandled_plt_hits(void) {
     return g_unhandled_plt_hits.load(std::memory_order_relaxed);
+}
+
+uint64_t mali_vulkan_icd_get_unlifted_guest_hits(void) {
+    return g_unlifted_guest_hits.load(std::memory_order_relaxed);
+}
+
+const char *mali_vulkan_icd_get_detected_ddk_release(void) {
+    return g_detected_ddk_release.c_str();
 }
 
 } // extern "C"

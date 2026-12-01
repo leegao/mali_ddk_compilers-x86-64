@@ -117,6 +117,18 @@ int mali_vulkan_icd_is_native_wsi_command(const char *pName) {
     if (!pName) return 0;
     static const char *const kNativeWsiNames[] = {
         "vkCreateHeadlessSurfaceEXT",
+        "vkCreateXcbSurfaceKHR",
+        "vkCreateXlibSurfaceKHR",
+        "vkCreateWaylandSurfaceKHR",
+        "vkCreateDisplayPlaneSurfaceKHR",
+        "vkGetPhysicalDeviceXcbPresentationSupportKHR",
+        "vkGetPhysicalDeviceXlibPresentationSupportKHR",
+        "vkGetPhysicalDeviceWaylandPresentationSupportKHR",
+        "vkGetPhysicalDeviceDisplayPropertiesKHR",
+        "vkGetPhysicalDeviceDisplayPlanePropertiesKHR",
+        "vkGetDisplayPlaneSupportedDisplaysKHR",
+        "vkGetDisplayModePropertiesKHR",
+        "vkGetDisplayPlaneCapabilitiesKHR",
         "vkDestroySurfaceKHR",
         "vkGetPhysicalDeviceSurfaceSupportKHR",
         "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",

@@ -71,6 +71,12 @@ MaliVulkanLiftedGuestFn mali_vulkan_icd_get_guest_entrypoint_fn(const char *vk_n
 /** Returns cumulative count of unhandled PLT calls observed during guest execution. */
 uint64_t mali_vulkan_icd_get_unhandled_plt_hits(void);
 
+/** Returns cumulative count of unlifted guest VA calls observed via mali_jit_dispatch. */
+uint64_t mali_vulkan_icd_get_unlifted_guest_hits(void);
+
+/** Returns the Mali DDK release string detected from the loaded libGLES_mali.so (e.g. "r54p3-00eac0"), or "" if unknown. */
+const char *mali_vulkan_icd_get_detected_ddk_release(void);
+
 /**
  * Invokes a lifted guest function directly using the per-thread Bionic guest
  * stack and `TPIDR_EL0` TLS block, returning `cpu.x[0]`.
