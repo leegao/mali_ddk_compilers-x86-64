@@ -77,6 +77,7 @@ struct MaliJitSessionState {
     std::string cache_dir;
     ELF64LoaderAndCallGraphPass loader;
     std::map<std::string, size_t> plt_index_map;
+    std::string plt_table_name = "g_aot_plt_table";
     std::vector<void*> loaded_batch_handles;
     std::unordered_map<std::string, void*> loaded_so_by_path;
     std::unordered_map<uint64_t, std::string> cached_rva_to_base;
@@ -93,9 +94,20 @@ extern "C" {
 
 __attribute__((visibility("default")))
 int mali_jit_init_session(const char *so_path, const char *cache_dir) {
+    return mali_jit_init_session_ex(so_path, cache_dir, nullptr, 0, "g_aot_plt_table");
+}
+
+__attribute__((visibility("default")))
+int mali_jit_init_session_ex(
+    const char *so_path,
+    const char *cache_dir,
+    const char *const *plt_slot_names,
+    size_t plt_slot_count,
+    const char *plt_table_name) {
     auto &sess = getJitSession();
     std::lock_guard<std::mutex> lk(sess.mtx);
     if (sess.initialized) return 0;
+    sess.plt_table_name = (plt_table_name && plt_table_name[0]) ? plt_table_name : "g_aot_plt_table";
 
     LLVMInitializeX86TargetInfo();
     LLVMInitializeX86Target();
@@ -125,6 +137,23 @@ int mali_jit_init_session(const char *so_path, const char *cache_dir) {
         if (::stat("/proc/self/exe", &exe_st) == 0) {
             cur_stamp += "|exe:" + std::to_string(exe_st.st_size) + ":" + std::to_string(exe_st.st_mtime);
         }
+        uint64_t plt_hash = 14695981039346656037ULL;
+        for (char c : sess.plt_table_name) {
+            plt_hash ^= static_cast<uint8_t>(c);
+            plt_hash *= 1099511628211ULL;
+        }
+        if (plt_slot_names && plt_slot_count > 0) {
+            for (size_t i = 0; i < plt_slot_count; ++i) {
+                const char *s = plt_slot_names[i] ? plt_slot_names[i] : "";
+                for (; *s; ++s) {
+                    plt_hash ^= static_cast<uint8_t>(*s);
+                    plt_hash *= 1099511628211ULL;
+                }
+                plt_hash ^= 0xFFULL;
+                plt_hash *= 1099511628211ULL;
+            }
+        }
+        cur_stamp += "|plt:" + sess.plt_table_name + ":" + std::to_string(plt_slot_count) + ":" + std::to_string(plt_hash);
         std::string stamp_file = sess.cache_dir + "/.aot_stamp";
         std::string prev_stamp;
         {
@@ -183,13 +212,22 @@ int mali_jit_init_session(const char *so_path, const char *cache_dir) {
         return -1;
     }
 
-    std::set<std::string> non_hot_syms;
-    for (const auto &kv : sess.loader.closure_plts) {
-        if (!isHotInlinePltSym(kv.second)) non_hot_syms.insert(kv.second);
-    }
-    size_t idx = 0;
-    for (const auto &sym : non_hot_syms) {
-        sess.plt_index_map[sym] = idx++;
+    sess.plt_index_map.clear();
+    if (plt_slot_names && plt_slot_count > 0) {
+        for (size_t i = 0; i < plt_slot_count; ++i) {
+            if (plt_slot_names[i] && plt_slot_names[i][0]) {
+                sess.plt_index_map[plt_slot_names[i]] = i;
+            }
+        }
+    } else {
+        std::set<std::string> non_hot_syms;
+        for (const auto &kv : sess.loader.closure_plts) {
+            if (!isHotInlinePltSym(kv.second)) non_hot_syms.insert(kv.second);
+        }
+        size_t idx = 0;
+        for (const auto &sym : non_hot_syms) {
+            sess.plt_index_map[sym] = idx++;
+        }
     }
     sess.initialized = true;
     return 0;
@@ -480,7 +518,7 @@ int mali_jit_compile_subgraph(
     LifterConfig cfg;
     cfg.is_libcpp = false;
     cfg.prefix = "aot";
-    cfg.plt_table_name = "g_aot_plt_table";
+    cfg.plt_table_name = sess.plt_table_name;
     cfg.image_base = 0x400000000ULL;
     cfg.is_jit_module = true;
     cfg.aot_known_funcs = std::move(aot_known);

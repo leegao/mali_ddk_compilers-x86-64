@@ -7,6 +7,8 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include "mali_kbase_uapi.h"
+#include "../csf_emu/lifted_csffw.h"
+#include <poll.h>
 #include <string>
 #include <vector>
 
@@ -800,6 +802,113 @@ static void test_kbase_stub_csf_v30_ioctls() {
     std::printf("  [PASS] test_kbase_stub_csf_v30_ioctls\n");
 }
 
+
+extern "C" void mali_kbase_stub_set_gpu_run_hook(MaliCsfGpuRunHookFn fn, void *user_data);
+extern "C" void mali_kbase_stub_get_csf_graphics_stats(uint64_t *out_run_idvs_ops,
+                                                       uint64_t *out_run_fragment_ops,
+                                                       uint64_t *out_run_fullscreen_ops,
+                                                       uint64_t *out_run_compute_indirect_ops,
+                                                       uint64_t *out_events_pushed,
+                                                       uint64_t *out_events_read);
+
+static void test_csffw_v31_va_hook_and_event_pipe() {
+    mali_kbase_backend_reset_stats();
+    int fd = mali_kbase_backend_open("/dev/mali0", 0, 0);
+    assert(fd >= 10000);
+
+    // Non-identity MEM_ALLOC + mmap: gpu_va (0x10000000) != host_ptr
+    union kbase_ioctl_mem_alloc ma{};
+    ma.in.va_pages = 2;
+    ma.in.commit_pages = 2;
+    ma.in.flags = 0xFULL;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
+    uint64_t ring_va = ma.out.gpu_va;
+    void *ring_ptr = mali_kbase_backend_mmap(nullptr, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(ring_va));
+    assert(ring_ptr != MAP_FAILED && ring_ptr != nullptr);
+    assert(reinterpret_cast<uint64_t>(ring_ptr) != ring_va);
+
+    // Separate non-identity sync page
+    union kbase_ioctl_mem_alloc sma{};
+    sma.in.va_pages = 1;
+    sma.in.commit_pages = 1;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &sma) == 0);
+    uint64_t sync_va = sma.out.gpu_va;
+    auto *sync_ptr = static_cast<uint32_t *>(
+        mali_kbase_backend_mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(sync_va)));
+    assert(sync_ptr != MAP_FAILED && sync_ptr != nullptr);
+    *sync_ptr = 41U;
+
+    struct kbase_ioctl_cs_queue_register qr{};
+    qr.buffer_gpu_addr = ring_va;
+    qr.buffer_size = 4096;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+
+    // Emit MOVE48 r6 (SRDT), MOVE32 r33, MOVE32 r37..39=(2,3,4), RUN_COMPUTE, RUN_IDVS, RUN_FRAGMENT, MOVE48 r48=sync_va, MOVE32 r50=1, SYNC_ADD32
+    auto *w = static_cast<uint64_t *>(ring_ptr);
+    w[0] = (0x01ULL << 56) | (6ULL << 48) | (0x12345678ULL);          // MOVE48 r6
+    w[1] = (0x02ULL << 56) | (33ULL << 48) | 0x8000001fULL;           // MOVE32 r33
+    w[2] = (0x02ULL << 56) | (37ULL << 48) | 2ULL;                    // MOVE32 r37 (wg_x=2)
+    w[3] = (0x02ULL << 56) | (38ULL << 48) | 3ULL;                    // MOVE32 r38 (wg_y=3)
+    w[4] = (0x02ULL << 56) | (39ULL << 48) | 4ULL;                    // MOVE32 r39 (wg_z=4)
+    w[5] = (0x04ULL << 56);                                           // RUN_COMPUTE
+    w[6] = (0x06ULL << 56);                                           // RUN_IDVS
+    w[7] = (0x07ULL << 56);                                           // RUN_FRAGMENT
+    w[8] = (0x01ULL << 56) | (48ULL << 48) | (sync_va & 0xFFFFFFFFFFFFULL); // MOVE48 r48 = sync_va
+    w[9] = (0x02ULL << 56) | (50ULL << 48) | 1ULL;                    // MOVE32 r50 = 1
+    w[10] = (0x25ULL << 56) | (48ULL << 40) | (50ULL << 32) | 1ULL;   // SYNC_ADD32 [r48] += r50
+
+    // Verify custom GPU run hook receives decoded wg/r33/srdt and chains to default stub
+    struct HookLog {
+        int calls = 0;
+        uint32_t last_wg_x = 0, last_wg_y = 0, last_wg_z = 0;
+        uint64_t last_srdt = 0;
+    } hlog;
+    auto custom_hook = [](struct csffw_emu_state *st, const MaliCsfGpuRunInfo *info, void *ud) {
+        auto *hl = static_cast<HookLog *>(ud);
+        hl->calls++;
+        if (info->opcode == 0x04) {
+            hl->last_wg_x = info->wg_x;
+            hl->last_wg_y = info->wg_y;
+            hl->last_wg_z = info->wg_z;
+            hl->last_srdt = info->srdt_va;
+        }
+        default_valhall_gpu_run_stub(st, info, nullptr);
+    };
+    mali_kbase_stub_set_gpu_run_hook(custom_hook, &hlog);
+
+    struct kbase_ioctl_cs_queue_kick kick{};
+    kick.buffer_gpu_addr = ring_va;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
+    mali_kbase_stub_set_gpu_run_hook(nullptr, nullptr);
+
+    // 1. Non-identity VA translation updated sync_ptr safely (41 + 1 == 42)
+    assert(*sync_ptr == 42U);
+    // 2. Custom hook saw all 3 GPU dispatches with exact compute metadata
+    assert(hlog.calls == 3);
+    assert(hlog.last_wg_x == 2 && hlog.last_wg_y == 3 && hlog.last_wg_z == 4);
+    assert(hlog.last_srdt == 0x12345678ULL);
+
+    // 3. Graphics counters report RUN_IDVS=1 and RUN_FRAGMENT=1
+    uint64_t idvs = 0, frag = 0, fs = 0, ci = 0, ev_push = 0, ev_read = 0;
+    mali_kbase_stub_get_csf_graphics_stats(&idvs, &frag, &fs, &ci, &ev_push, &ev_read);
+    assert(idvs == 1 && frag == 1 && ev_push >= 1);
+
+    // 4. Async CSF event pipe wakes poll() and delivers BASE_CSF_NOTIFICATION_EVENT via read()
+    struct pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    int prc = mali_kbase_backend_poll(&pfd, 1, 100);
+    assert(prc == 1 && (pfd.revents & POLLIN));
+    struct base_csf_notification notif{};
+    notif.type = 0xFF;
+    int64_t rbytes = mali_kbase_backend_read(fd, &notif, sizeof(notif));
+    assert(rbytes == static_cast<int64_t>(sizeof(notif)));
+    assert(notif.type == BASE_CSF_NOTIFICATION_EVENT);
+
+    mali_kbase_backend_close(fd);
+    std::printf("  [PASS] test_csffw_v31_va_hook_and_event_pipe\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -822,5 +931,6 @@ int main() {
 
     std::printf("[PASS] test_ddk_vulkan_icd (dual-mode + headless WSI + real libvulkan.so.1 loader)\n");
         test_kbase_stub_csf_v30_ioctls();
+        test_csffw_v31_va_hook_and_event_pipe();
     return 0;
 }

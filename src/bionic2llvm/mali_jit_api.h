@@ -1,10 +1,30 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 extern "C" {
 
+/**
+ * Initializes the on-demand JIT session using the default shader-compiler
+ * closure PLT slot ordering and `g_aot_plt_table`.
+ */
 int mali_jit_init_session(const char *so_path, const char *cache_dir);
+
+/**
+ * Initializes the on-demand JIT session with an explicit caller-supplied PLT
+ * slot table (e.g. `ddk_vulkan_icd`'s 397-slot `r54p3_plt_imports.inc`) and
+ * target PLT global symbol name. When `plt_slot_names` is non-null and
+ * `plt_slot_count > 0`, JIT-compiled functions dispatch through the exact
+ * `plt_table_name[i]` slots matching the host AOT binary.
+ */
+int mali_jit_init_session_ex(
+    const char *so_path,
+    const char *cache_dir,
+    const char *const *plt_slot_names,
+    size_t plt_slot_count,
+    const char *plt_table_name);
+
 uint64_t mali_jit_find_func_start(uint64_t rva);
 int mali_jit_get_func_info(uint64_t rva, const char **out_name, uint32_t *out_size);
 int mali_jit_compile_subgraph(

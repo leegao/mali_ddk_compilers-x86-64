@@ -76,6 +76,7 @@ archive.zip
 corpus_logs/
 docs/*.md
 archive-oracles.zip
+archive-oracles.zip*
 !mali_offline_compiler/graphics/*.so
 *.pyc
 predownloaded/

@@ -593,12 +593,9 @@ struct MaliCsfGraphicsDrawPacket {
     uint32_t dynamic_offset;
 };
 
-extern HostSpirvExecutor        g_icd_spirv_executor;
 extern uint32_t                 g_icd_csf_jobs_executed;
 extern int                      g_icd_kbase_ioctl_calls;
 
-bool executeGraphicsDrawOnHostVulkan(HostSpirvExecutor& exec, const MaliCsfGraphicsDrawPacket& pkt);
-void onLiftedCsfJobCallback(uint8_t opc, uint64_t insn, const uint64_t* cs_regs64, void* user_data);
 
 extern "C" {
 uint64_t bionic_mali_open_stub(uint64_t path_addr, uint64_t flags);
@@ -1287,7 +1284,6 @@ struct MaliAotGlobalRuntime {
             std::memcpy(template_mbs2, kSynthMbs2, template_mbs2_len);
         }
 
-        mali_kbase_emu_register_csf_job_hook(&onLiftedCsfJobCallback, nullptr);
 
         stack_mem = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(0x700000000ULL), stack_size,
                                                PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
@@ -1532,8 +1528,6 @@ struct MaliAotGlobalRuntime {
         // into libr54p3_vulkan_icd.so returns immediately instead of deadlocking g_aot_rt.mtx!
         initialized = true;
 
-        // 4. Initialize Host SPIR-V executor for CSF compute jobs
-        g_icd_spirv_executor.init();
         return true;
     }
 };

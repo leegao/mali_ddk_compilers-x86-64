@@ -347,6 +347,8 @@ void shim_cxa_thread_atexit_impl(AOTCPUState *cpu) {
 
 namespace mali_bionic {
 
+void registerUnifiedLibcStubsInto(BionicStubRegistry &reg);
+
 BionicStubRegistry &BionicStubRegistry::defaultRegistry() {
     static BionicStubRegistry *reg = []() {
         auto *r = new BionicStubRegistry();
@@ -447,6 +449,7 @@ BionicStubRegistry &BionicStubRegistry::defaultRegistry() {
             custom("__cxa_thread_atexit_impl", &shim_cxa_thread_atexit_impl, "TLS destructor registration"),
             const_zero("__cxa_atexit", "process atexit registration"),
         });
+        registerUnifiedLibcStubsInto(*r);
         return r;
     }();
     return *reg;

@@ -36,6 +36,7 @@ set(MALI_VULKAN_ICD_COMPILE_JOBS 8 CACHE STRING "Parallel workers for bionic2llv
 
 add_library(mali_kbase_emu_stub SHARED
     test_stub/libmali_kbase_emu_stub.c
+    csf_emu/lifted_csffw.c
 )
 set_target_properties(mali_kbase_emu_stub PROPERTIES
     C_STANDARD 11
@@ -45,6 +46,7 @@ set_target_properties(mali_kbase_emu_stub PROPERTIES
 target_compile_options(mali_kbase_emu_stub PRIVATE -O2 -fPIC)
 target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/csf_emu"
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 
@@ -129,7 +131,16 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     target_compile_options(${target_name} PRIVATE -O2 -fPIC)
     target_compile_definitions(${target_name} PRIVATE
         MALI_VK_BACKEND_MODE=${backend_mode_macro}
+        MALI_VULKAN_ICD_DDK_SO_DEFAULT="${MALI_VULKAN_ICD_DDK_SO}"
     )
+    if(MALI_VULKAN_ICD_AOT_FULL)
+        target_compile_definitions(${target_name} PRIVATE MALI_AOT_NO_JIT=1)
+    elseif(TARGET mali_jit)
+        target_compile_definitions(${target_name} PRIVATE
+            MALI_VULKAN_ICD_JIT_LIB_PATH="$<TARGET_FILE:mali_jit>"
+        )
+        add_dependencies(${target_name} mali_jit)
+    endif()
     if(lifted_obj)
         get_filename_component(_lifted_obj_dir "${lifted_obj}" DIRECTORY)
         target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_LIFTED_AOT=1)
@@ -194,7 +205,7 @@ target_compile_definitions(test_ddk_vulkan_icd PRIVATE
     MALI_VULKAN_ICD_UAPI_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>"
     MALI_VULKAN_ICD_DIRECT_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct>"
     MALI_VULKAN_ICD_DIRECT_JSON_PATH="${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_kbase_direct.x86_64.json"
-    MALI_VULKAN_ICD_DDK_SO_PATH="${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so"
+    MALI_VULKAN_ICD_DDK_SO_PATH="${MALI_VULKAN_ICD_DDK_SO}"
 )
 target_link_libraries(test_ddk_vulkan_icd PRIVATE
     mali_bionic_runtime

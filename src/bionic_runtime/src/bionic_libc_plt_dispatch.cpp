@@ -1,0 +1,903 @@
+#include "mali_bionic_runtime_abi.h"
+#include "mali_bionic_kbase_hooks.h"
+#include "bionic_stub_dsl.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cwchar>
+#include <fcntl.h>
+#include <mutex>
+#include <poll.h>
+#include <semaphore.h>
+#include <string>
+#include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <unordered_map>
+
+extern "C" {
+
+/** Weak guest heap allocator hooks overridable by `ddk_compiler` or `ddk_vulkan_icd`. */
+__attribute__((weak)) uint64_t __mali_guest_malloc(uint64_t size) {
+    void *p = std::calloc(1, size ? static_cast<size_t>(size) : 16U);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
+    if (ptr >= 0x400000000ULL && ptr < 0x600000000ULL) {
+        return __mali_guest_malloc(size);
+    }
+    void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((weak)) void __mali_guest_free(uint64_t ptr) {
+    if (ptr >= 0x10000ULL && (ptr < 0x400000000ULL || ptr >= 0x600000000ULL)) {
+        std::free(reinterpret_cast<void *>(ptr));
+    }
+}
+
+/** Optional guest callback dispatcher (used by `qsort`/`bsearch` comparators). */
+__attribute__((weak)) bool mali_bionic_invoke_guest_va(AOTCPUState *cpu, uint64_t target_va) {
+    (void)cpu;
+    (void)target_va;
+    return false;
+}
+
+} // extern "C"
+
+namespace {
+
+constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
+
+std::atomic<const MaliBionicKbaseHooks *> g_kbase_hooks{nullptr};
+
+bool isValidGuestPtr(uint64_t addr) {
+    return addr >= 0x10000ULL && addr < 0x0000800000000000ULL;
+}
+
+bool isMaliFd(const MaliBionicKbaseHooks *hooks, int fd) {
+    if (hooks && hooks->is_mali_fd) return hooks->is_mali_fd(fd) != 0;
+    return fd >= 10000;
+}
+
+struct GuestAapcs64VaList {
+    uint64_t stack;
+    uint64_t gr_top;
+    uint64_t vr_top;
+    int32_t gr_offs;
+    int32_t vr_offs;
+
+    uint64_t nextGpr() {
+        if (gr_offs < 0) {
+            uint64_t addr = gr_top + static_cast<int64_t>(gr_offs);
+            gr_offs += 8;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+        }
+        uint64_t addr = stack;
+        stack += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+    }
+
+    double nextFp() {
+        if (vr_offs < 0) {
+            uint64_t addr = vr_top + static_cast<int64_t>(vr_offs);
+            vr_offs += 16;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+        }
+        uint64_t addr = stack;
+        stack += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+    }
+};
+
+template <typename NextGpr, typename NextFp>
+size_t formatAapcs64Core(char *dst, size_t maxlen, const char *fmt,
+                         NextGpr &&next_gpr, NextFp &&next_fp) {
+    if (!fmt) {
+        if (dst && maxlen > 0 && isValidGuestPtr(reinterpret_cast<uint64_t>(dst))) dst[0] = '\0';
+        return 0;
+    }
+    std::string out;
+    out.reserve(256);
+    const char *p = fmt;
+    while (*p) {
+        if (*p != '%') {
+            out.push_back(*p++);
+            continue;
+        }
+        const char *start = p++;
+        if (*p == '%') {
+            out.push_back('%');
+            p++;
+            continue;
+        }
+        while (*p && std::strchr("-+ #0", *p)) p++;
+        bool has_dyn_w = false, has_dyn_p = false;
+        int dyn_w = 0, dyn_p = 0;
+        if (*p == '*') {
+            has_dyn_w = true;
+            dyn_w = static_cast<int>(next_gpr());
+            p++;
+        } else {
+            while (*p >= '0' && *p <= '9') p++;
+        }
+        if (*p == '.') {
+            p++;
+            if (*p == '*') {
+                has_dyn_p = true;
+                dyn_p = static_cast<int>(next_gpr());
+                p++;
+            } else {
+                while (*p >= '0' && *p <= '9') p++;
+            }
+        }
+        while (*p && std::strchr("hljztL", *p)) p++;
+        char spec = *p ? *p++ : '\0';
+        std::string subfmt(start, static_cast<size_t>(p - start));
+        char buf[1024];
+
+        auto emit_str = [&](const char *s) {
+            const char *safe = (s && isValidGuestPtr(reinterpret_cast<uint64_t>(s))) ? s : "(null)";
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, safe);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, safe);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, safe);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), safe);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+        auto emit_int = [&](uint64_t v) {
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, v);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, v);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, v);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), v);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+        auto emit_fp = [&](double d) {
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, d);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, d);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, d);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), d);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+
+        switch (spec) {
+            case 's': emit_str(reinterpret_cast<const char *>(next_gpr())); break;
+            case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'p': case 'c':
+                emit_int(next_gpr());
+                break;
+            case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A':
+                emit_fp(next_fp());
+                break;
+            default:
+                out += subfmt;
+                break;
+        }
+    }
+    if (dst && maxlen > 0 && isValidGuestPtr(reinterpret_cast<uint64_t>(dst))) {
+        size_t copy_len = std::min<size_t>(maxlen - 1, out.size());
+        std::memcpy(dst, out.data(), copy_len);
+        dst[copy_len] = '\0';
+    }
+    return out.size();
+}
+
+void writeDefaultMaliCharStat(uint8_t *st) {
+    std::memset(st, 0, 128);
+    uint32_t mode = static_cast<uint32_t>(S_IFCHR | 0666);
+    uint32_t nlink = 1U;
+    uint64_t rdev = (10ULL << 8);
+    std::memcpy(st + 16, &mode, sizeof(mode));
+    std::memcpy(st + 20, &nlink, sizeof(nlink));
+    std::memcpy(st + 40, &rdev, sizeof(rdev));
+}
+
+// Memory & heap handlers
+void stub_malloc(AOTCPUState *cpu) {
+    cpu->x[0] = __mali_guest_malloc(cpu->x[0]);
+}
+void stub_aligned_new(AOTCPUState *cpu) {
+    size_t sz = static_cast<size_t>(cpu->x[0]);
+    size_t align = static_cast<size_t>(cpu->x[1]);
+    if (align < sizeof(void *)) align = sizeof(void *);
+    void *p = nullptr;
+    if (posix_memalign(&p, align, sz ? sz : 16U) == 0 && p) std::memset(p, 0, sz ? sz : 16U);
+    cpu->x[0] = reinterpret_cast<uint64_t>(p);
+}
+void stub_free(AOTCPUState *cpu) { __mali_guest_free(cpu->x[0]); }
+void stub_calloc(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[0]);
+    size_t sz = static_cast<size_t>(cpu->x[1]);
+    cpu->x[0] = reinterpret_cast<uint64_t>(std::calloc(n ? n : 1U, sz ? sz : 1U));
+}
+void stub_realloc(AOTCPUState *cpu) { cpu->x[0] = __mali_guest_realloc(cpu->x[0], cpu->x[1]); }
+void stub_posix_memalign(AOTCPUState *cpu) {
+    void **out = reinterpret_cast<void **>(cpu->x[0]);
+    size_t align = static_cast<size_t>(cpu->x[1]);
+    size_t sz = static_cast<size_t>(cpu->x[2]);
+    if (align < sizeof(void *)) align = sizeof(void *);
+    int rc = out ? posix_memalign(out, align, sz ? sz : 16U) : EINVAL;
+    if (rc == 0 && out && *out) std::memset(*out, 0, sz ? sz : 16U);
+    cpu->x[0] = static_cast<uint64_t>(rc);
+}
+
+// String & memory operations
+void stub_strcpy(AOTCPUState *cpu) {
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]))
+        std::strcpy(reinterpret_cast<char *>(cpu->x[0]), reinterpret_cast<const char *>(cpu->x[1]));
+}
+void stub_strncpy(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && n)
+        std::strncpy(reinterpret_cast<char *>(cpu->x[0]), reinterpret_cast<const char *>(cpu->x[1]), n);
+}
+void stub_strstr(AOTCPUState *cpu) {
+    const char *r = (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]))
+        ? std::strstr(reinterpret_cast<const char *>(cpu->x[0]), reinterpret_cast<const char *>(cpu->x[1]))
+        : nullptr;
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+void stub_strchr(AOTCPUState *cpu) {
+    const char *r = isValidGuestPtr(cpu->x[0])
+        ? std::strchr(reinterpret_cast<const char *>(cpu->x[0]), static_cast<int>(cpu->x[1]))
+        : nullptr;
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+void stub_memchr(AOTCPUState *cpu) {
+    const void *r = isValidGuestPtr(cpu->x[0])
+        ? std::memchr(reinterpret_cast<const void *>(cpu->x[0]), static_cast<int>(cpu->x[1]), static_cast<size_t>(cpu->x[2]))
+        : nullptr;
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+void stub_memcpy(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && n)
+        std::memcpy(reinterpret_cast<void *>(cpu->x[0]), reinterpret_cast<const void *>(cpu->x[1]), n);
+}
+void stub_memmove(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && n)
+        std::memmove(reinterpret_cast<void *>(cpu->x[0]), reinterpret_cast<const void *>(cpu->x[1]), n);
+}
+void stub_memset(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && n)
+        std::memset(reinterpret_cast<void *>(cpu->x[0]), static_cast<int>(cpu->x[1]), n);
+}
+void stub_memcmp(AOTCPUState *cpu) {
+    int r = (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]))
+        ? std::memcmp(reinterpret_cast<const void *>(cpu->x[0]), reinterpret_cast<const void *>(cpu->x[1]), static_cast<size_t>(cpu->x[2]))
+        : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_strlen(AOTCPUState *cpu) {
+    const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+    cpu->x[0] = (s && reinterpret_cast<uintptr_t>(s) >= 0x1000000ULL) ? static_cast<uint64_t>(std::strlen(s)) : 0ULL;
+}
+void stub_strnlen(AOTCPUState *cpu) {
+    cpu->x[0] = isValidGuestPtr(cpu->x[0])
+        ? static_cast<uint64_t>(::strnlen(reinterpret_cast<const char *>(cpu->x[0]), static_cast<size_t>(cpu->x[1])))
+        : 0ULL;
+}
+void stub_strcmp(AOTCPUState *cpu) {
+    const char *a = reinterpret_cast<const char *>(cpu->x[0]);
+    const char *b = reinterpret_cast<const char *>(cpu->x[1]);
+    int r = (a && b && reinterpret_cast<uintptr_t>(a) >= 0x1000000ULL && reinterpret_cast<uintptr_t>(b) >= 0x1000000ULL)
+        ? std::strcmp(a, b) : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_strncmp(AOTCPUState *cpu) {
+    const char *a = reinterpret_cast<const char *>(cpu->x[0]);
+    const char *b = reinterpret_cast<const char *>(cpu->x[1]);
+    int r = (a && b && reinterpret_cast<uintptr_t>(a) >= 0x1000000ULL && reinterpret_cast<uintptr_t>(b) >= 0x1000000ULL)
+        ? std::strncmp(a, b, static_cast<size_t>(cpu->x[2])) : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_strtok_r(AOTCPUState *cpu) {
+    char *str = isValidGuestPtr(cpu->x[0]) ? reinterpret_cast<char *>(cpu->x[0]) : nullptr;
+    const char *delim = isValidGuestPtr(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "";
+    char **saveptr = isValidGuestPtr(cpu->x[2]) ? reinterpret_cast<char **>(cpu->x[2]) : nullptr;
+    cpu->x[0] = reinterpret_cast<uint64_t>(saveptr ? ::strtok_r(str, delim, saveptr) : nullptr);
+}
+void stub_wmemchr(AOTCPUState *cpu) {
+    const wchar_t *r = isValidGuestPtr(cpu->x[0])
+        ? std::wmemchr(reinterpret_cast<const wchar_t *>(cpu->x[0]), static_cast<wchar_t>(static_cast<int32_t>(cpu->x[1])), static_cast<size_t>(cpu->x[2]))
+        : nullptr;
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+void stub_wmemcpy(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && n)
+        std::wmemcpy(reinterpret_cast<wchar_t *>(cpu->x[0]), reinterpret_cast<const wchar_t *>(cpu->x[1]), n);
+}
+void stub_wmemmove(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && n)
+        std::wmemmove(reinterpret_cast<wchar_t *>(cpu->x[0]), reinterpret_cast<const wchar_t *>(cpu->x[1]), n);
+}
+void stub_wmemset(AOTCPUState *cpu) {
+    size_t n = static_cast<size_t>(cpu->x[2]);
+    if (isValidGuestPtr(cpu->x[0]) && n)
+        std::wmemset(reinterpret_cast<wchar_t *>(cpu->x[0]), static_cast<wchar_t>(static_cast<int32_t>(cpu->x[1])), n);
+}
+
+// Formatting & numeric conversion
+void stub_vsnprintf(AOTCPUState *cpu) {
+    const char *fmt = isValidGuestPtr(cpu->x[2]) ? reinterpret_cast<const char *>(cpu->x[2]) : nullptr;
+    const void *ap = isValidGuestPtr(cpu->x[3]) ? reinterpret_cast<const void *>(cpu->x[3]) : nullptr;
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_format_aapcs64_vsnprintf(
+        reinterpret_cast<char *>(cpu->x[0]), static_cast<size_t>(cpu->x[1]), fmt, ap));
+}
+void stub_vsnprintf_chk(AOTCPUState *cpu) {
+    const char *fmt = isValidGuestPtr(cpu->x[4]) ? reinterpret_cast<const char *>(cpu->x[4]) : nullptr;
+    const void *ap = isValidGuestPtr(cpu->x[5]) ? reinterpret_cast<const void *>(cpu->x[5]) : nullptr;
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_format_aapcs64_vsnprintf(
+        reinterpret_cast<char *>(cpu->x[0]), static_cast<size_t>(cpu->x[1]), fmt, ap));
+}
+void stub_snprintf_impl(AOTCPUState *cpu, bool is_chk) {
+    char *dst = reinterpret_cast<char *>(cpu->x[0]);
+    size_t sz = static_cast<size_t>(cpu->x[1]);
+    uint64_t fmt_va = is_chk ? cpu->x[4] : cpu->x[2];
+    const char *fmt = isValidGuestPtr(fmt_va) ? reinterpret_cast<const char *>(fmt_va) : nullptr;
+    int gpr_idx = is_chk ? 5 : 3;
+    int fp_idx = 0;
+    uint64_t sp_cursor = cpu->sp;
+    auto next_gpr = [&]() -> uint64_t {
+        if (gpr_idx < 8) return cpu->x[gpr_idx++];
+        uint64_t addr = sp_cursor;
+        sp_cursor += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+    };
+    auto next_fp = [&]() -> double {
+        if (fp_idx < 8) {
+            double d = 0.0;
+            std::memcpy(&d, &cpu->v[fp_idx++], sizeof(d));
+            return d;
+        }
+        uint64_t addr = sp_cursor;
+        sp_cursor += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+    };
+    cpu->x[0] = static_cast<uint64_t>(formatAapcs64Core(dst, sz, fmt, next_gpr, next_fp));
+}
+void stub_snprintf(AOTCPUState *cpu) { stub_snprintf_impl(cpu, false); }
+void stub_snprintf_chk(AOTCPUState *cpu) { stub_snprintf_impl(cpu, true); }
+
+void stub_strtoull(AOTCPUState *cpu) {
+    const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+    char **endp = reinterpret_cast<char **>(cpu->x[1]);
+    char *local_end = nullptr;
+    unsigned long long v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtoull(s, &local_end, static_cast<int>(cpu->x[2])) : 0ULL;
+    if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+    cpu->x[0] = static_cast<uint64_t>(v);
+}
+void stub_strtoll(AOTCPUState *cpu) {
+    const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+    char **endp = reinterpret_cast<char **>(cpu->x[1]);
+    char *local_end = nullptr;
+    long long v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtoll(s, &local_end, static_cast<int>(cpu->x[2])) : 0LL;
+    if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+    cpu->x[0] = static_cast<uint64_t>(v);
+}
+void stub_strtod(AOTCPUState *cpu) {
+    const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+    char **endp = reinterpret_cast<char **>(cpu->x[1]);
+    char *local_end = nullptr;
+    double v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtod(s, &local_end) : 0.0;
+    if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+    std::memcpy(&cpu->v[0], &v, sizeof(v));
+}
+void stub_strtof(AOTCPUState *cpu) {
+    const char *s = reinterpret_cast<const char *>(cpu->x[0]);
+    char **endp = reinterpret_cast<char **>(cpu->x[1]);
+    char *local_end = nullptr;
+    float v = (s && isValidGuestPtr(cpu->x[0])) ? std::strtof(s, &local_end) : 0.0f;
+    if (endp && isValidGuestPtr(cpu->x[1])) *endp = local_end;
+    std::memcpy(&cpu->v[0], &v, sizeof(v));
+}
+void stub_div(AOTCPUState *cpu) {
+    int n = static_cast<int>(static_cast<int32_t>(cpu->x[0]));
+    int d = static_cast<int>(static_cast<int32_t>(cpu->x[1]));
+    uint32_t q = d ? static_cast<uint32_t>(n / d) : 0U;
+    uint32_t r = d ? static_cast<uint32_t>(n % d) : 0U;
+    cpu->x[0] = static_cast<uint64_t>(q) | (static_cast<uint64_t>(r) << 32);
+}
+
+// POSIX, Mali device I/O & sync
+void stub_open_impl(AOTCPUState *cpu, bool is_openat) {
+    const char *path = reinterpret_cast<const char *>(is_openat ? cpu->x[1] : cpu->x[0]);
+    int flags = static_cast<int>(is_openat ? cpu->x[2] : cpu->x[1]);
+    unsigned int mode = static_cast<unsigned int>(is_openat ? cpu->x[3] : cpu->x[2]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path)) && std::strstr(path, "mali") != nullptr) {
+        if (hooks && hooks->open_mali) {
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->open_mali(path, flags, mode)));
+            return;
+        }
+    }
+    int fd = -1;
+    if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path))) {
+        fd = is_openat ? ::openat(static_cast<int>(cpu->x[0]), path, flags, mode) : ::open(path, flags, mode);
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(fd));
+}
+void stub_open(AOTCPUState *cpu) { stub_open_impl(cpu, false); }
+void stub_openat(AOTCPUState *cpu) { stub_open_impl(cpu, true); }
+
+void stub_close(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd) && hooks && hooks->close_mali) {
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->close_mali(fd)));
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(::close(fd)));
+}
+void stub_ioctl(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    unsigned long req = static_cast<unsigned long>(cpu->x[1]);
+    void *arg = reinterpret_cast<void *>(cpu->x[2]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd) && hooks && hooks->ioctl_mali) {
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->ioctl_mali(fd, req, arg)));
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(::ioctl(fd, req, arg)));
+}
+void stub_mmap(AOTCPUState *cpu) {
+    void *addr = reinterpret_cast<void *>(cpu->x[0]);
+    size_t len = static_cast<size_t>(cpu->x[1]);
+    int prot = static_cast<int>(cpu->x[2]);
+    int flags = static_cast<int>(cpu->x[3]);
+    int fd = static_cast<int>(cpu->x[4]);
+    int64_t off = static_cast<int64_t>(cpu->x[5]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd) && hooks && hooks->mmap_mali) {
+        cpu->x[0] = reinterpret_cast<uint64_t>(hooks->mmap_mali(addr, len, prot, flags, fd, off));
+        return;
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(::mmap(addr, len, prot, flags, fd, static_cast<off_t>(off)));
+}
+void stub_munmap(AOTCPUState *cpu) {
+    void *addr = reinterpret_cast<void *>(cpu->x[0]);
+    size_t len = static_cast<size_t>(cpu->x[1]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (hooks && hooks->munmap_mali) {
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->munmap_mali(addr, len)));
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(::munmap(addr, len)));
+}
+void stub_read(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    void *buf = reinterpret_cast<void *>(cpu->x[1]);
+    size_t cnt = static_cast<size_t>(cpu->x[2]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd) && hooks && hooks->read_mali) {
+        int64_t r = isValidGuestPtr(cpu->x[1]) ? hooks->read_mali(fd, buf, cnt) : -1;
+        cpu->x[0] = static_cast<uint64_t>(r);
+        return;
+    }
+    ssize_t r = (isValidGuestPtr(cpu->x[1]) && fd >= 0 && !isMaliFd(hooks, fd)) ? ::read(fd, buf, cnt) : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_write(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    const void *buf = reinterpret_cast<const void *>(cpu->x[1]);
+    size_t cnt = static_cast<size_t>(cpu->x[2]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    ssize_t r = (isValidGuestPtr(cpu->x[1]) && fd >= 0 && !isMaliFd(hooks, fd)) ? ::write(fd, buf, cnt) : static_cast<ssize_t>(cnt);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_poll_impl(AOTCPUState *cpu, bool is_ppoll) {
+    auto *fds = reinterpret_cast<struct pollfd *>(cpu->x[0]);
+    nfds_t nfds = static_cast<nfds_t>(cpu->x[1]);
+    int timeout_ms = 1;
+    if (!is_ppoll) {
+        timeout_ms = static_cast<int>(cpu->x[2]);
+    } else if (isValidGuestPtr(cpu->x[2])) {
+        const auto *ts = reinterpret_cast<const struct timespec *>(cpu->x[2]);
+        timeout_ms = static_cast<int>(ts->tv_sec * 1000 + ts->tv_nsec / 1000000);
+    }
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (fds && isValidGuestPtr(cpu->x[0]) && nfds > 0 && nfds <= 64) {
+        bool has_mali_fd = false;
+        for (nfds_t i = 0; i < nfds; ++i) {
+            if (isMaliFd(hooks, fds[i].fd)) { has_mali_fd = true; break; }
+        }
+        if (has_mali_fd && hooks && hooks->poll_mali) {
+            int r = hooks->poll_mali(fds, static_cast<unsigned long>(nfds), timeout_ms);
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+            return;
+        }
+        if (timeout_ms < 0 || timeout_ms > 5) timeout_ms = 5;
+        struct pollfd local_fds[64];
+        for (nfds_t i = 0; i < nfds; ++i) {
+            local_fds[i] = fds[i];
+            local_fds[i].revents = 0;
+            if (isMaliFd(hooks, local_fds[i].fd)) local_fds[i].fd = -1;
+        }
+        int r = ::poll(local_fds, nfds, timeout_ms);
+        for (nfds_t i = 0; i < nfds; ++i) fds[i].revents = local_fds[i].revents;
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+        return;
+    }
+    cpu->x[0] = 0;
+}
+void stub_poll(AOTCPUState *cpu) { stub_poll_impl(cpu, false); }
+void stub_ppoll(AOTCPUState *cpu) { stub_poll_impl(cpu, true); }
+
+void stub_fcntl(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd)) { cpu->x[0] = 0; return; }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(::fcntl(fd, static_cast<int>(cpu->x[1]), cpu->x[2])));
+}
+void stub_lseek(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    off_t r = isMaliFd(hooks, fd) ? static_cast<off_t>(-1) : ::lseek(fd, static_cast<off_t>(cpu->x[1]), static_cast<int>(cpu->x[2]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_readlink(AOTCPUState *cpu) {
+    size_t sz = static_cast<size_t>(cpu->x[2]);
+    ssize_t r = (isValidGuestPtr(cpu->x[0]) && isValidGuestPtr(cpu->x[1]) && sz)
+        ? ::readlink(reinterpret_cast<const char *>(cpu->x[0]), reinterpret_cast<char *>(cpu->x[1]), sz) : -1;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_fstat(AOTCPUState *cpu) {
+    int fd = static_cast<int>(cpu->x[0]);
+    uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (isMaliFd(hooks, fd) && st && isValidGuestPtr(cpu->x[1])) {
+        if (hooks && hooks->fstat_mali) {
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->fstat_mali(fd, st)));
+            return;
+        }
+        writeDefaultMaliCharStat(st);
+        cpu->x[0] = 0;
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+}
+void stub_stat(AOTCPUState *cpu) {
+    const char *p = reinterpret_cast<const char *>(cpu->x[0]);
+    uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (p && isValidGuestPtr(cpu->x[0]) && std::strstr(p, "mali") != nullptr && st && isValidGuestPtr(cpu->x[1])) {
+        if (hooks && hooks->stat_mali) {
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->stat_mali(p, st)));
+            return;
+        }
+        writeDefaultMaliCharStat(st);
+        cpu->x[0] = 0;
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+}
+void stub_access(AOTCPUState *cpu) {
+    const char *path = reinterpret_cast<const char *>(cpu->x[0]);
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (path && isValidGuestPtr(cpu->x[0]) && std::strstr(path, "mali") != nullptr) {
+        if (hooks && hooks->access_mali) {
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->access_mali(path, static_cast<int>(cpu->x[1]))));
+            return;
+        }
+        cpu->x[0] = 0;
+        return;
+    }
+    int r = (path && isValidGuestPtr(cpu->x[0])) ? ::access(path, static_cast<int>(cpu->x[1])) : -1;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_eventfd(AOTCPUState *cpu) {
+    int fd = ::eventfd(static_cast<unsigned int>(cpu->x[0]), static_cast<int>(cpu->x[1]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(fd));
+}
+void stub_getenv(AOTCPUState *cpu) {
+    const char *k = reinterpret_cast<const char *>(cpu->x[0]);
+    cpu->x[0] = reinterpret_cast<uint64_t>(isValidGuestPtr(cpu->x[0]) ? std::getenv(k) : nullptr);
+}
+void stub_getpid(AOTCPUState *cpu) { cpu->x[0] = static_cast<uint64_t>(::getpid()); }
+void stub_gettimeofday(AOTCPUState *cpu) {
+    auto *tv = reinterpret_cast<struct timeval *>(cpu->x[0]);
+    cpu->x[0] = isValidGuestPtr(cpu->x[0]) ? static_cast<uint64_t>(::gettimeofday(tv, nullptr)) : 0ULL;
+}
+void stub_dmabuf_create(AOTCPUState *cpu) {
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    cpu->x[0] = (hooks && hooks->dmabuf_create) ? hooks->dmabuf_create() : 0xD8A80001ULL;
+}
+void stub_dmabuf_alloc(AOTCPUState *cpu) {
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (hooks && hooks->dmabuf_alloc) {
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->dmabuf_alloc(
+            cpu->x[0], reinterpret_cast<const char *>(cpu->x[1]), static_cast<size_t>(cpu->x[2]),
+            static_cast<unsigned int>(cpu->x[3]), cpu->x[4])));
+        return;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+}
+void stub_sync_wait(AOTCPUState *cpu) {
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    int r = (hooks && hooks->sync_wait) ? hooks->sync_wait(static_cast<int>(cpu->x[0]), static_cast<int>(cpu->x[1])) : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_sync_merge(AOTCPUState *cpu) {
+    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    int r = (hooks && hooks->sync_merge)
+        ? hooks->sync_merge(reinterpret_cast<const char *>(cpu->x[0]), static_cast<int>(cpu->x[1]), static_cast<int>(cpu->x[2]))
+        : ::dup(static_cast<int>(cpu->x[1]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+// POSIX semaphores (keyed by guest sem_t address)
+std::mutex g_sem_mu;
+std::unordered_map<uint64_t, sem_t *> g_sems;
+sem_t *getOrCreateSem(uint64_t key, bool create, unsigned int init_val) {
+    std::lock_guard<std::mutex> lk(g_sem_mu);
+    auto it = g_sems.find(key);
+    if (it != g_sems.end()) return it->second;
+    if (!create) return nullptr;
+    auto *s = new sem_t();
+    sem_init(s, 0, init_val);
+    g_sems[key] = s;
+    return s;
+}
+void stub_sem_init(AOTCPUState *cpu) { getOrCreateSem(cpu->x[0], true, static_cast<unsigned int>(cpu->x[2])); cpu->x[0] = 0; }
+void stub_sem_post(AOTCPUState *cpu) { cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(sem_post(getOrCreateSem(cpu->x[0], true, 0)))); }
+void stub_sem_wait(AOTCPUState *cpu) { cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(sem_wait(getOrCreateSem(cpu->x[0], true, 0)))); }
+void stub_sem_trywait(AOTCPUState *cpu) { cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(sem_trywait(getOrCreateSem(cpu->x[0], true, 0)))); }
+void stub_sem_timedwait(AOTCPUState *cpu) {
+    sem_t *s = getOrCreateSem(cpu->x[0], true, 0);
+    auto *ts = reinterpret_cast<const struct timespec *>(cpu->x[1]);
+    int r = (ts && isValidGuestPtr(cpu->x[1])) ? sem_timedwait(s, ts) : sem_trywait(s);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+void stub_sem_destroy(AOTCPUState *cpu) {
+    std::lock_guard<std::mutex> lk(g_sem_mu);
+    auto it = g_sems.find(cpu->x[0]);
+    if (it != g_sems.end()) { sem_destroy(it->second); delete it->second; g_sems.erase(it); }
+    cpu->x[0] = 0;
+}
+void stub_sem_getvalue(AOTCPUState *cpu) {
+    sem_t *s = getOrCreateSem(cpu->x[0], false, 0);
+    int v = 0;
+    if (s) sem_getvalue(s, &v);
+    if (isValidGuestPtr(cpu->x[1])) *reinterpret_cast<int *>(cpu->x[1]) = v;
+    cpu->x[0] = 0;
+}
+
+// Guest-callback qsort / bsearch
+void stub_qsort(AOTCPUState *cpu) {
+    void *base = reinterpret_cast<void *>(cpu->x[0]);
+    size_t nmemb = static_cast<size_t>(cpu->x[1]);
+    size_t size = static_cast<size_t>(cpu->x[2]);
+    uint64_t cmp_va = cpu->x[3];
+    if (base && nmemb > 1 && size > 0 && cmp_va) {
+        struct GuestCmpCtx { uint64_t cmp_va; AOTCPUState *caller_cpu; } gctx{cmp_va, cpu};
+        auto cmp_tramp = [](const void *a, const void *b, void *arg) -> int {
+            auto *c = static_cast<GuestCmpCtx *>(arg);
+            AOTCPUState sub = *c->caller_cpu;
+            sub.x[0] = reinterpret_cast<uint64_t>(a);
+            sub.x[1] = reinterpret_cast<uint64_t>(b);
+            sub.x[30] = kSentinelLr;
+            if (!mali_bionic_invoke_guest_va(&sub, c->cmp_va)) return 0;
+            return static_cast<int>(static_cast<int32_t>(sub.x[0]));
+        };
+        ::qsort_r(base, nmemb, size, cmp_tramp, &gctx);
+    }
+}
+void stub_bsearch(AOTCPUState *cpu) {
+    const void *key = reinterpret_cast<const void *>(cpu->x[0]);
+    const void *base = reinterpret_cast<const void *>(cpu->x[1]);
+    size_t nmemb = static_cast<size_t>(cpu->x[2]);
+    size_t size = static_cast<size_t>(cpu->x[3]);
+    uint64_t cmp_va = cpu->x[4];
+    const void *found = nullptr;
+    if (key && base && nmemb > 0 && size > 0 && cmp_va) {
+        size_t lo = 0, hi = nmemb;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2U;
+            const void *elem = static_cast<const uint8_t *>(base) + mid * size;
+            AOTCPUState sub = *cpu;
+            sub.x[0] = reinterpret_cast<uint64_t>(key);
+            sub.x[1] = reinterpret_cast<uint64_t>(elem);
+            sub.x[30] = kSentinelLr;
+            int cmp = mali_bionic_invoke_guest_va(&sub, cmp_va)
+                ? static_cast<int>(static_cast<int32_t>(sub.x[0])) : 0;
+            if (cmp == 0) { found = elem; break; }
+            if (cmp < 0) hi = mid; else lo = mid + 1U;
+        }
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(found);
+}
+
+// Android / libc++ helpers
+void stub_hash_memory(AOTCPUState *cpu) {
+    const uint8_t *p = reinterpret_cast<const uint8_t *>(cpu->x[0]);
+    size_t len = static_cast<size_t>(cpu->x[1]);
+    uint64_t h = 14695981039346656037ULL;
+    if (p) {
+        for (size_t i = 0; i < len; ++i) {
+            h ^= static_cast<uint64_t>(p[i]);
+            h *= 1099511628211ULL;
+        }
+    }
+    cpu->x[0] = h;
+}
+void stub_hidl_string_ctor(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    const char *str = reinterpret_cast<const char *>(cpu->x[1]);
+    if (dst) {
+        dst[0] = reinterpret_cast<uint64_t>(str ? str : "");
+        dst[1] = static_cast<uint64_t>(str ? static_cast<uint32_t>(std::strlen(str)) : 0U);
+    }
+}
+
+void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
+    using namespace mali_bionic::stub_dsl;
+    reg.registerTable({
+        // Heap / C++ operators
+        custom("malloc", stub_malloc),
+        custom("_Znwm", stub_malloc),
+        custom("_Znam", stub_malloc),
+        custom("_ZnwmSt11align_val_t", stub_aligned_new),
+        custom("free", stub_free),
+        custom("_ZdlPv", stub_free),
+        custom("_ZdaPv", stub_free),
+        custom("_ZdlPvm", stub_free),
+        custom("_ZdlPvmSt11align_val_t", stub_free),
+        custom("calloc", stub_calloc),
+        custom("realloc", stub_realloc),
+        custom("posix_memalign", stub_posix_memalign),
+
+        // Memory / string
+        custom("strcpy", stub_strcpy),
+        custom("__strcpy_chk", stub_strcpy),
+        custom("strncpy", stub_strncpy),
+        custom("__strncpy_chk", stub_strncpy),
+        custom("__strncpy_chk2", stub_strncpy),
+        custom("strstr", stub_strstr),
+        custom("strchr", stub_strchr),
+        custom("__strchr_chk", stub_strchr),
+        custom("memchr", stub_memchr),
+        custom("__memchr_chk", stub_memchr),
+        custom("memcpy", stub_memcpy),
+        custom("__memcpy_chk", stub_memcpy),
+        custom("memmove", stub_memmove),
+        custom("__memmove_chk", stub_memmove),
+        custom("memset", stub_memset),
+        custom("__memset_chk", stub_memset),
+        custom("memcmp", stub_memcmp),
+        custom("strlen", stub_strlen),
+        custom("__strlen_chk", stub_strlen),
+        custom("strnlen", stub_strnlen),
+        custom("strcmp", stub_strcmp),
+        custom("strncmp", stub_strncmp),
+        custom("strtok_r", stub_strtok_r),
+        custom("wmemchr", stub_wmemchr),
+        custom("wmemcpy", stub_wmemcpy),
+        custom("wmemmove", stub_wmemmove),
+        custom("wmemset", stub_wmemset),
+
+        // Formatting / numeric conversion
+        custom("vsnprintf", stub_vsnprintf),
+        custom("__vsnprintf_chk", stub_vsnprintf_chk),
+        custom("snprintf", stub_snprintf),
+        custom("__snprintf_chk", stub_snprintf_chk),
+        custom("strtoull", stub_strtoull),
+        custom("strtoul", stub_strtoull),
+        custom("strtoll", stub_strtoll),
+        custom("strtol", stub_strtoll),
+        custom("strtod", stub_strtod),
+        custom("strtof", stub_strtof),
+        custom("div", stub_div),
+        return_arg<2>("fwrite"),
+        return_arg<2>("__fwrite_chk"),
+        const_zero("fflush"),
+
+        // POSIX / Mali device / sync
+        custom("open", stub_open),
+        custom("open64", stub_open),
+        custom("__open_2", stub_open),
+        custom("openat", stub_openat),
+        custom("close", stub_close),
+        custom("ioctl", stub_ioctl),
+        custom("mmap", stub_mmap),
+        custom("mmap64", stub_mmap),
+        custom("munmap", stub_munmap),
+        custom("read", stub_read),
+        custom("__read_chk", stub_read),
+        custom("write", stub_write),
+        custom("__write_chk", stub_write),
+        custom("poll", stub_poll),
+        custom("__poll_chk", stub_poll),
+        custom("ppoll", stub_ppoll),
+        custom("__ppoll_chk", stub_ppoll),
+        custom("fcntl", stub_fcntl),
+        custom("lseek", stub_lseek),
+        custom("lseek64", stub_lseek),
+        custom("readlink", stub_readlink),
+        custom("fstat", stub_fstat),
+        custom("fstat64", stub_fstat),
+        custom("stat", stub_stat),
+        custom("stat64", stub_stat),
+        custom("access", stub_access),
+        custom("eventfd", stub_eventfd),
+        custom("getenv", stub_getenv),
+        custom("getpid", stub_getpid),
+        custom("gettimeofday", stub_gettimeofday),
+        custom("CreateDmabufHeapAllocator", stub_dmabuf_create),
+        custom("DmabufHeapAlloc2", stub_dmabuf_alloc),
+        custom("sync_wait", stub_sync_wait),
+        custom("sync_merge", stub_sync_merge),
+
+        // Threading / semaphores / locale / sort
+        const_zero("pthread_setname_np"),
+        const_zero("pthread_setschedparam"),
+        const_zero("setpriority"),
+        const_zero("usleep"),
+        const_zero("newlocale"),
+        const_zero("uselocale"),
+        const_zero("freelocale"),
+        const_zero("mbtowc"),
+        custom("sem_init", stub_sem_init),
+        custom("sem_post", stub_sem_post),
+        custom("sem_wait", stub_sem_wait),
+        custom("sem_trywait", stub_sem_trywait),
+        custom("sem_timedwait", stub_sem_timedwait),
+        custom("sem_destroy", stub_sem_destroy),
+        custom("sem_getvalue", stub_sem_getvalue),
+        custom("qsort", stub_qsort),
+        custom("bsearch", stub_bsearch),
+
+        // Android / libc++ helpers
+        return_arg<1>("property_get_bool"),
+        custom("_ZNSt3__113__hash_memoryEPKvm", stub_hash_memory),
+        custom("_ZN7android8hardware11hidl_stringC1EPKc", stub_hidl_string_ctor),
+        noop("_ZN7android8hardware11hidl_stringD1Ev"),
+    });
+}
+
+
+} // namespace
+
+namespace mali_bionic {
+void registerUnifiedLibcStubsInto(BionicStubRegistry &reg) {
+    registerUnifiedLibcStubs(reg);
+}
+} // namespace mali_bionic
+
+extern "C" {
+
+void mali_bionic_set_kbase_hooks(const MaliBionicKbaseHooks *hooks) {
+    g_kbase_hooks.store(hooks, std::memory_order_release);
+}
+
+const MaliBionicKbaseHooks *mali_bionic_get_kbase_hooks(void) {
+    return g_kbase_hooks.load(std::memory_order_acquire);
+}
+
+size_t mali_bionic_format_aapcs64_vsnprintf(char *dst,
+                                            size_t maxlen,
+                                            const char *fmt,
+                                            const void *aapcs64_va_list) {
+    GuestAapcs64VaList va{};
+    if (aapcs64_va_list && isValidGuestPtr(reinterpret_cast<uint64_t>(aapcs64_va_list))) {
+        std::memcpy(&va, aapcs64_va_list, sizeof(va));
+    }
+    return formatAapcs64Core(dst, maxlen, fmt,
+                             [&]() { return va.nextGpr(); },
+                             [&]() { return va.nextFp(); });
+}
+
+} // extern "C"

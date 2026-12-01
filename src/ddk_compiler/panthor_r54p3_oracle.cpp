@@ -316,7 +316,7 @@ static void print_usage(const char* argv0) {
         << "  --entry <name>            Override SPIR-V entry point name (default: auto-detected)\n"
         << "  --core <name>             GPU core: Mali-G615 (default), Mali-G715, Immortalis-G720\n"
         << "  --gpu-id <hex>            Explicit Mali GPU ID (default: 0x1c0000)\n"
-        << "  --emit <mode>             isa (default) | isa-objc | isa-bin | lir | ll | llvm-ir |\n"
+        << "  --emit <mode>             isa (default) | isa-objc | isa-bin | lir | lir-full | ll | llvm-ir |\n"
         << "                            isa-ir | bisect | equiv-bundle | all\n"
         << "  --pass <name>             Filter emitted IR to a single pass name\n"
         << "  --stop-at <name>          Stop compilation after pass <name> and emit its IR\n"

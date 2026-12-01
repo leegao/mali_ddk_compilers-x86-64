@@ -114,6 +114,13 @@ jobs:
         cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so "$STAGE/"
         cp build/src/ddk_vulkan_icd/libmali_kbase_emu_stub.so "$STAGE/"
         cp build/libmali_jit.so "$STAGE/"
+        LLVM_SO="$(ldd build/libmali_jit.so | awk '/libLLVM/ {print $3; exit}')"
+        if [ -z "$LLVM_SO" ] || [ ! -f "$LLVM_SO" ]; then
+          LLVM_SO="$(find /usr/lib /lib \( -name 'libLLVM-21.so.1' -o -name 'libLLVM.so.21.1' \) 2>/dev/null | head -n1)"
+        fi
+        if [ -n "$LLVM_SO" ] && [ -f "$LLVM_SO" ]; then
+          cp "$LLVM_SO" "$STAGE/"
+        fi
         cp ddk/libGLES_mali.so "$STAGE/"
         cp ddk/libc++_shared.so "$STAGE/"
 

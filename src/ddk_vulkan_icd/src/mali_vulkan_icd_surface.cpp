@@ -968,20 +968,7 @@ int32_t mali_vkQueueSubmit(void *queue, uint32_t submitCount, const VkSubmitInfo
 }
 
 
-#if MALI_VK_BACKEND_MODE == MALI_VK_BACKEND_KBASE_EMU_DIRECT
-int32_t mali_vkWaitForFences_emu(void *device, uint32_t fenceCount, const uint64_t *pFences,
-                                 uint32_t waitAll, uint64_t timeout) {
-    (void)device; (void)fenceCount; (void)pFences; (void)waitAll; (void)timeout;
-    return VK_SUCCESS_LOCAL;
-}
-int32_t mali_vkGetFenceStatus_emu(void *device, uint64_t fence) {
-    (void)device; (void)fence;
-    return VK_SUCCESS_LOCAL;
-}
-void mali_vkDestroyDevice_emu(void *device, const void *pAllocator) {
-    (void)device; (void)pAllocator;
-}
-#endif
+
 
 void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (!pName) return nullptr;
@@ -992,13 +979,7 @@ void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (std::strcmp(pName, "vkGetSwapchainImagesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetSwapchainImagesKHR);
     if (std::strcmp(pName, "vkAcquireNextImageKHR") == 0) return reinterpret_cast<void *>(&mali_vkAcquireNextImageKHR);
     if (std::strcmp(pName, "vkQueuePresentKHR") == 0) return reinterpret_cast<void *>(&mali_vkQueuePresentKHR);
-#if MALI_VK_BACKEND_MODE == MALI_VK_BACKEND_KBASE_EMU_DIRECT
-    if (g_lifted_dispatch && std::strcmp(pName, "vkWaitForFences") == 0) return reinterpret_cast<void *>(&mali_vkWaitForFences_emu);
-    if (g_lifted_dispatch && std::strcmp(pName, "vkGetFenceStatus") == 0) return reinterpret_cast<void *>(&mali_vkGetFenceStatus_emu);
-    if (g_lifted_dispatch && std::strcmp(pName, "vkDeviceWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkDeviceWaitIdle);
-    if (g_lifted_dispatch && std::strcmp(pName, "vkQueueWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkQueueWaitIdle);
-    if (g_lifted_dispatch && std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice_emu);
-#endif
+
     // Delegate core device commands to lifted guest trampolines first when bound.
     if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
         if (void *lifted = g_lifted_dispatch(device, pName)) return lifted;

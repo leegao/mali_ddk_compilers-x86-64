@@ -8,6 +8,8 @@
 #define _GNU_SOURCE
 #include "mali_kbase_backend_abi.h"
 #include "mali_kbase_uapi.h"
+#include "lifted_csffw.h"
+#include <poll.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -40,8 +42,15 @@ typedef struct StubContext {
     uint32_t registered_queues;
     uint64_t csf_ring_gpu_va;
     uint32_t csf_ring_size;
+    uint64_t queue_vas[32];
+    uint32_t queue_sizes[32];
+    size_t queue_extract_off[32];
+    uint32_t queue_count;
     StubMapping mappings[STUB_MAX_MAPPINGS];
     uint32_t mapping_count;
+    int event_pipe[2];
+    struct csffw_emu_state csffw;
+    bool csffw_inited;
 } StubContext;
 
 static StubContext g_ctxs[STUB_MAX_FDS];
@@ -60,7 +69,15 @@ static atomic_uint_fast64_t g_csf_move48_ops = 0;
 static atomic_uint_fast64_t g_csf_call_ops = 0;
 static atomic_uint_fast64_t g_csf_run_compute_ops = 0;
 static atomic_uint_fast64_t g_csf_flush_cache_ops = 0;
+static atomic_uint_fast64_t g_csf_run_idvs_ops = 0;
+static atomic_uint_fast64_t g_csf_run_fragment_ops = 0;
+static atomic_uint_fast64_t g_csf_run_fullscreen_ops = 0;
+static atomic_uint_fast64_t g_csf_run_compute_indirect_ops = 0;
 static atomic_uint_fast64_t g_csf_sync_ops = 0;
+static atomic_uint_fast64_t g_csf_events_pushed = 0;
+static atomic_uint_fast64_t g_csf_events_read = 0;
+static MaliCsfGpuRunHookFn g_custom_gpu_run_hook = NULL;
+static void *g_custom_gpu_run_user = NULL;
 static atomic_uint_fast64_t g_dmabuf_allocs = 0;
 static atomic_uint_fast64_t g_sync_waits = 0;
 
@@ -79,6 +96,60 @@ static StubContext *lookup_ctx(int fd) {
         return NULL;
     }
     return &g_ctxs[idx];
+}
+
+
+static void *stub_translate_va(uint64_t gpu_va, size_t len, void *user_data) {
+    StubContext *ctx = (StubContext *)user_data;
+    if (!ctx || gpu_va == 0ULL || len == 0 || (gpu_va + len) < gpu_va) return NULL;
+    for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
+        uint64_t base = ctx->mappings[m].gpu_va;
+        size_t msz = ctx->mappings[m].size;
+        if (ctx->mappings[m].host_ptr && gpu_va >= base && (gpu_va - base) + len <= msz) {
+            return (uint8_t *)ctx->mappings[m].host_ptr + (gpu_va - base);
+        }
+    }
+    return NULL;
+}
+
+static void stub_register_queue(StubContext *ctx, uint64_t va, uint32_t sz) {
+    if (!ctx || !va) return;
+    uint32_t rsz = sz ? sz : 4096U;
+    for (uint32_t i = 0; i < ctx->queue_count; ++i) {
+        if (ctx->queue_vas[i] == va) {
+            ctx->queue_sizes[i] = rsz;
+            ctx->queue_extract_off[i] = 0;
+            return;
+        }
+    }
+    if (ctx->queue_count < 32U) {
+        ctx->queue_vas[ctx->queue_count] = va;
+        ctx->queue_sizes[ctx->queue_count] = rsz;
+        ctx->queue_extract_off[ctx->queue_count] = 0;
+        ctx->queue_count++;
+    }
+}
+
+static size_t *stub_find_queue_extract(StubContext *ctx, uint64_t va, uint32_t *out_size) {
+    if (!ctx || !va) return NULL;
+    for (uint32_t i = 0; i < ctx->queue_count; ++i) {
+        if (ctx->queue_vas[i] == va) {
+            if (out_size) *out_size = ctx->queue_sizes[i];
+            return &ctx->queue_extract_off[i];
+        }
+    }
+    return NULL;
+}
+
+static void stub_push_csf_event(StubContext *ctx) {
+    if (!ctx || ctx->event_pipe[1] < 0) return;
+    struct base_csf_notification notif;
+    memset(&notif, 0, sizeof(notif));
+    notif.type = BASE_CSF_NOTIFICATION_EVENT;
+    ssize_t w = write(ctx->event_pipe[1], &notif, sizeof(notif));
+    if (w == (ssize_t)sizeof(notif)) {
+        atomic_fetch_add(&g_csf_events_pushed, 1);
+    }
 }
 
 static size_t append_gpuprop_u32(uint8_t *buf, size_t cap, size_t off, uint32_t prop_id, uint32_t val) {
@@ -188,6 +259,16 @@ int mali_kbase_backend_open(const char *path, int flags, unsigned int mode) {
             g_ctxs[i].in_use = true;
             g_ctxs[i].next_gpu_va = 0x10000000ULL;
             g_ctxs[i].next_csg_handle = 1U;
+            g_ctxs[i].event_pipe[0] = -1;
+            g_ctxs[i].event_pipe[1] = -1;
+            if (pipe2(g_ctxs[i].event_pipe, O_NONBLOCK | O_CLOEXEC) != 0) {
+                g_ctxs[i].event_pipe[0] = -1;
+                g_ctxs[i].event_pipe[1] = -1;
+            }
+            csffw_emu_state_init(&g_ctxs[i].csffw);
+            csffw_emu_set_va_translator(&g_ctxs[i].csffw, stub_translate_va, &g_ctxs[i]);
+            g_ctxs[i].csffw.trace_enabled = stub_trace_enabled();
+            g_ctxs[i].csffw_inited = true;
             if (stub_trace_enabled()) {
                 fprintf(stderr, "[kbase_emu_stub] open(\"%s\") -> fd=%d\n", path, STUB_FD_BASE + i);
             }
@@ -204,6 +285,8 @@ int mali_kbase_backend_close(int fd) {
     if (!ctx) {
         return close(fd);
     }
+    if (ctx->event_pipe[0] >= 0) { close(ctx->event_pipe[0]); ctx->event_pipe[0] = -1; }
+    if (ctx->event_pipe[1] >= 0) { close(ctx->event_pipe[1]); ctx->event_pipe[1] = -1; }
     ctx->in_use = false;
     if (stub_trace_enabled()) {
         fprintf(stderr, "[kbase_emu_stub] close(fd=%d) -> 0\n", fd);
@@ -289,6 +372,7 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         ctx->registered_queues++;
         ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
         ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
+        stub_register_queue(ctx, qr->buffer_gpu_addr, ctx->csf_ring_size);
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 || req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_112) {
@@ -337,6 +421,7 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         ctx->registered_queues++;
         ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
         ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
+        stub_register_queue(ctx, qr->buffer_gpu_addr, ctx->csf_ring_size);
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE) {
@@ -404,111 +489,77 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         atomic_fetch_add(&g_csf_kicks, 1);
         uint64_t target_va = kick->buffer_gpu_addr ? kick->buffer_gpu_addr : ctx->csf_ring_gpu_va;
         uint64_t nonzero = 0;
-        uint64_t ring_words = 0, move48_cnt = 0, call_cnt = 0, run_compute_cnt = 0, flush_cnt = 0, sync_cnt = 0;
-        uint64_t cs_regs[96];
-        memset(cs_regs, 0, sizeof(cs_regs));
+        size_t check_len = 0;
+        uint32_t q_ring_sz = ctx->csf_ring_size;
+        size_t *extract_ptr = stub_find_queue_extract(ctx, target_va, &q_ring_sz);
+        size_t start_off = extract_ptr ? *extract_ptr : 0;
+        size_t new_end_off = start_off;
         for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
             if (ctx->mappings[m].gpu_va == target_va && ctx->mappings[m].host_ptr) {
                 const uint8_t *p = (const uint8_t *)ctx->mappings[m].host_ptr;
-                size_t check_len = ctx->csf_ring_size && ctx->csf_ring_size < ctx->mappings[m].size
-                                       ? ctx->csf_ring_size
-                                       : ctx->mappings[m].size;
-                for (size_t b = 0; b < check_len; ++b) {
-                    if (p[b] != 0) nonzero++;
-                }
-                size_t max_words = check_len / 8U;
-                if (max_words > 4096U) max_words = 4096U;
-                const uint64_t *words = (const uint64_t *)p;
-                for (size_t wi = 0; wi < max_words; ++wi) {
-                    uint64_t w = words[wi];
-                    if (w == 0) continue;
-                    ring_words++;
-                    uint8_t op = (uint8_t)(w >> 56);
-                    uint8_t dest = (uint8_t)((w >> 48) & 0x7FU);
-                    if (op == 0x01U) {
-                        move48_cnt++;
-                        if (dest < 96U) cs_regs[dest] = w & 0x0000FFFFFFFFFFFFULL;
-                    } else if (op == 0x02U) {
-                        if (dest < 96U) cs_regs[dest] = (uint64_t)(uint32_t)(w & 0xFFFFFFFFULL);
-                    } else if (op == 0x04U || op == 0x07U || op == 0x08U || op == 0x29U) {
-                        run_compute_cnt++;
-                    } else if (op == 0x24U) {
-                        flush_cnt++;
-                    } else if (op == 0x25U || op == 0x26U || op == 0x33U || op == 0x34U) {
-                        sync_cnt++;
-                        uint8_t addr_reg = (uint8_t)((w >> 40) & 0x7FU);
-                        uint8_t data_reg = (uint8_t)((w >> 32) & 0x7FU);
-                        uint64_t sync_va = (addr_reg < 96U) ? cs_regs[addr_reg] : 0ULL;
-                        uint64_t sync_val = (data_reg < 96U) ? cs_regs[data_reg] : 0ULL;
-                        if (sync_va) {
-                            for (uint32_t sm = 0; sm < ctx->mapping_count; ++sm) {
-                                uint64_t base = ctx->mappings[sm].gpu_va;
-                                size_t msz = ctx->mappings[sm].size;
-                                if (ctx->mappings[sm].host_ptr && sync_va >= base && sync_va + 8U <= base + msz) {
-                                    uint8_t *dst_p = (uint8_t *)ctx->mappings[sm].host_ptr + (sync_va - base);
-                                    if (op == 0x25U) {
-                                        __atomic_fetch_add((uint32_t *)dst_p, (uint32_t)sync_val, __ATOMIC_RELEASE);
-                                    } else if (op == 0x26U) {
-                                        __atomic_store_n((uint32_t *)dst_p, (uint32_t)sync_val, __ATOMIC_RELEASE);
-                                    } else if (op == 0x33U) {
-                                        __atomic_fetch_add((uint64_t *)dst_p, sync_val, __ATOMIC_RELEASE);
-                                    } else if (op == 0x34U) {
-                                        __atomic_store_n((uint64_t *)dst_p, sync_val, __ATOMIC_RELEASE);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    } else if (op == 0x20U) {
-                        call_cnt++;
-                        uint8_t addr_reg = (uint8_t)((w >> 40) & 0x7FU);
-                        uint64_t call_va = (addr_reg < 96U) ? cs_regs[addr_reg] : 0ULL;
-                        if (call_va) {
-                            for (uint32_t sm = 0; sm < ctx->mapping_count; ++sm) {
-                                uint64_t base = ctx->mappings[sm].gpu_va;
-                                size_t msz = ctx->mappings[sm].size;
-                                if (ctx->mappings[sm].host_ptr && call_va >= base && call_va + 8U <= base + msz) {
-                                    const uint64_t *sw = (const uint64_t *)((const uint8_t *)ctx->mappings[sm].host_ptr + (call_va - base));
-                                    size_t sw_max = (base + msz - call_va) / 8U;
-                                    if (sw_max > 1024U) sw_max = 1024U;
-                                    for (size_t sj = 0; sj < sw_max; ++sj) {
-                                        uint64_t cw = sw[sj];
-                                        if (cw == 0) continue;
-                                        uint8_t cop = (uint8_t)(cw >> 56);
-                                        if (cop == 0x01U) move48_cnt++;
-                                        else if (cop == 0x04U || cop == 0x07U || cop == 0x08U || cop == 0x29U) run_compute_cnt++;
-                                        else if (cop == 0x24U) flush_cnt++;
-                                        else if (cop == 0x25U || cop == 0x26U) sync_cnt++;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
+                check_len = (q_ring_sz && q_ring_sz < ctx->mappings[m].size)
+                                ? q_ring_sz
+                                : ctx->mappings[m].size;
+                if (start_off >= check_len) start_off = 0;
+                const uint64_t *w64 = (const uint64_t *)p;
+                size_t total_words = check_len / 8U;
+                size_t first_word = start_off / 8U;
+                size_t last_nz_word = first_word;
+                for (size_t wi = first_word; wi < total_words; ++wi) {
+                    if (w64[wi] != 0ULL) {
+                        last_nz_word = wi + 1U;
                     }
-                    if (stub_trace_enabled() && ring_words <= 64U) {
-                        fprintf(stderr, "  [csf_word %zu] va=0x%llx word=0x%016llx op=0x%02x\n",
-                                wi, (unsigned long long)(target_va + wi * 8U),
-                                (unsigned long long)w, (unsigned)op);
+                }
+                if (last_nz_word > first_word) {
+                    new_end_off = last_nz_word * 8U;
+                    for (size_t b = start_off; b < new_end_off; ++b) {
+                        if (p[b] != 0) nonzero++;
                     }
                 }
                 break;
             }
         }
-        if (nonzero > 0) {
+        if (nonzero > 0 && new_end_off > start_off) {
+            if (!ctx->csffw_inited) {
+                csffw_emu_state_init(&ctx->csffw);
+                ctx->csffw_inited = true;
+            }
+            memset(&ctx->csffw.stats, 0, sizeof(ctx->csffw.stats));
+            csffw_emu_set_va_translator(&ctx->csffw, stub_translate_va, ctx);
+            csffw_emu_set_gpu_run_hook(&ctx->csffw, g_custom_gpu_run_hook, g_custom_gpu_run_user);
+            ctx->csffw.trace_enabled = stub_trace_enabled();
+
+            csffw_emu_execute_ring(&ctx->csffw, target_va + start_off, new_end_off - start_off, 8192U);
+            if (extract_ptr) *extract_ptr = new_end_off;
+
             atomic_fetch_add(&g_csf_non_empty_kicks, 1);
             atomic_store(&g_last_csf_ring_nonzero_bytes, nonzero);
-            atomic_fetch_add(&g_csf_nonzero_words, ring_words);
-            atomic_fetch_add(&g_csf_move48_ops, move48_cnt);
-            atomic_fetch_add(&g_csf_call_ops, call_cnt);
-            atomic_fetch_add(&g_csf_run_compute_ops, run_compute_cnt);
-            atomic_fetch_add(&g_csf_flush_cache_ops, flush_cnt);
-            atomic_fetch_add(&g_csf_sync_ops, sync_cnt);
+            atomic_fetch_add(&g_csf_nonzero_words, ctx->csffw.stats.nonzero_words);
+            atomic_fetch_add(&g_csf_move48_ops, ctx->csffw.stats.move48_ops);
+            atomic_fetch_add(&g_csf_call_ops, ctx->csffw.stats.call_ops);
+            atomic_fetch_add(&g_csf_run_compute_ops, ctx->csffw.stats.run_compute_ops);
+            atomic_fetch_add(&g_csf_run_idvs_ops, ctx->csffw.stats.run_tiler_idvs_ops);
+            atomic_fetch_add(&g_csf_run_fragment_ops, ctx->csffw.stats.run_fragment_ops);
+            atomic_fetch_add(&g_csf_run_fullscreen_ops, ctx->csffw.stats.run_fullscreen_ops);
+            atomic_fetch_add(&g_csf_run_compute_indirect_ops, ctx->csffw.stats.run_compute_indirect_ops);
+            atomic_fetch_add(&g_csf_flush_cache_ops, ctx->csffw.stats.flush_cache_ops);
+            atomic_fetch_add(&g_csf_sync_ops, ctx->csffw.stats.sync_ops);
         }
+        /* Always notify the guest CSF event thread via the async event pipe. */
+        stub_push_csf_event(ctx);
         if (stub_trace_enabled()) {
-            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu, words=%llu, move48=%llu, call=%llu, run_compute=%llu) total_kicks=%llu\n",
+            fprintf(stderr,
+                    "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu, words=%llu, "
+                    "move48=%llu, call=%llu, compute=%llu, idvs=%llu, frag=%llu, flush=%llu, sync=%llu) total_kicks=%llu\n",
                     fd, (unsigned long long)target_va, (unsigned long long)nonzero,
-                    (unsigned long long)ring_words, (unsigned long long)move48_cnt,
-                    (unsigned long long)call_cnt, (unsigned long long)run_compute_cnt,
+                    (unsigned long long)ctx->csffw.stats.nonzero_words,
+                    (unsigned long long)ctx->csffw.stats.move48_ops,
+                    (unsigned long long)ctx->csffw.stats.call_ops,
+                    (unsigned long long)ctx->csffw.stats.run_compute_ops,
+                    (unsigned long long)ctx->csffw.stats.run_tiler_idvs_ops,
+                    (unsigned long long)ctx->csffw.stats.run_fragment_ops,
+                    (unsigned long long)ctx->csffw.stats.flush_cache_ops,
+                    (unsigned long long)ctx->csffw.stats.sync_ops,
                     (unsigned long long)atomic_load(&g_csf_kicks));
         }
         return 0;
@@ -547,19 +598,40 @@ int mali_kbase_backend_munmap(void *addr, size_t len) {
     return munmap(addr, len ? len : 4096U);
 }
 
-int mali_kbase_backend_poll(void *fds, unsigned long nfds, int timeout_ms) {
-    (void)fds;
-    (void)nfds;
-    (void)timeout_ms;
-    return 1;
+int mali_kbase_backend_poll(void *fds_ptr, unsigned long nfds, int timeout_ms) {
+    if (!fds_ptr || nfds == 0 || nfds > 64UL) return 0;
+    struct pollfd *guest_fds = (struct pollfd *)fds_ptr;
+    struct pollfd local_fds[64];
+    for (unsigned long i = 0; i < nfds; ++i) {
+        local_fds[i] = guest_fds[i];
+        local_fds[i].revents = 0;
+        StubContext *ctx = lookup_ctx(guest_fds[i].fd);
+        if (ctx) {
+            local_fds[i].fd = (ctx->event_pipe[0] >= 0) ? ctx->event_pipe[0] : -1;
+        }
+    }
+    int r = poll(local_fds, (nfds_t)nfds, timeout_ms);
+    for (unsigned long i = 0; i < nfds; ++i) {
+        guest_fds[i].revents = local_fds[i].revents;
+    }
+    return r;
 }
 
 int64_t mali_kbase_backend_read(int fd, void *buf, size_t count) {
-    (void)fd;
-    if (buf && count > 0) {
-        memset(buf, 0, count);
+    StubContext *ctx = lookup_ctx(fd);
+    if (!ctx) {
+        return (int64_t)read(fd, buf, count);
     }
-    return 0;
+    if (!buf || count == 0) return 0;
+    if (ctx->event_pipe[0] < 0) {
+        errno = EAGAIN;
+        return -1;
+    }
+    ssize_t n = read(ctx->event_pipe[0], buf, count);
+    if (n > 0) {
+        atomic_fetch_add(&g_csf_events_read, 1);
+    }
+    return (int64_t)n;
 }
 
 uint64_t mali_kbase_backend_dmabuf_create(void) {
@@ -626,7 +698,13 @@ void mali_kbase_backend_reset_stats(void) {
     atomic_store(&g_csf_call_ops, 0);
     atomic_store(&g_csf_run_compute_ops, 0);
     atomic_store(&g_csf_flush_cache_ops, 0);
+    atomic_store(&g_csf_run_idvs_ops, 0);
+    atomic_store(&g_csf_run_fragment_ops, 0);
+    atomic_store(&g_csf_run_fullscreen_ops, 0);
+    atomic_store(&g_csf_run_compute_indirect_ops, 0);
     atomic_store(&g_csf_sync_ops, 0);
+    atomic_store(&g_csf_events_pushed, 0);
+    atomic_store(&g_csf_events_read, 0);
     atomic_store(&g_dmabuf_allocs, 0);
     atomic_store(&g_sync_waits, 0);
 }
@@ -675,4 +753,23 @@ void mali_kbase_stub_get_csf_opcode_stats(uint64_t *out_nonzero_words,
     if (out_run_compute_ops) *out_run_compute_ops = atomic_load(&g_csf_run_compute_ops);
     if (out_flush_cache_ops) *out_flush_cache_ops = atomic_load(&g_csf_flush_cache_ops);
     if (out_sync_ops) *out_sync_ops = atomic_load(&g_csf_sync_ops);
+}
+
+void mali_kbase_stub_set_gpu_run_hook(MaliCsfGpuRunHookFn fn, void *user_data) {
+    g_custom_gpu_run_hook = fn;
+    g_custom_gpu_run_user = fn ? user_data : NULL;
+}
+
+void mali_kbase_stub_get_csf_graphics_stats(uint64_t *out_run_idvs_ops,
+                                            uint64_t *out_run_fragment_ops,
+                                            uint64_t *out_run_fullscreen_ops,
+                                            uint64_t *out_run_compute_indirect_ops,
+                                            uint64_t *out_events_pushed,
+                                            uint64_t *out_events_read) {
+    if (out_run_idvs_ops) *out_run_idvs_ops = atomic_load(&g_csf_run_idvs_ops);
+    if (out_run_fragment_ops) *out_run_fragment_ops = atomic_load(&g_csf_run_fragment_ops);
+    if (out_run_fullscreen_ops) *out_run_fullscreen_ops = atomic_load(&g_csf_run_fullscreen_ops);
+    if (out_run_compute_indirect_ops) *out_run_compute_indirect_ops = atomic_load(&g_csf_run_compute_indirect_ops);
+    if (out_events_pushed) *out_events_pushed = atomic_load(&g_csf_events_pushed);
+    if (out_events_read) *out_events_read = atomic_load(&g_csf_events_read);
 }

@@ -1,8 +1,7 @@
-// ============================================================================
-// src/aot/include/aot_so_profiler.hpp
-// Flag-Toggled Guest Stackframe Recorder & Function Call Profiler/Tracer for
-// AOT-Lifted 64-Bit ARM64 Userspace Shared Libraries (`libGLES_mali.so` / `driver.so`).
-// ============================================================================
+/*
+ * Flag-toggled guest stackframe recorder and function call profiler/tracer
+ * shared by ddk_compiler and ddk_vulkan_icd.
+ */
 #pragma once
 
 #include <algorithm>
@@ -71,7 +70,11 @@ void mali_trace_on_fn_exit(uint64_t fn_va) __attribute__((weak));
 
 #ifdef AOT_SO_PROFILER_IMPLEMENTATION
 
+#if defined(__has_include) && __has_include("generated/r54p3_debug_symbols.h")
 #include "generated/r54p3_debug_symbols.h"
+#else
+static inline const char* r54p3_lookup_debug_symbol_by_va(uint64_t) { return nullptr; }
+#endif
 
 static inline const char* aot_so_resolve_debug_name(uint64_t fn_va, const char* fn_name) {
     if (!fn_name || std::strncmp(fn_name, "sub_", 4) == 0) {

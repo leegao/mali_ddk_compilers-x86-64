@@ -12,6 +12,8 @@
 
 #include "bionic_stub_dsl.hpp"
 #include "mali_bionic_runtime_abi.h"
+#include "mali_bionic_kbase_hooks.h"
+#include "aot_debug_line.hpp"
 
 namespace {
 
@@ -234,6 +236,26 @@ void testCoreBionicShims() {
 
 } // namespace
 
+
+static void test_unified_libc_plt_and_debug_line() {
+    AOTCPUState cpu{};
+    char buf[64] = {};
+    const char *fmt = "val=%d str=%s";
+    const char *sarg = "mali";
+    cpu.x[0] = reinterpret_cast<uint64_t>(buf);
+    cpu.x[1] = sizeof(buf);
+    cpu.x[2] = reinterpret_cast<uint64_t>(fmt);
+    cpu.x[3] = 42;
+    cpu.x[4] = reinterpret_cast<uint64_t>(sarg);
+    assert(mali_bionic_dispatch_plt_symbol("snprintf", &cpu) == 1);
+    assert(std::strcmp(buf, "val=42 str=mali") == 0);
+
+    // Verify aot_debug_line::resolve_host_pc is callable cleanly from bionic_runtime
+    auto loc = aot_debug_line::resolve_host_pc(reinterpret_cast<void *>(&test_unified_libc_plt_and_debug_line));
+    (void)loc;
+    std::printf("  [PASS] test_unified_libc_plt_and_debug_line\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -294,5 +316,6 @@ int main() {
         static_cast<unsigned long long>(stats.cond_waits),
         static_cast<unsigned long long>(stats.cond_wakes),
         mali_bionic::BionicStubRegistry::defaultRegistry().size());
+        test_unified_libc_plt_and_debug_line();
     return 0;
 }

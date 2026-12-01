@@ -495,7 +495,9 @@ if(LLVM21_LINK_LIBS)
         src/ddk_compiler/panthor_r54p3_oracle.cpp
         src/ddk_compiler/profiles/ddk_profile_google_r54p3.cpp
         src/ddk_compiler/r54p3_pass_hooks.cpp
-        src/ddk_compiler/mali_icd_internal.cpp
+        src/ddk_compiler/mali_compiler_runtime_core.cpp
+        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
+        src/ddk_compiler/mali_compiler_jit_runtime.cpp
         src/ddk_compiler/mali_plt_dispatch.cpp
         src/ddk_compiler/host_dispatcher.cpp
         src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
@@ -537,7 +539,7 @@ if(LLVM21_LINK_LIBS)
         "${VULKAN_INCLUDE_DIR}"
     )
     set_target_properties(ddk_google_r54p3_compiler PROPERTIES ENABLE_EXPORTS ON)
-    target_link_libraries(ddk_google_r54p3_compiler PRIVATE mali_trace valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
+    target_link_libraries(ddk_google_r54p3_compiler PRIVATE mali_trace mali_bionic_runtime valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
 
     # Reusable multi-DDK oracle builder: lifts a minimal cmpbe closure into an
     # isolated build/aot_gen_<tag>/ directory and links panthor_<tag>_oracle.
@@ -590,7 +592,9 @@ if(LLVM21_LINK_LIBS)
                 src/ddk_compiler/panthor_r54p3_oracle.cpp
                 "${PROFILE_SRC}"
                 src/ddk_compiler/r54p3_pass_hooks.cpp
-                src/ddk_compiler/mali_icd_internal.cpp
+                src/ddk_compiler/mali_compiler_runtime_core.cpp
+        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
+        src/ddk_compiler/mali_compiler_jit_runtime.cpp
                 src/ddk_compiler/mali_plt_dispatch.cpp
                 src/ddk_compiler/host_dispatcher.cpp
                 src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
@@ -695,7 +699,9 @@ if(LLVM21_LINK_LIBS)
                 bifrost_oracle_runtime/bifrost_oracle.cpp
                 "${PROFILE_SRC}"
                 src/ddk_compiler/r54p3_pass_hooks.cpp
-                src/ddk_compiler/mali_icd_internal.cpp
+                src/ddk_compiler/mali_compiler_runtime_core.cpp
+        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
+        src/ddk_compiler/mali_compiler_jit_runtime.cpp
                 src/ddk_compiler/mali_plt_dispatch.cpp
                 src/ddk_compiler/host_dispatcher.cpp
                 src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp

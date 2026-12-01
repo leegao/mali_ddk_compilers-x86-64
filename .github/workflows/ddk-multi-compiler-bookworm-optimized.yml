@@ -286,7 +286,7 @@ jobs:
       run: |
         apt-get update
         apt-get install -y --no-install-recommends \
-          build-essential cmake pkg-config \
+          build-essential cmake pkg-config python3 \
           zlib1g-dev libzstd-dev libvulkan-dev \
           xz-utils binutils
         curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \

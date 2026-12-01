@@ -1,4 +1,5 @@
 #include "mali_icd_internal.h"
+#include "mali_bionic_runtime_abi.h"
 #include "generated/mali_plt_thunks_autogen.h"
 
 #include <algorithm>
@@ -189,6 +190,7 @@ void __mali_report_unhandled_plt(AOTCPUState* cpu, const char* tbl, int idx, con
     static std::mutex s_log_mtx;
     static std::unordered_set<uint64_t> s_logged;
     uint64_t key = (static_cast<uint64_t>(tbl[0]) << 32) | static_cast<uint32_t>(idx);
+    if (sym && mali_bionic_dispatch_plt_symbol(sym, cpu)) return;
     if (oracle_try_libcpp_plt(cpu, sym)) return;
     bool first = false;
     {

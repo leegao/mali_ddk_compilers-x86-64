@@ -21,10 +21,15 @@ name: Debian Trixie Build (ddk_google_r54p3_compiler)
 on:
   push:
     paths:
-      - 'oracle_runtime/**'
-      - 'bionic2llvm/**'
-      - 'emulator/**'
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_compiler/**'
+      - 'src/ddk_compiler_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'src/mali_kbase_plugins/**'
+      - 'scripts/**'
       - 'ddk/**'
+      - 'kernel/**'
       - 'CMakeLists.txt'
       - 'aot_seeds.txt'
       - 'disassemble.*'
@@ -32,10 +37,15 @@ on:
       - '.github/workflows/ddk-google-r54p3-compiler-trixie.yml'
   pull_request:
     paths:
-      - 'oracle_runtime/**'
-      - 'bionic2llvm/**'
-      - 'emulator/**'
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_compiler/**'
+      - 'src/ddk_compiler_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'src/mali_kbase_plugins/**'
+      - 'scripts/**'
       - 'ddk/**'
+      - 'kernel/**'
       - 'CMakeLists.txt'
       - 'aot_seeds.txt'
       - 'disassemble.*'
@@ -66,7 +76,7 @@ jobs:
       run: |
         apt-get update
         apt-get install -y --no-install-recommends \
-          build-essential cmake pkg-config \
+          build-essential cmake pkg-config python3 \
           zlib1g-dev libzstd-dev libvulkan-dev \
           xz-utils binutils
         # trixie ships LLVM 19; the AOT lifter + CMake glue need LLVM 21.
