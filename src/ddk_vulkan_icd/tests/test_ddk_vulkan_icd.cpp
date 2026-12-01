@@ -11,6 +11,7 @@
 #include "mali_kbase_backend_abi.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_vulkan_aapcs64_trampolines.h"
+#include "mali_vulkan_guest_bootstrap.h"
 #include <fstream>
 
 extern "C" void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
@@ -655,6 +656,45 @@ void exerciseGuestTrampolinesAndComputeCsf() {
 
 } // namespace
 
+using PFN_InitLiftedGuest = int (*)(const char *, MaliVulkanGuestBootstrapResult *);
+using PFN_IsGuestReady = int (*)();
+using PFN_GetGuestFn = MaliVulkanLiftedGuestFn (*)(const char *);
+
+void exerciseGuestBootstrap() {
+#ifdef MALI_VULKAN_ICD_DDK_SO_PATH
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    assert(h != nullptr);
+    auto init_guest = reinterpret_cast<PFN_InitLiftedGuest>(dlsym(h, "mali_vulkan_icd_init_lifted_guest"));
+    auto is_ready = reinterpret_cast<PFN_IsGuestReady>(dlsym(h, "mali_vulkan_icd_is_lifted_guest_ready"));
+    auto get_fn = reinterpret_cast<PFN_GetGuestFn>(dlsym(h, "mali_vulkan_icd_get_guest_entrypoint_fn"));
+    assert(init_guest != nullptr && is_ready != nullptr && get_fn != nullptr);
+
+    MaliVulkanGuestBootstrapResult res{};
+    int rc = init_guest(MALI_VULKAN_ICD_DDK_SO_PATH, &res);
+    assert(rc == 0);
+    assert(res.ok == 1);
+    assert(res.libcpp_mapped == 1);
+    assert(res.libcpp_image_base == 0x500000000ULL);
+    assert(res.bss_seeded == 1);
+    assert(is_ready() == 1);
+    assert(res.image_base == 0x400000000ULL);
+    assert(res.image_size > 0x1000000ULL);
+    assert(res.relative_relocs_applied > 0);
+    assert(res.glob_dat_relocs_applied > 0);
+    assert(res.plt_slots_bound > 0);
+    assert(res.vk_entrypoints_discovered == 456);
+    std::printf("[ddk_vulkan_icd:guest_bootstrap] img=0x%llx (%llu B) rel=%u glob=%u plt=%u/%u ia=%u/%u vk_bound=%u/%u aot=%u PASS\n",
+                static_cast<unsigned long long>(res.image_base),
+                static_cast<unsigned long long>(res.image_size),
+                res.relative_relocs_applied, res.glob_dat_relocs_applied,
+                res.plt_slots_bound, res.plt_slots_total,
+                res.init_array_succeeded, res.init_array_total,
+                res.vk_trampolines_bound, res.vk_entrypoints_discovered,
+                res.has_lifted_aot);
+    dlclose(h);
+#endif
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -672,6 +712,7 @@ int main() {
 
     mali_kbase_backend_reset_stats();
     exerciseRealKhronosLoader();
+    exerciseGuestBootstrap();
     exerciseGuestTrampolinesAndComputeCsf();
 
     std::printf("[PASS] test_ddk_vulkan_icd (dual-mode + headless WSI + real libvulkan.so.1 loader)\n");

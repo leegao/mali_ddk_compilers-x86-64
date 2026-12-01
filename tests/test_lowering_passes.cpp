@@ -234,10 +234,49 @@ exit_ret:
                 stats.link_register_stores_elided);
 }
 
+static void testCrossChunkLinkRegisterElision() {
+    const char *kIR = R"IR(
+declare void @aot_sub_00001000(ptr)
+declare void @aot_sub_00002000(ptr)
+
+define void @cross_chunk_caller(ptr %cpu) {
+entry:
+  %p30 = getelementptr inbounds i8, ptr %cpu, i64 240
+  store i64 16384, ptr %p30, align 8
+  call void @aot_sub_00001000(ptr %cpu)
+  store i64 20480, ptr %p30, align 8
+  call void @aot_sub_00002000(ptr %cpu)
+  store i64 24576, ptr %p30, align 8
+  ret void
+}
+)IR";
+
+    llvm::LLVMContext Ctx;
+    auto M = parseIR(Ctx, kIR);
+    std::unordered_set<std::string> externalLeafSafe = {"aot_sub_00001000"};
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = false;
+    cfg.enable_lr_elision = true;
+    cfg.enable_tail_call_devirt = false;
+    cfg.external_leaf_safe_funcs = &externalLeafSafe;
+
+    mali_bionic::AArch64OptPassStats stats{};
+    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    assert(rc == 0);
+    assert(stats.link_register_stores_elided == 1);
+
+    std::string out = printIR(*M);
+    assert(out.find("store i64 16384") == std::string::npos);
+    assert(out.find("store i64 20480") != std::string::npos);
+    std::printf("[PASS] testCrossChunkLinkRegisterElision (elided=%d)\n",
+                stats.link_register_stores_elided);
+}
+
 int main() {
     testNzcvPredicateFusion();
     testLinkRegisterElision();
     testLinkRegisterElisionLiftedAllocaAndTrace();
+    testCrossChunkLinkRegisterElision();
     testTailCallDevirtualization();
     std::printf("[PASS] test_lowering_passes\n");
     return 0;

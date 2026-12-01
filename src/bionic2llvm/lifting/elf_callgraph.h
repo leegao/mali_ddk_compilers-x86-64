@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <set>
 #include <string>
 #include <utility>
@@ -39,6 +40,7 @@ public:
     std::vector<uint64_t> sorted_fstarts;
     std::set<uint64_t> relocated_data_slots;
     std::vector<uint64_t> closure_funcs;
+    std::unordered_set<uint64_t> leaf_safe_funcs;
     std::map<uint64_t, std::string> closure_plts;
     uint64_t ctx_malloc_offset = 0x78;
     uint64_t hmi_rva = 0;
@@ -90,6 +92,7 @@ private:
     void parsePlt();
     void discoverVulkanAndKbaseEntries();
     void computeClosure();
+    void computeLeafSafeFunctions();
     void loadDwarfDebugLines();
     void detectCtxMallocOffset();
 };

@@ -20,7 +20,38 @@ if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase
         "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_husky_r54p1_ko.a"
         pthread
     )
-    add_test(NAME test_mali_kbase_ko_workload COMMAND test_mali_kbase_ko_workload)
+        add_test(NAME test_mali_kbase_ko_workload COMMAND test_mali_kbase_ko_workload)
+
+    add_executable(test_kbase_ioctl_trace_replay
+        test_kbase_ioctl_trace_replay.cpp
+        tier_b_vm/mali_mmio_platform_device.c
+    )
+    set_target_properties(test_kbase_ioctl_trace_replay PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+    )
+    target_compile_options(test_kbase_ioctl_trace_replay PRIVATE -O2)
+    target_compile_definitions(test_kbase_ioctl_trace_replay PRIVATE
+        MALI_TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
+    )
+    target_include_directories(test_kbase_ioctl_trace_replay PRIVATE
+        "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
+        "${CMAKE_SOURCE_DIR}/src/ddk_vulkan_icd/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    add_dependencies(test_kbase_ioctl_trace_replay
+        lifted_mali_kbase_mt6878_r44p1_ko_archive
+        lifted_mali_kbase_husky_r54p1_ko_archive
+        mali_kbase_emu_stub
+    )
+    target_link_libraries(test_kbase_ioctl_trace_replay PRIVATE
+        lifted_kbase_abi
+        mali_kbase_emu_stub
+        "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_mt6878_r44p1_ko.a"
+        "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_husky_r54p1_ko.a"
+        pthread
+    )
+    add_test(NAME test_kbase_ioctl_trace_replay COMMAND test_kbase_ioctl_trace_replay)
 
     set(QEMU_AARCH64_BIN "${CMAKE_SOURCE_DIR}/qemu-static/qemu-aarch64-static")
     if(EXISTS "${QEMU_AARCH64_BIN}")

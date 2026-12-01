@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <unordered_set>
+
 #include <llvm-c/Core.h>
 
 #include "lifting/lifter_config.h"
@@ -16,12 +19,14 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats);
 
 /// Runs Bionic lowering passes, verifies the module, optionally executes the LLVM
 /// optimization pipeline, and emits either textual LLVM IR or an x86-64 ELF object.
-int runLoweringAndCodegenOnModule(LLVMModuleRef M,
-                                  const char *outPath,
-                                  bool emitLlvm,
-                                  bool runO2,
-                                  const char *optIrOut = nullptr,
-                                  bool quiet = false,
-                                  bool fastJitMode = false);
+int runLoweringAndCodegenOnModule(
+    LLVMModuleRef M,
+    const char *outPath,
+    bool emitLlvm,
+    bool runO2,
+    const char *optIrOut = nullptr,
+    bool quiet = false,
+    bool fastJitMode = false,
+    const std::unordered_set<std::string> *externalLeafSafeFuncs = nullptr);
 
 } // namespace mali_bionic

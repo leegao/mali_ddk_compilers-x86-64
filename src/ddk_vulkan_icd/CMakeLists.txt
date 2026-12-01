@@ -96,6 +96,7 @@ endif()
 set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
     src/mali_vulkan_aapcs64_trampolines.cpp
+    src/mali_vulkan_guest_bootstrap.cpp
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/elf_callgraph.cpp"
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
 )
@@ -114,6 +115,10 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
             # the check is skipped; add_dependencies() below ensures ordering.
             set_source_files_properties("${BIONIC_RUNTIME_HELPERS_OBJ}" PROPERTIES GENERATED TRUE)
         endif()
+        if(PANTHOR_LIBCPP_OBJ)
+            list(APPEND _srcs "${PANTHOR_LIBCPP_OBJ}")
+            set_source_files_properties("${PANTHOR_LIBCPP_OBJ}" PROPERTIES GENERATED TRUE)
+        endif()
     endif()
     add_library(${target_name} SHARED ${_srcs})
     set_target_properties(${target_name} PROPERTIES
@@ -126,9 +131,18 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         MALI_VK_BACKEND_MODE=${backend_mode_macro}
     )
     if(lifted_obj)
+        get_filename_component(_lifted_obj_dir "${lifted_obj}" DIRECTORY)
         target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_LIFTED_AOT=1)
+        target_include_directories(${target_name} PRIVATE "${_lifted_obj_dir}")
         if(TARGET bionic_runtime_helpers)
             add_dependencies(${target_name} bionic_runtime_helpers)
+        endif()
+        if(PANTHOR_LIBCPP_OBJ AND DEFINED AOT_GEN_DIR)
+            target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP=1)
+            target_include_directories(${target_name} PRIVATE "${AOT_GEN_DIR}")
+            if(DEFINED PANTHOR_LIBCPP_DEP AND TARGET ${PANTHOR_LIBCPP_DEP})
+                add_dependencies(${target_name} ${PANTHOR_LIBCPP_DEP})
+            endif()
         endif()
     endif()
     target_include_directories(${target_name} PUBLIC

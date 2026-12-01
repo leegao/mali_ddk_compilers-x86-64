@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <memory>
 #include <mutex>
@@ -104,7 +107,11 @@ public:
             if (it == entries_.end()) return false;
             entry = it->second.get();
         }
-        entry->hits.fetch_add(1, std::memory_order_relaxed);
+        const uint64_t hit_n = entry->hits.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (traceEnabled() && (hit_n <= 4 || (hit_n & (hit_n - 1)) == 0)) {
+            std::fprintf(stderr, "[bionic_stub_dsl] hit sym='%s' count=%llu\n",
+                         sym.c_str(), static_cast<unsigned long long>(hit_n));
+        }
         if (!cpu) return true;
         switch (entry->spec.kind) {
             case StubKind::NoOp:
@@ -153,6 +160,28 @@ public:
     size_t size() const {
         std::lock_guard<std::mutex> lk(mu_);
         return entries_.size();
+    }
+
+    /** Returns all symbols with at least one hit, sorted descending by hit count. */
+    std::vector<std::pair<std::string, uint64_t>> snapshotHits() const {
+        std::vector<std::pair<std::string, uint64_t>> out;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            for (const auto &kv : entries_) {
+                uint64_t h = kv.second->hits.load(std::memory_order_relaxed);
+                if (h > 0) out.emplace_back(kv.first, h);
+            }
+        }
+        std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) {
+            return (a.second != b.second) ? (a.second > b.second) : (a.first < b.first);
+        });
+        return out;
+    }
+
+    static bool traceEnabled() {
+        const char *e1 = std::getenv("MALI_BIONIC_STUB_TRACE");
+        const char *e2 = std::getenv("MALI_KBASE_STUB_TRACE");
+        return (e1 && e1[0] == '1') || (e2 && e2[0] == '1');
     }
 
     /** Returns the process-wide default Bionic stub registry populated by `src/bionic_runtime/`. */

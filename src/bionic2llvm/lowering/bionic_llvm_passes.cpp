@@ -419,13 +419,15 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats) {
     LLVMDisposeBuilder(B);
 }
 
-int runLoweringAndCodegenOnModule(LLVMModuleRef M,
-                                  const char *outPath,
-                                  bool emitLlvm,
-                                  bool runO2,
-                                  const char *optIrOut,
-                                  bool quiet,
-                                  bool fastJitMode) {
+int runLoweringAndCodegenOnModule(
+    LLVMModuleRef M,
+    const char *outPath,
+    bool emitLlvm,
+    bool runO2,
+    const char *optIrOut,
+    bool quiet,
+    bool fastJitMode,
+    const std::unordered_set<std::string> *externalLeafSafeFuncs) {
     char *errMsg = nullptr;
     PassStats stats{};
     runArm64BionicIdiosyncrasyLoweringPass(M, stats);
@@ -515,6 +517,7 @@ int runLoweringAndCodegenOnModule(LLVMModuleRef M,
             postCfg.enable_nzcv_fusion = false;
             postCfg.enable_lr_elision = true;
             postCfg.enable_tail_call_devirt = true;
+            postCfg.external_leaf_safe_funcs = externalLeafSafeFuncs;
             if (runAArch64OptimizationPasses(M, postCfg, optStats) != 0) {
                 LLVMDisposeTargetMachine(tm);
                 return 1;

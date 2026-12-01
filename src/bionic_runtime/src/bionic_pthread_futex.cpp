@@ -321,6 +321,27 @@ void shim_nanosleep(AOTCPUState *cpu) {
         reinterpret_cast<const struct timespec *>(cpu->x[0]),
         reinterpret_cast<struct timespec *>(cpu->x[1])));
 }
+void shim_dlopen(AOTCPUState *cpu) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(
+        mali_bionic_dlopen(reinterpret_cast<const char *>(cpu->x[0]), static_cast<int>(cpu->x[1])));
+}
+void shim_dlsym(AOTCPUState *cpu) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(
+        mali_bionic_dlsym(reinterpret_cast<void *>(cpu->x[0]), reinterpret_cast<const char *>(cpu->x[1])));
+}
+void shim_dlclose(AOTCPUState *cpu) {
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_dlclose(reinterpret_cast<void *>(cpu->x[0])));
+}
+void shim_dlerror(AOTCPUState *cpu) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(mali_bionic_dlerror());
+}
+void shim_getauxval(AOTCPUState *cpu) {
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_getauxval(static_cast<unsigned long>(cpu->x[0])));
+}
+void shim_cxa_thread_atexit_impl(AOTCPUState *cpu) {
+    cpu->x[0] = static_cast<uint64_t>(
+        mali_bionic_cxa_thread_atexit_impl(cpu->x[0], cpu->x[1], cpu->x[2]));
+}
 
 } // namespace
 
@@ -411,6 +432,20 @@ BionicStubRegistry &BionicStubRegistry::defaultRegistry() {
             custom("__system_property_get", &shim_system_property_get, "Android property get"),
             custom("__system_property_find", &shim_system_property_find, "Android property find"),
             custom("__system_property_read", &shim_system_property_read, "Android property read"),
+
+            custom("dlopen", &shim_dlopen, "virtual Android dlopen"),
+            custom("android_dlopen_ext", &shim_dlopen, "virtual Android dlopen_ext"),
+            custom("android_load_sphal_library", &shim_dlopen, "virtual Android sphal dlopen"),
+            const_zero("atrace_get_enabled_tags", "Android systrace tags disabled"),
+            noop("atrace_int64_body", "Android systrace int64 counter"),
+            const_zero("__system_property_set", "Android property set"),
+            const_zero("__register_atfork", "atfork handler registration"),
+            custom("dlsym", &shim_dlsym, "virtual Android dlsym"),
+            custom("dlclose", &shim_dlclose, "virtual Android dlclose"),
+            custom("dlerror", &shim_dlerror, "virtual Android dlerror"),
+            custom("getauxval", &shim_getauxval, "ARM64 Bionic getauxval"),
+            custom("__cxa_thread_atexit_impl", &shim_cxa_thread_atexit_impl, "TLS destructor registration"),
+            const_zero("__cxa_atexit", "process atexit registration"),
         });
         return r;
     }();
@@ -905,10 +940,96 @@ int mali_bionic_gettid(void) {
     return static_cast<int>(syscall(SYS_gettid));
 }
 
+
 int mali_bionic_dispatch_plt_symbol(const char *symbol_name, AOTCPUState *cpu) {
     if (!symbol_name) return 0;
     mali_bionic::detail::g_dsl_dispatches.fetch_add(1, std::memory_order_relaxed);
     return mali_bionic::BionicStubRegistry::defaultRegistry().dispatch(symbol_name, cpu) ? 1 : 0;
+}
+
+uint64_t mali_bionic_runtime_get_stub_hit_count(const char *symbol_name) {
+    if (!symbol_name) return 0;
+    return mali_bionic::BionicStubRegistry::defaultRegistry().hitCount(symbol_name);
+}
+
+void *mali_bionic_dlopen(const char *filename, int /*flags*/) {
+    mali_bionic::detail::g_dl_lookups.fetch_add(1, std::memory_order_relaxed);
+    if (!filename || filename[0] == '\0') {
+        return reinterpret_cast<void *>(0xD1000001ULL);
+    }
+    static const char *const kVirtualLibs[] = {
+        "libandroid.so", "liblog.so", "libnativewindow.so",
+        "libhardware.so", "libsync.so", "libdmabufheap.so",
+        "libc.so", "libdl.so", "libm.so", "libz.so",
+    };
+    for (size_t i = 0; i < sizeof(kVirtualLibs) / sizeof(kVirtualLibs[0]); ++i) {
+        if (std::strstr(filename, kVirtualLibs[i]) != nullptr) {
+            return reinterpret_cast<void *>(0xD1000010ULL + i);
+        }
+    }
+    return nullptr;
+}
+
+void *mali_bionic_dlsym(void *handle, const char *symbol) {
+    mali_bionic::detail::g_dl_lookups.fetch_add(1, std::memory_order_relaxed);
+    if (!handle || !symbol || symbol[0] == '\0') return nullptr;
+    if (std::strcmp(symbol, "__android_log_print") == 0 ||
+        std::strcmp(symbol, "__android_log_write") == 0 ||
+        std::strcmp(symbol, "__android_log_vprint") == 0 ||
+        std::strcmp(symbol, "android_get_device_api_level") == 0) {
+        return reinterpret_cast<void *>(0xD1500001ULL);
+    }
+    return nullptr;
+}
+
+int mali_bionic_dlclose(void * /*handle*/) {
+    return 0;
+}
+
+const char *mali_bionic_dlerror(void) {
+    return nullptr;
+}
+
+unsigned long mali_bionic_getauxval(unsigned long type) {
+    static const uint8_t kRandomBytes[16] = {
+        0x4d, 0x61, 0x6c, 0x69, 0x52, 0x35, 0x34, 0x70,
+        0x33, 0x41, 0x4f, 0x54, 0x56, 0x32, 0x36, 0x01,
+    };
+    switch (type) {
+        case 6UL:  // AT_PAGESZ
+            return 4096UL;
+        case 16UL: // AT_HWCAP (FP | ASIMD | AES | PMULL | SHA1 | SHA2 | CRC32 | ATOMICS)
+            return 0x11ffUL;
+        case 17UL: // AT_CLKTCK
+            return 100UL;
+        case 23UL: // AT_SECURE
+            return 0UL;
+        case 25UL: // AT_RANDOM
+            return reinterpret_cast<unsigned long>(kRandomBytes);
+        case 26UL: // AT_HWCAP2
+            return 0UL;
+        default:
+            return 0UL;
+    }
+}
+
+namespace {
+struct ThreadAtexitEntry {
+    uint64_t dtor_va;
+    uint64_t obj;
+};
+struct ThreadAtexitList {
+    std::vector<ThreadAtexitEntry> entries;
+    ~ThreadAtexitList() {
+        entries.clear();
+    }
+};
+thread_local ThreadAtexitList t_cxa_thread_atexit;
+} // namespace
+
+int mali_bionic_cxa_thread_atexit_impl(uint64_t dtor_va, uint64_t obj, uint64_t /*dso_handle*/) {
+    t_cxa_thread_atexit.entries.push_back(ThreadAtexitEntry{dtor_va, obj});
+    return 0;
 }
 
 } // extern "C"

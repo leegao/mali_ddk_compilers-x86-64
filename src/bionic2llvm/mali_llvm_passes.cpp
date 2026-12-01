@@ -26,11 +26,14 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <unordered_set>
 #include <vector>
 
+#include <llvm/Support/SHA256.h>
 #include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
 #include <llvm-c/Disassembler.h>
@@ -41,6 +44,119 @@
 #include <llvm-c/Transforms/PassBuilder.h>
 
 using namespace mali_bionic;
+
+namespace {
+
+constexpr const char *kChunkCacheVersionTag = "mali_bionic_chunk_cache_v26_1";
+
+std::string bytesToHex(const std::array<uint8_t, 32> &digest) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out(64, '0');
+    for (size_t i = 0; i < 32; ++i) {
+        out[2 * i] = kHex[(digest[i] >> 4) & 0xfU];
+        out[2 * i + 1] = kHex[digest[i] & 0xfU];
+    }
+    return out;
+}
+
+bool fileIsNonEmpty(const std::string &path) {
+    struct stat st{};
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+void touchFileMtime(const std::string &path) {
+    utimensat(AT_FDCWD, path.c_str(), nullptr, 0);
+}
+
+std::string parentDirOf(const std::string &path) {
+    auto slash = path.find_last_of('/');
+    return (slash == std::string::npos) ? std::string(".") : path.substr(0, slash);
+}
+
+bool ensureDirExists(const std::string &dir) {
+    if (dir.empty()) return false;
+    struct stat st{};
+    if (stat(dir.c_str(), &st) == 0) return S_ISDIR(st.st_mode);
+    std::string cur;
+    for (size_t i = 0; i < dir.size(); ++i) {
+        cur.push_back(dir[i]);
+        if (dir[i] == '/' && cur.size() > 1) {
+            mkdir(cur.c_str(), 0755);
+        }
+    }
+    return mkdir(dir.c_str(), 0755) == 0 || (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode));
+}
+
+void hashFileInto(llvm::SHA256 &hasher, const std::string &path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return;
+    char buf[65536];
+    while (f) {
+        f.read(buf, sizeof(buf));
+        std::streamsize n = f.gcount();
+        if (n > 0) {
+            hasher.update(llvm::ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(buf),
+                                                  static_cast<size_t>(n)));
+        }
+    }
+}
+
+std::string computeChunkCacheKey(const std::string &llPath, const std::string &leafSafeHash) {
+    llvm::SHA256 hasher;
+    auto feedStr = [&](const char *s) {
+        hasher.update(llvm::StringRef(s ? s : ""));
+        const uint8_t sep = 0;
+        hasher.update(llvm::ArrayRef<uint8_t>(&sep, 1));
+    };
+    feedStr(kChunkCacheVersionTag);
+    static const char *kOptEnvVars[] = {
+        "MALI_AOT_FULL_O2",
+        "MALI_AOT_DISABLE_OPT_PASSES",
+        "MALI_AOT_DISABLE_NZCV_FUSION",
+        "MALI_AOT_DISABLE_LR_ELISION",
+        "MALI_AOT_DISABLE_TAIL_CALL",
+    };
+    for (const char *var : kOptEnvVars) {
+        const char *val = std::getenv(var);
+        feedStr(var);
+        feedStr(val ? val : "");
+    }
+    feedStr(leafSafeHash.c_str());
+    hashFileInto(hasher, llPath);
+    return bytesToHex(hasher.final());
+}
+
+bool loadLeafSafeFile(const std::string &path,
+                      std::unordered_set<std::string> &outFuncs,
+                      std::string &outHash) {
+    std::ifstream in(path);
+    if (!in) return false;
+    llvm::SHA256 hasher;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        outFuncs.insert(line);
+        hasher.update(llvm::StringRef(line));
+        const uint8_t nl = '\n';
+        hasher.update(llvm::ArrayRef<uint8_t>(&nl, 1));
+    }
+    outHash = bytesToHex(hasher.final());
+    return true;
+}
+
+bool chunkCacheEnabled() {
+    const char *v = std::getenv("MALI_AOT_NO_CHUNK_CACHE");
+    return !(v && (std::strcmp(v, "1") == 0 || std::strcmp(v, "true") == 0));
+}
+
+std::string resolveChunkCacheDir(const std::string &objPath) {
+    if (const char *envDir = std::getenv("MALI_AOT_CHUNK_CACHE_DIR")) {
+        if (envDir[0] != '\0') return std::string(envDir);
+    }
+    return parentDirOf(objPath) + "/.chunk_cache";
+}
+
+} // namespace
 
 int mali_llvm_passes_main(int argc, char **argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--dump-fn") == 0) {
@@ -214,6 +330,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
             size_t parsed = static_cast<size_t>(std::strtoull(env_j, nullptr, 10));
             if (parsed >= 1) jobs = parsed;
         }
+        std::string leafSafePath;
         for (int i = 4; i < argc; ++i) {
             if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {
                 size_t parsed = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
@@ -221,6 +338,10 @@ int mali_llvm_passes_main(int argc, char **argv) {
             } else if (std::strncmp(argv[i], "-j", 2) == 0 && argv[i][2] >= '0' && argv[i][2] <= '9') {
                 size_t parsed = static_cast<size_t>(std::strtoull(argv[i] + 2, nullptr, 10));
                 if (parsed >= 1) jobs = parsed;
+            } else if (std::strcmp(argv[i], "--leaf-safe") == 0 && i + 1 < argc) {
+                leafSafePath = argv[++i];
+            } else if (std::strncmp(argv[i], "--leaf-safe=", 12) == 0) {
+                leafSafePath = argv[i] + 12;
             }
         }
         const char *keep_ll_env = std::getenv("MALI_AOT_KEEP_LL");
@@ -234,13 +355,35 @@ int mali_llvm_passes_main(int argc, char **argv) {
         std::vector<std::string> ll_files;
         std::string line;
         while (std::getline(mf, line)) {
-            if (!line.empty()) ll_files.push_back(line);
+            if (line.empty()) continue;
+            if (line.rfind("#leaf_safe ", 0) == 0) {
+                if (leafSafePath.empty()) leafSafePath = line.substr(11);
+                continue;
+            }
+            if (line[0] == '#') continue;
+            ll_files.push_back(line);
         }
-        printf("[LLVM Backend] Compiling %zu .ll chunks -> %s (jobs=%zu)...\n", ll_files.size(), objPath.c_str(), jobs);
+
+        std::unordered_set<std::string> externalLeafSafe;
+        std::string leafSafeHash;
+        if (!leafSafePath.empty() && loadLeafSafeFile(leafSafePath, externalLeafSafe, leafSafeHash)) {
+            printf("[LLVM Backend] Loaded %zu cross-chunk leaf-safe symbols from %s\n",
+                   externalLeafSafe.size(), leafSafePath.c_str());
+        }
+
+        const bool useCache = chunkCacheEnabled();
+        const std::string cacheDir = useCache ? resolveChunkCacheDir(objPath) : std::string();
+        if (useCache) ensureDirExists(cacheDir);
+
+        printf("[LLVM Backend] Compiling %zu .ll chunks -> %s (jobs=%zu, cache=%s)...\n",
+               ll_files.size(), objPath.c_str(), jobs, useCache ? cacheDir.c_str() : "disabled");
         std::fflush(stdout);
 
         std::vector<std::string> chunk_objs;
+        std::vector<bool> chunk_is_cached;
         std::vector<pid_t> active_pids;
+        size_t cache_hits = 0;
+        size_t cache_misses = 0;
         int rc = 0;
         auto reap_one = [&]() {
             int status = 0;
@@ -253,9 +396,27 @@ int mali_llvm_passes_main(int argc, char **argv) {
 
         for (size_t idx = 0; idx < ll_files.size() && rc == 0; ++idx) {
             const std::string &llPath = ll_files[idx];
-            std::string chunkObj = llPath + ".o";
             std::string chunkOpt = llPath + ".opt.ll";
+            std::string chunkObj = llPath + ".o";
+            std::string cacheFinalObj;
+            if (useCache) {
+                std::string key = computeChunkCacheKey(llPath, leafSafeHash);
+                cacheFinalObj = cacheDir + "/" + key + ".o";
+                if (fileIsNonEmpty(cacheFinalObj)) {
+                    touchFileMtime(cacheFinalObj);
+                    chunk_objs.push_back(cacheFinalObj);
+                    chunk_is_cached.push_back(true);
+                    cache_hits++;
+                    printf("  [Backend %zu/%zu] CACHE HIT %s -> %s\n",
+                           idx + 1, ll_files.size(), llPath.c_str(), cacheFinalObj.c_str());
+                    std::fflush(stdout);
+                    continue;
+                }
+                cache_misses++;
+                chunkObj = cacheFinalObj;
+            }
             chunk_objs.push_back(chunkObj);
+            chunk_is_cached.push_back(useCache);
             while (active_pids.size() >= jobs && rc == 0) reap_one();
             if (rc != 0) break;
 
@@ -278,9 +439,27 @@ int mali_llvm_passes_main(int argc, char **argv) {
                     LLVMContextDispose(C);
                     _exit(1);
                 }
-                int crc = runLoweringAndCodegenOnModule(M, chunkObj.c_str(), false, true, keep_ll ? chunkOpt.c_str() : nullptr);
+                std::string emitTarget = useCache
+                                             ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
+                                             : chunkObj;
+                int crc = runLoweringAndCodegenOnModule(
+                    M,
+                    emitTarget.c_str(),
+                    false,
+                    true,
+                    keep_ll ? chunkOpt.c_str() : nullptr,
+                    false,
+                    false,
+                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
                 LLVMDisposeModule(M);
                 LLVMContextDispose(C);
+                if (crc == 0 && useCache) {
+                    if (std::rename(emitTarget.c_str(), cacheFinalObj.c_str()) != 0) {
+                        perror("rename chunk cache obj");
+                        std::remove(emitTarget.c_str());
+                        crc = 1;
+                    }
+                }
                 std::fflush(stdout);
                 std::fflush(stderr);
                 _exit(crc);
@@ -290,6 +469,11 @@ int mali_llvm_passes_main(int argc, char **argv) {
         while (!active_pids.empty()) reap_one();
         if (rc != 0) return rc;
 
+        if (useCache) {
+            printf("[LLVM Backend] Chunk cache summary: %zu hits, %zu misses (cache_dir=%s)\n",
+                   cache_hits, cache_misses, cacheDir.c_str());
+        }
+
         std::string ld_cmd = "ld -r -o \"" + objPath + "\"";
         for (const auto &co : chunk_objs) ld_cmd += " \"" + co + "\"";
         printf("[Link] Merging %zu chunk objects into %s...\n", chunk_objs.size(), objPath.c_str());
@@ -298,7 +482,9 @@ int mali_llvm_passes_main(int argc, char **argv) {
             fprintf(stderr, "ld -r failed with exit code %d\n", ld_rc);
             return 1;
         }
-        for (const auto &co : chunk_objs) std::remove(co.c_str());
+        for (size_t i = 0; i < chunk_objs.size(); ++i) {
+            if (!chunk_is_cached[i]) std::remove(chunk_objs[i].c_str());
+        }
         if (!keep_ll) {
             for (const auto &ll : ll_files) std::remove(ll.c_str());
             std::remove(manifestPath.c_str());
@@ -400,8 +586,21 @@ int mali_llvm_passes_main(int argc, char **argv) {
                loader.closure_mode.c_str(), loader.closure_depth,
                loader.seed_file.empty() ? "(none)" : loader.seed_file.c_str(),
                loader.seed_file_loaded_count);
-        printf("  Closure functions   : %zu internal functions, %zu PLT imports, %zu GLOB_DAT relocs\n",
-               loader.closure_funcs.size(), loader.closure_plts.size(), loader.glob_dat_relocs.size());
+        printf("  Closure functions   : %zu internal functions (%zu leaf-safe), %zu PLT imports, %zu GLOB_DAT relocs\n",
+               loader.closure_funcs.size(), loader.leaf_safe_funcs.size(), loader.closure_plts.size(), loader.glob_dat_relocs.size());
+        std::unordered_set<std::string> externalLeafSafe;
+        std::string leafSafePath = outDir + "/" + cfg.prefix + "_leaf_safe.txt";
+        {
+            std::vector<uint64_t> sorted_leaf(loader.leaf_safe_funcs.begin(), loader.leaf_safe_funcs.end());
+            std::sort(sorted_leaf.begin(), sorted_leaf.end());
+            std::ofstream lsf(leafSafePath);
+            lsf << "# Whole-program leaf-safe lifted functions (" << sorted_leaf.size() << ")\n";
+            for (uint64_t rva : sorted_leaf) {
+                std::string sym = cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(rva);
+                externalLeafSafe.insert(sym);
+                lsf << sym << "\n";
+            }
+        }
         if (!is_libcpp) {
             std::string closureRvaPath = outDir + "/r54p3_aot_closure_rvas.txt";
             std::ofstream cf(closureRvaPath);
@@ -596,7 +795,15 @@ int mali_llvm_passes_main(int argc, char **argv) {
                     LLVMContextDispose(C);
                     return 1;
                 }
-                int crc = runLoweringAndCodegenOnModule(M, chunkObj.c_str(), false, true, keep_ll ? chunkOpt.c_str() : nullptr);
+                int crc = runLoweringAndCodegenOnModule(
+                    M,
+                    chunkObj.c_str(),
+                    false,
+                    true,
+                    keep_ll ? chunkOpt.c_str() : nullptr,
+                    false,
+                    false,
+                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
                 LLVMDisposeModule(M);
                 LLVMContextDispose(C);
                 return crc;
@@ -735,8 +942,12 @@ int mali_llvm_passes_main(int argc, char **argv) {
         if (emitLlOnly) {
             std::string mfPath = outDir + "/" + cfg.prefix + "_ll_manifest.txt";
             std::ofstream mf(mfPath);
+            if (!externalLeafSafe.empty()) {
+                mf << "#leaf_safe " << leafSafePath << "\n";
+            }
             for (const auto &lf : emitted_ll_files) mf << lf << "\n";
-            printf("[Frontend+MiddleEnd] Wrote %zu lowered .ll chunks -> %s\n", emitted_ll_files.size(), mfPath.c_str());
+            printf("[Frontend+MiddleEnd] Wrote %zu lowered .ll chunks -> %s (leaf_safe=%zu)\n",
+                   emitted_ll_files.size(), mfPath.c_str(), externalLeafSafe.size());
             return 0;
         }
 

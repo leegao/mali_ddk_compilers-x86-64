@@ -1,0 +1,62 @@
+{
+  "schema": "mali_ioctl_trace_v1",
+  "profile": "husky_r54p1",
+  "workload": "vkcube_headless_csf",
+  "gpu_id": "0x10860000",
+  "steps": [
+    {
+      "op": "VERSION_CHECK",
+      "expect_rc": 0,
+      "expect_major": 1,
+      "expect_minor": 21
+    },
+    {
+      "op": "SET_FLAGS",
+      "flags": 0,
+      "expect_rc": 0
+    },
+    {
+      "op": "GET_GPUPROPS",
+      "expect_min_bytes": 24,
+      "expect_product_id": "0x1086"
+    },
+    {
+      "op": "MEM_ALLOC",
+      "va_pages": 16,
+      "commit_pages": 16,
+      "flags": "0x40f",
+      "handle_tag": "$VA_RING",
+      "expect_rc": 0
+    },
+    {
+      "op": "CS_GET_GLB_IFACE",
+      "expect_rc": 0,
+      "expect_min_groups": 1,
+      "expect_min_streams": 1
+    },
+    {
+      "op": "CS_QUEUE_REGISTER",
+      "va_tag": "$VA_RING",
+      "buffer_size": 65536,
+      "priority": 1,
+      "expect_rc": 0
+    },
+    {
+      "op": "CS_QUEUE_GROUP_CREATE",
+      "tiler_mask": "0x1",
+      "fragment_mask": "0xf",
+      "compute_mask": "0xf",
+      "cs_min": 1,
+      "priority": 1,
+      "handle_tag": "$CSG_0",
+      "expect_rc": 0
+    },
+    {
+      "op": "CS_QUEUE_KICK",
+      "va_tag": "$VA_RING",
+      "ring_payload_hex": "01000000108600001700000001",
+      "expect_rc": 0,
+      "expect_nonzero_bytes": 13
+    }
+  ]
+}

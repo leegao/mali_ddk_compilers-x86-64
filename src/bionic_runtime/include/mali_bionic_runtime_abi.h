@@ -139,8 +139,21 @@ int mali_bionic_prctl(int option,
 long mali_bionic_sysconf(int bionic_name);
 int mali_bionic_gettid(void);
 
+/** Virtualized Android dynamic loader shims (`libandroid.so`, `liblog.so`, etc.). */
+void *mali_bionic_dlopen(const char *filename, int flags);
+void *mali_bionic_dlsym(void *handle, const char *symbol);
+int mali_bionic_dlclose(void *handle);
+const char *mali_bionic_dlerror(void);
+
+/** ARM64 Bionic auxiliary vector (`getauxval`) and thread-local atexit registration. */
+unsigned long mali_bionic_getauxval(unsigned long type);
+int mali_bionic_cxa_thread_atexit_impl(uint64_t dtor_va, uint64_t obj, uint64_t dso_handle);
+
 /** Dispatches a Bionic PLT symbol through the default declarative stub DSL registry. */
 int mali_bionic_dispatch_plt_symbol(const char *symbol_name, AOTCPUState *cpu);
+
+/** Returns recorded hit count for a symbol in the default Bionic stub DSL registry. */
+uint64_t mali_bionic_runtime_get_stub_hit_count(const char *symbol_name);
 
 #ifdef __cplusplus
 }

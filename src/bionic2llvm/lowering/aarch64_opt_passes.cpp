@@ -394,13 +394,20 @@ bool isX30DeadFrom(Instruction *Start, const Argument *CpuArg, int depth = 0) {
 /// Must remain disabled for kernel modules (`.ko`) to preserve Shadow Call Stack.
 class LinkRegisterElisionPass : public PassInfoMixin<LinkRegisterElisionPass> {
 public:
-    explicit LinkRegisterElisionPass(int &counter) : elided_count_(counter) {}
+    explicit LinkRegisterElisionPass(
+        int &counter,
+        const std::unordered_set<std::string> *external_leaf_safe = nullptr)
+        : elided_count_(counter), external_leaf_safe_(external_leaf_safe) {}
 
     PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
         std::unordered_set<const Function *> leaf_safe;
         for (const Function &F : M) {
-            if (isLeafSafeForLinkRegister(F))
+            if (isLeafSafeForLinkRegister(F)) {
                 leaf_safe.insert(&F);
+            } else if (F.isDeclaration() && external_leaf_safe_ &&
+                       external_leaf_safe_->count(F.getName().str()) != 0) {
+                leaf_safe.insert(&F);
+            }
         }
         if (leaf_safe.empty())
             return PreservedAnalyses::all();
@@ -457,6 +464,7 @@ public:
 
 private:
     int &elided_count_;
+    const std::unordered_set<std::string> *external_leaf_safe_ = nullptr;
 };
 
 /// Promotes eligible lifted `void (ptr %cpu)` tail calls immediately followed
@@ -553,7 +561,8 @@ int runAArch64OptimizationPasses(LLVMModuleRef MRef,
         MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
     }
     if (run_lr) {
-        MPM.addPass(LinkRegisterElisionPass(stats.link_register_stores_elided));
+        MPM.addPass(LinkRegisterElisionPass(stats.link_register_stores_elided,
+                                            cfg.external_leaf_safe_funcs));
     }
 
     MPM.run(*M, MAM);

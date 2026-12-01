@@ -112,6 +112,7 @@ bool ELF64LoaderAndCallGraphPass::loadAndPrepareOnly(const std::string &so_path,
 bool ELF64LoaderAndCallGraphPass::run(const std::string &so_path, uint64_t img_base, bool seed_all) {
         if (!loadAndPrepareOnly(so_path, img_base, seed_all)) return false;
         computeClosure();
+        computeLeafSafeFunctions();
         return true;
     }
 
@@ -999,6 +1000,46 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
             }
         }
         closure_funcs.assign(visited.begin(), visited.end());
+    }
+
+void ELF64LoaderAndCallGraphPass::computeLeafSafeFunctions() {
+        leaf_safe_funcs.clear();
+        const auto &decoder = AArch64MCDecoder::instance();
+        for (uint64_t faddr : closure_funcs) {
+            uint64_t fsize = getFuncExtent(faddr);
+            if (fsize == 0 || faddr + fsize > elf.size()) continue;
+            bool safe = true;
+            for (uint64_t pc = faddr; pc < faddr + fsize; pc += 4) {
+                uint32_t word = readU32(elf, pc);
+                DecodedAArch64Insn insn = decoder.decode(pc, word);
+                if (!insn.valid) { safe = false; break; }
+                if (insn.is_call || insn.is_indirect_branch) { safe = false; break; }
+                if (insn.kind == AArch64OpcodeKind::Svc ||
+                    insn.kind == AArch64OpcodeKind::Brk ||
+                    insn.kind == AArch64OpcodeKind::Other) {
+                    safe = false;
+                    break;
+                }
+                if (insn.is_return) {
+                    // Only standard `RET` (X30) lowers to `ret void` without reading AOTCPUState::x[30].
+                    if (insn.raw_word != 0xd65f03c0U) { safe = false; break; }
+                    continue;
+                }
+                if (insn.is_branch) {
+                    if (!insn.has_branch_target ||
+                        insn.branch_target < faddr ||
+                        insn.branch_target >= faddr + fsize) {
+                        safe = false;
+                        break;
+                    }
+                }
+                if ((insn.gpr_use_mask & (1U << 30)) != 0U) {
+                    safe = false;
+                    break;
+                }
+            }
+            if (safe) leaf_safe_funcs.insert(faddr);
+        }
     }
 
 

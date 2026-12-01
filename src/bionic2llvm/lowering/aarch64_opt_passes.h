@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <unordered_set>
+
 #include <llvm-c/Core.h>
 
 namespace mali_bionic {
@@ -18,6 +21,9 @@ struct AArch64OptPassConfig {
     bool enable_nzcv_fusion = true;
     bool enable_lr_elision = true;
     bool enable_tail_call_devirt = true;
+    /// Optional whole-program set of external lifted function symbol names
+    /// (e.g. `aot_sub_00123456`) proven leaf-safe across chunk boundaries.
+    const std::unordered_set<std::string> *external_leaf_safe_funcs = nullptr;
 };
 
 /// Runs the idiomatic LLVM 21 C++ AArch64 optimization passes

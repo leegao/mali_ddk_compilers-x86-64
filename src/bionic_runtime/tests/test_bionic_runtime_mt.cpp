@@ -207,6 +207,29 @@ void testCoreBionicShims() {
     assert(mali_bionic_pthread_mutex_lock(&tmu) == 0);
     assert(mali_bionic_pthread_cond_timedwait(&tcond, &tmu, &past) == ETIMEDOUT);
     assert(mali_bionic_pthread_mutex_unlock(&tmu) == 0);
+
+    // Virtual Android dlopen / dlsym / dlclose / dlerror
+    void *h_log = mali_bionic_dlopen("liblog.so", 0);
+    assert(h_log != nullptr);
+    assert(mali_bionic_dlsym(h_log, "__android_log_print") != nullptr);
+    assert(mali_bionic_dlclose(h_log) == 0);
+    assert(mali_bionic_dlerror() == nullptr);
+    assert(mali_bionic_dlopen("libandroid.so", 0) != nullptr);
+
+    // ARM64 getauxval & __cxa_thread_atexit_impl
+    assert(mali_bionic_getauxval(6UL) == 4096UL);      // AT_PAGESZ
+    assert(mali_bionic_getauxval(16UL) == 0x11ffUL);   // AT_HWCAP
+    assert(mali_bionic_getauxval(25UL) != 0UL);        // AT_RANDOM
+    assert(mali_bionic_cxa_thread_atexit_impl(0x1234ULL, 0x5678ULL, 0) == 0);
+
+    // DSL dispatch + hit telemetry for new shims
+    AOTCPUState cpu{};
+    cpu.x[0] = 6UL;
+    assert(mali_bionic_dispatch_plt_symbol("getauxval", &cpu) == 1);
+    assert(cpu.x[0] == 4096ULL);
+    assert(mali_bionic_runtime_get_stub_hit_count("getauxval") >= 1);
+    auto hits = mali_bionic::BionicStubRegistry::defaultRegistry().snapshotHits();
+    assert(!hits.empty());
 }
 
 } // namespace

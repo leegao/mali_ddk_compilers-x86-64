@@ -922,6 +922,10 @@ void mali_vulkan_icd_bind_lifted_dispatch(MaliVulkanLiftedDispatchFn fn) {
     g_lifted_dispatch = fn;
 }
 
+const MaliKbaseBackendOps *mali_vulkan_icd_active_backend_ops(void) {
+    return activeBackend();
+}
+
 int mali_vulkan_icd_get_backend_mode(void) {
     return MALI_VK_BACKEND_MODE;
 }
@@ -1164,6 +1168,12 @@ void aot_so_trace_fn_enter(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
 
 __attribute__((visibility("default"), weak))
 void aot_so_trace_fn_exit(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
+
+__attribute__((visibility("default"), weak))
+uint64_t g_aot_so_trace_bb_target = 0;
+
+__attribute__((visibility("default"), weak))
+void aot_so_trace_bb(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
 
 } // extern "C"
 
