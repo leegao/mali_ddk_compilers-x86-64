@@ -338,8 +338,11 @@ int32_t mali_vkEnumerateInstanceExtensionProperties(const char *pLayerName,
     static const VkExtensionPropertiesLocal kInstExts[] = {
         {"VK_KHR_surface", 25},
         {"VK_EXT_headless_surface", 1},
+        {"VK_KHR_xcb_surface", 6},
+        {"VK_KHR_xlib_surface", 6},
+        {"VK_KHR_wayland_surface", 6},
     };
-    constexpr uint32_t kCount = 2;
+    constexpr uint32_t kCount = 5;
     if (!pPropertyCount) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     if (!pProperties) {
         *pPropertyCount = kCount;
@@ -481,6 +484,10 @@ void mali_vkGetPhysicalDeviceMemoryProperties(void *physicalDevice,
     pMemoryProperties->memoryTypeCount = 1;
     pMemoryProperties->memoryTypes[0].propertyFlags = 0x7U; // DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
     pMemoryProperties->memoryTypes[0].heapIndex = 0;
+}
+
+uint32_t mali_vkGetPhysicalDeviceWsiPresentationSupportKHR(void *, uint32_t, void *, uint32_t) {
+    return 1U;
 }
 
 int32_t mali_vkCreateHeadlessSurfaceEXT(void *instance, const void *pCreateInfo,
@@ -1048,6 +1055,12 @@ void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
     if (std::strcmp(pName, "vkGetPhysicalDeviceMemoryProperties") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceMemoryProperties);
     if (std::strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties);
     if (std::strcmp(pName, "vkCreateHeadlessSurfaceEXT") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkCreateXcbSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkCreateXlibSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkCreateWaylandSurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateHeadlessSurfaceEXT);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceXcbPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceXlibPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);
+    if (std::strcmp(pName, "vkGetPhysicalDeviceWaylandPresentationSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceWsiPresentationSupportKHR);
     if (std::strcmp(pName, "vkDestroySurfaceKHR") == 0) return reinterpret_cast<void *>(&mali_vkDestroySurfaceKHR);
     if (std::strcmp(pName, "vkGetPhysicalDeviceSurfaceSupportKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfaceSupportKHR);
     if (std::strcmp(pName, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetPhysicalDeviceSurfaceCapabilitiesKHR);

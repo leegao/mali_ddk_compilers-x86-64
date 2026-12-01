@@ -23,7 +23,7 @@
 #define STUB_FD_BASE 10000
 #define STUB_MAX_FDS 64
 
-#define STUB_MAX_MAPPINGS 32
+#define STUB_MAX_MAPPINGS 512
 
 typedef struct StubMapping {
     uint64_t gpu_va;
@@ -157,7 +157,7 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
     if (req == KBASE_IOCTL_SET_FLAGS) {
         return 0;
     }
-    if (req == KBASE_IOCTL_GET_GPUPROPS) {
+    if (req == KBASE_IOCTL_GET_GPUPROPS || req == 0xc0108003UL) {
         struct kbase_ioctl_get_gpuprops *gp = (struct kbase_ioctl_get_gpuprops *)arg;
         size_t needed = serialize_stub_gpuprops(NULL, 0);
         if (gp->size == 0 || gp->buffer == 0) {
@@ -174,6 +174,56 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         ctx->next_gpu_va += pages * 4096ULL;
         ma->out.gpu_va = va;
         ma->out.flags = ma->in.flags;
+        return 0;
+    }
+    if (req == KBASE_IOCTL_MEM_ALLOC_EX) {
+        union kbase_ioctl_mem_alloc_ex *ma = (union kbase_ioctl_mem_alloc_ex *)arg;
+        uint64_t pages = ma->in.va_pages ? ma->in.va_pages : 1ULL;
+        if (pages > 16384ULL) pages = 16384ULL;
+        size_t sz = (size_t)(pages * 4096ULL);
+        void *mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        uint64_t va = (mem != MAP_FAILED) ? (uint64_t)(uintptr_t)mem : ctx->next_gpu_va;
+        if (mem != MAP_FAILED && ctx->mapping_count < STUB_MAX_MAPPINGS) {
+            ctx->mappings[ctx->mapping_count].gpu_va = va;
+            ctx->mappings[ctx->mapping_count].host_ptr = mem;
+            ctx->mappings[ctx->mapping_count].size = sz;
+            ctx->mapping_count++;
+        }
+        ma->out.flags = ma->in.flags;
+        ma->out.gpu_va = va;
+        if (stub_trace_enabled()) {
+            fprintf(stderr, "[kbase_emu_stub] MEM_ALLOC_EX(pages=%llu, flags=0x%llx) -> va=0x%llx\n",
+                    (unsigned long long)pages, (unsigned long long)ma->in.flags, (unsigned long long)va);
+        }
+        return 0;
+    }
+    if (req == KBASE_IOCTL_GET_CPU_GPU_TIMEINFO) {
+        union kbase_ioctl_get_cpu_gpu_timeinfo *ti = (union kbase_ioctl_get_cpu_gpu_timeinfo *)arg;
+        memset(ti, 0, sizeof(*ti));
+        ti->out.sec = 1ULL;
+        ti->out.nsec = 1000ULL;
+        ti->out.timestamp = 1000000ULL;
+        ti->out.cycle_counter = 1000000ULL;
+        return 0;
+    }
+    if (req == KBASE_IOCTL_KCPU_QUEUE_CREATE) {
+        struct kbase_ioctl_kcpu_queue_new *kq = (struct kbase_ioctl_kcpu_queue_new *)arg;
+        kq->id = (uint8_t)(ctx->next_csg_handle++);
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_REGISTER_EX) {
+        struct kbase_ioctl_cs_queue_register_ex *qr = (struct kbase_ioctl_cs_queue_register_ex *)arg;
+        atomic_fetch_add(&g_csf_queues, 1);
+        ctx->registered_queues++;
+        ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
+        ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 || req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_112) {
+        union kbase_ioctl_cs_queue_group_create_1_18 *cg = (union kbase_ioctl_cs_queue_group_create_1_18 *)arg;
+        atomic_fetch_add(&g_csf_groups, 1);
+        cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
+        cg->out.group_uid = 0x1000U + cg->out.group_handle;
         return 0;
     }
     if (req == KBASE_IOCTL_MEM_FREE) {
@@ -243,6 +293,11 @@ void *mali_kbase_backend_mmap(void *addr, size_t len, int prot, int flags, int f
     StubContext *ctx = lookup_ctx(fd);
     if (!ctx) {
         return mmap(addr, len, prot, flags, fd, (off_t)off);
+    }
+    for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
+        if (ctx->mappings[m].gpu_va == (uint64_t)off && ctx->mappings[m].host_ptr) {
+            return ctx->mappings[m].host_ptr;
+        }
     }
     size_t sz = len ? len : 4096U;
     void *ptr = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

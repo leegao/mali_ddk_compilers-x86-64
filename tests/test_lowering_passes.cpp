@@ -272,11 +272,42 @@ entry:
                 stats.link_register_stores_elided);
 }
 
+static void testCrossChunkMustTailPromotion() {
+    const char *ir = R"IR(
+declare void @ext_tail_ok(ptr)
+declare void @ext_tail_blocked(ptr)
+
+define void @caller_ok(ptr %cpu) {
+  call void @ext_tail_ok(ptr %cpu)
+  ret void
+}
+
+define void @caller_blocked(ptr %cpu) {
+  call void @ext_tail_blocked(ptr %cpu)
+  ret void
+}
+)IR";
+    llvm::LLVMContext ctx;
+    auto mod = parseIR(ctx, ir);
+    assert(mod != nullptr);
+    std::unordered_set<std::string> allowed = {"ext_tail_ok"};
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = false;
+    cfg.enable_lr_elision = false;
+    cfg.enable_tail_call_devirt = true;
+    cfg.external_musttail_safe_funcs = &allowed;
+    mali_bionic::AArch64OptPassStats stats;
+    mali_bionic::runAArch64OptimizationPasses(llvm::wrap(mod.get()), cfg, stats);
+    assert(stats.tail_calls_promoted == 1);
+    std::printf("  [PASS] testCrossChunkMustTailPromotion (promoted=%d)\n", stats.tail_calls_promoted);
+}
+
 int main() {
     testNzcvPredicateFusion();
     testLinkRegisterElision();
     testLinkRegisterElisionLiftedAllocaAndTrace();
     testCrossChunkLinkRegisterElision();
+    testCrossChunkMustTailPromotion();
     testTailCallDevirtualization();
     std::printf("[PASS] test_lowering_passes\n");
     return 0;

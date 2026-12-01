@@ -24,6 +24,7 @@ struct AArch64OptPassConfig {
     /// Optional whole-program set of external lifted function symbol names
     /// (e.g. `aot_sub_00123456`) proven leaf-safe across chunk boundaries.
     const std::unordered_set<std::string> *external_leaf_safe_funcs = nullptr;
+    const std::unordered_set<std::string> *external_musttail_safe_funcs = nullptr;
 };
 
 /// Runs the idiomatic LLVM 21 C++ AArch64 optimization passes

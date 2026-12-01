@@ -472,7 +472,9 @@ private:
 /// recursive Valhall compiler passes.
 class TailCallDevirtualizationPass : public PassInfoMixin<TailCallDevirtualizationPass> {
 public:
-    explicit TailCallDevirtualizationPass(int &counter) : promoted_count_(counter) {}
+    explicit TailCallDevirtualizationPass(int &counter,
+                                          const std::unordered_set<std::string> *external_musttail_safe = nullptr)
+        : promoted_count_(counter), external_musttail_safe_(external_musttail_safe) {}
 
     PreservedAnalyses run(Function &F, FunctionAnalysisManager &) {
         if (F.isDeclaration() || F.isVarArg() || !F.getReturnType()->isVoidTy() || F.arg_size() != 1)
@@ -494,6 +496,10 @@ public:
             Function *Callee = CI->getCalledFunction();
             if (!Callee || Callee->isIntrinsic() || Callee->isVarArg())
                 continue;
+            if (Callee->isDeclaration() && external_musttail_safe_ && !external_musttail_safe_->empty() &&
+                !external_musttail_safe_->count(Callee->getName().str())) {
+                continue;
+            }
 
             FunctionType *FTy = CI->getFunctionType();
             if (!FTy->getReturnType()->isVoidTy() || FTy->getNumParams() != 1)
@@ -518,6 +524,7 @@ public:
 
 private:
     int &promoted_count_;
+    const std::unordered_set<std::string> *external_musttail_safe_ = nullptr;
 };
 
 } // namespace
@@ -556,7 +563,7 @@ int runAArch64OptimizationPasses(LLVMModuleRef MRef,
             FPM.addPass(DCEPass());
         }
         if (run_tail) {
-            FPM.addPass(TailCallDevirtualizationPass(stats.tail_calls_promoted));
+            FPM.addPass(TailCallDevirtualizationPass(stats.tail_calls_promoted, cfg.external_musttail_safe_funcs));
         }
         MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
     }
