@@ -14,8 +14,21 @@ option(MALI_VULKAN_ICD_AOT_SEED
     "Lift the compact panthor2kbase Vulkan ICD seed profile (aot_seeds_vulkan_icd.txt) into r54p3_vk_uapi.o and r54p3_vk_direct.o (fast CI/local with JIT fallback)"
     OFF)
 
-set(MALI_VULKAN_ICD_DDK_SO "${MALI_DDK_LIB}" CACHE FILEPATH
+# Prefer the top-level-resolved MALI_DDK_SO (set from $MALI_DDK_LIB / known
+# paths in the parent CMakeLists); fall back to MALI_DDK_LIB for back-compat.
+# A stale empty cache entry (from older configures) is healed from MALI_DDK_SO,
+# while an explicit non-empty -DMALI_VULKAN_ICD_DDK_SO=... override is respected.
+set(MALI_VULKAN_ICD_DDK_SO "${MALI_DDK_SO}" CACHE FILEPATH
     "Path to the target libGLES_mali.so used when lifting Vulkan ICD AOT objects")
+if(NOT MALI_VULKAN_ICD_DDK_SO)
+    if(MALI_DDK_SO)
+        set(MALI_VULKAN_ICD_DDK_SO "${MALI_DDK_SO}" CACHE FILEPATH
+            "Path to the target libGLES_mali.so used when lifting Vulkan ICD AOT objects" FORCE)
+    elseif(MALI_DDK_LIB)
+        set(MALI_VULKAN_ICD_DDK_SO "${MALI_DDK_LIB}" CACHE FILEPATH
+            "Path to the target libGLES_mali.so used when lifting Vulkan ICD AOT objects" FORCE)
+    endif()
+endif()
 set(MALI_VULKAN_ICD_SEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_vulkan_icd.txt" CACHE FILEPATH
     "Seed file used when MALI_VULKAN_ICD_AOT_SEED=ON")
 set(MALI_VULKAN_ICD_LIFT_JOBS 4 CACHE STRING "Parallel workers for bionic2llvm --lift-so on Vulkan ICD")
@@ -93,6 +106,13 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         list(APPEND _srcs "${lifted_obj}")
         if(BIONIC_RUNTIME_HELPERS_OBJ)
             list(APPEND _srcs "${BIONIC_RUNTIME_HELPERS_OBJ}")
+            # The helpers object is produced by an add_custom_command in the
+            # top-level CMakeLists.txt. A custom command's OUTPUT is only
+            # visible to targets in the same directory, so from this
+            # subdirectory CMake would otherwise do a generate-time existence
+            # check and fail ("Cannot find source file"). Mark it GENERATED so
+            # the check is skipped; add_dependencies() below ensures ordering.
+            set_source_files_properties("${BIONIC_RUNTIME_HELPERS_OBJ}" PROPERTIES GENERATED TRUE)
         endif()
     endif()
     add_library(${target_name} SHARED ${_srcs})
