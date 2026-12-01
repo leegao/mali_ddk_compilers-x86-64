@@ -2,6 +2,8 @@
 #include "mali_vulkan_icd_surface.h"
 
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -53,6 +55,7 @@ thread_local ThreadGuestContext t_guest_ctx;
 struct TrampolineSlot {
     std::atomic<MaliVulkanLiftedGuestFn> guest_fn{nullptr};
     std::atomic<uint64_t> invocations{0};
+    std::string name;
 };
 
 TrampolineSlot g_slots[MALI_VULKAN_MAX_GUEST_TRAMPOLINES];
@@ -84,9 +87,21 @@ int64_t invokeSlot(size_t slot,
         cpu.tpidr_el0 = reinterpret_cast<uint64_t>(t_guest_ctx.tls_base);
     }
 
+    static const bool kTraceCalls = []() {
+        const char *e = std::getenv("MALI_VK_TRACE_CALLS");
+        return e && e[0] == '1';
+    }();
     g_slots[slot].invocations.fetch_add(1, std::memory_order_relaxed);
     fn(&cpu);
-    return static_cast<int64_t>(cpu.x[0]);
+    int64_t ret = static_cast<int64_t>(cpu.x[0]);
+    if (kTraceCalls) {
+        std::fprintf(stderr, "[vk_trampoline] %s(0x%llx, 0x%llx, 0x%llx, 0x%llx) -> %lld\n",
+                     g_slots[slot].name.c_str(),
+                     (unsigned long long)a0, (unsigned long long)a1,
+                     (unsigned long long)a2, (unsigned long long)a3,
+                     (long long)ret);
+    }
+    return ret;
 }
 
 template <size_t Slot>
@@ -159,6 +174,7 @@ int mali_vulkan_icd_register_guest_trampoline(const char *vk_name,
         slot = g_next_slot++;
         g_name_to_slot.emplace(vk_name, slot);
     }
+    g_slots[slot].name = vk_name;
     g_slots[slot].guest_fn.store(fn, std::memory_order_release);
     return 0;
 }

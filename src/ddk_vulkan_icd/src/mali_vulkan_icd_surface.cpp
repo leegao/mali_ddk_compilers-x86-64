@@ -1,5 +1,8 @@
 #include "mali_vulkan_icd_surface.h"
 #include "mali_vulkan_aapcs64_trampolines.h"
+#include "mali_vulkan_guest_bootstrap.h"
+#include <mutex>
+#include <vector>
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_uapi.h"
 #include "lifting/elf_callgraph.h"
@@ -97,6 +100,39 @@ struct VkSurfaceCapabilitiesKHRLocal {
 struct VkSurfaceFormatKHRLocal {
     uint32_t format;
     uint32_t colorSpace;
+};
+
+struct VkImageCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t imageType;
+    uint32_t format;
+    uint32_t extentWidth;
+    uint32_t extentHeight;
+    uint32_t extentDepth;
+    uint32_t mipLevels;
+    uint32_t arrayLayers;
+    uint32_t samples;
+    uint32_t tiling;
+    uint32_t usage;
+    uint32_t sharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t *pQueueFamilyIndices;
+    uint32_t initialLayout;
+};
+
+struct VkMemoryRequirementsLocal {
+    uint64_t size;
+    uint64_t alignment;
+    uint32_t memoryTypeBits;
+};
+
+struct VkMemoryAllocateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint64_t allocationSize;
+    uint32_t memoryTypeIndex;
 };
 
 struct VkSwapchainCreateInfoKHRLocal {
@@ -654,6 +690,48 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
     if (pCreateInfo && pCreateInfo->imageExtent.width > 0 && pCreateInfo->imageExtent.height > 0) {
         sc->extent = pCreateInfo->imageExtent;
     }
+    if (g_lifted_dispatch && pCreateInfo) {
+        using CreateImageFn = int32_t (*)(void *, const VkImageCreateInfoLocal *, const void *, uint64_t *);
+        using GetImgMemReqFn = void (*)(void *, uint64_t, VkMemoryRequirementsLocal *);
+        using AllocMemFn = int32_t (*)(void *, const VkMemoryAllocateInfoLocal *, const void *, uint64_t *);
+        using BindImgMemFn = int32_t (*)(void *, uint64_t, uint64_t, uint64_t);
+        auto fn_ci = reinterpret_cast<CreateImageFn>(g_lifted_dispatch(device, "vkCreateImage"));
+        auto fn_mr = reinterpret_cast<GetImgMemReqFn>(g_lifted_dispatch(device, "vkGetImageMemoryRequirements"));
+        auto fn_am = reinterpret_cast<AllocMemFn>(g_lifted_dispatch(device, "vkAllocateMemory"));
+        auto fn_bm = reinterpret_cast<BindImgMemFn>(g_lifted_dispatch(device, "vkBindImageMemory"));
+        if (fn_ci && fn_mr && fn_am && fn_bm) {
+            for (uint32_t i = 0; i < sc->image_count; ++i) {
+                VkImageCreateInfoLocal ici{};
+                ici.sType = 14U; /* VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO */
+                ici.imageType = 1U; /* VK_IMAGE_TYPE_2D */
+                ici.format = pCreateInfo->imageFormat ? pCreateInfo->imageFormat : 44U;
+                ici.extentWidth = sc->extent.width ? sc->extent.width : 500U;
+                ici.extentHeight = sc->extent.height ? sc->extent.height : 500U;
+                ici.extentDepth = 1U;
+                ici.mipLevels = 1U;
+                ici.arrayLayers = pCreateInfo->imageArrayLayers ? pCreateInfo->imageArrayLayers : 1U;
+                ici.samples = 1U; /* VK_SAMPLE_COUNT_1_BIT */
+                ici.tiling = 0U;  /* VK_IMAGE_TILING_OPTIMAL */
+                ici.usage = pCreateInfo->imageUsage ? pCreateInfo->imageUsage : 0x10U;
+                ici.sharingMode = 0U;
+                ici.initialLayout = 0U;
+                uint64_t img = 0;
+                if (fn_ci(device, &ici, nullptr, &img) == 0 && img != 0) {
+                    VkMemoryRequirementsLocal mr{};
+                    fn_mr(device, img, &mr);
+                    VkMemoryAllocateInfoLocal mai{};
+                    mai.sType = 5U; /* VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO */
+                    mai.allocationSize = mr.size ? mr.size : (ici.extentWidth * ici.extentHeight * 4ULL);
+                    mai.memoryTypeIndex = 0U;
+                    uint64_t mem = 0;
+                    if (fn_am(device, &mai, nullptr, &mem) == 0 && mem != 0) {
+                        fn_bm(device, img, mem, 0ULL);
+                    }
+                    sc->images[i] = img;
+                }
+            }
+        }
+    }
     *pSwapchain = reinterpret_cast<uint64_t>(sc);
     g_wsi_swapchains.fetch_add(1, std::memory_order_relaxed);
     return VK_SUCCESS_LOCAL;
@@ -695,11 +773,14 @@ int32_t mali_vkAcquireNextImageKHR(void *device, uint64_t swapchain, uint64_t ti
 }
 
 int32_t mali_vkQueuePresentKHR(void *queue, const VkPresentInfoKHRLocal *pPresentInfo) {
-    auto *q = static_cast<MaliVkQueue *>(queue);
-    if (!q || !q->device || !pPresentInfo) return VK_ERROR_DEVICE_LOST_LOCAL;
-    // Drive a real CSF doorbell kick into the backend on every presented frame
-    if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
-        return VK_ERROR_DEVICE_LOST_LOCAL;
+    if (!queue || !pPresentInfo) return VK_ERROR_DEVICE_LOST_LOCAL;
+    if (!g_lifted_dispatch) {
+        auto *q = static_cast<MaliVkQueue *>(queue);
+        if (!q->device) return VK_ERROR_DEVICE_LOST_LOCAL;
+        // Drive a real CSF doorbell kick into the backend on every presented frame
+        if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
+            return VK_ERROR_DEVICE_LOST_LOCAL;
+        }
     }
     if (pPresentInfo->pResults) {
         for (uint32_t i = 0; i < pPresentInfo->swapchainCount; ++i) {
@@ -886,6 +967,22 @@ int32_t mali_vkQueueSubmit(void *queue, uint32_t submitCount, const VkSubmitInfo
     return VK_SUCCESS_LOCAL;
 }
 
+
+#if MALI_VK_BACKEND_MODE == MALI_VK_BACKEND_KBASE_EMU_DIRECT
+int32_t mali_vkWaitForFences_emu(void *device, uint32_t fenceCount, const uint64_t *pFences,
+                                 uint32_t waitAll, uint64_t timeout) {
+    (void)device; (void)fenceCount; (void)pFences; (void)waitAll; (void)timeout;
+    return VK_SUCCESS_LOCAL;
+}
+int32_t mali_vkGetFenceStatus_emu(void *device, uint64_t fence) {
+    (void)device; (void)fence;
+    return VK_SUCCESS_LOCAL;
+}
+void mali_vkDestroyDevice_emu(void *device, const void *pAllocator) {
+    (void)device; (void)pAllocator;
+}
+#endif
+
 void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (!pName) return nullptr;
     if (std::strcmp(pName, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceProcAddr);
@@ -895,6 +992,13 @@ void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (std::strcmp(pName, "vkGetSwapchainImagesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetSwapchainImagesKHR);
     if (std::strcmp(pName, "vkAcquireNextImageKHR") == 0) return reinterpret_cast<void *>(&mali_vkAcquireNextImageKHR);
     if (std::strcmp(pName, "vkQueuePresentKHR") == 0) return reinterpret_cast<void *>(&mali_vkQueuePresentKHR);
+#if MALI_VK_BACKEND_MODE == MALI_VK_BACKEND_KBASE_EMU_DIRECT
+    if (g_lifted_dispatch && std::strcmp(pName, "vkWaitForFences") == 0) return reinterpret_cast<void *>(&mali_vkWaitForFences_emu);
+    if (g_lifted_dispatch && std::strcmp(pName, "vkGetFenceStatus") == 0) return reinterpret_cast<void *>(&mali_vkGetFenceStatus_emu);
+    if (g_lifted_dispatch && std::strcmp(pName, "vkDeviceWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkDeviceWaitIdle);
+    if (g_lifted_dispatch && std::strcmp(pName, "vkQueueWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkQueueWaitIdle);
+    if (g_lifted_dispatch && std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice_emu);
+#endif
     // Delegate core device commands to lifted guest trampolines first when bound.
     if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
         if (void *lifted = g_lifted_dispatch(device, pName)) return lifted;
@@ -1034,7 +1138,114 @@ int mali_vulkan_icd_exercise_csf_queue(void *vk_device) {
     return 0;
 }
 
+
+struct VkInstanceCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    const void *pApplicationInfo;
+    uint32_t enabledLayerCount;
+    const char *const *ppEnabledLayerNames;
+    uint32_t enabledExtensionCount;
+    const char *const *ppEnabledExtensionNames;
+};
+
+
+
+struct VkDeviceCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t queueCreateInfoCount;
+    const void *pQueueCreateInfos;
+    uint32_t enabledLayerCount;
+    const char *const *ppEnabledLayerNames;
+    uint32_t enabledExtensionCount;
+    const char *const *ppEnabledExtensionNames;
+    const void *pEnabledFeatures;
+};
+
+int32_t mali_vkCreateDevice_lifted_wrapper(void *physicalDevice,
+                                           const VkDeviceCreateInfoLocal *pCreateInfo,
+                                           const void *pAllocator, void **pDevice) {
+    using CreateDevFn = int32_t (*)(void *, const VkDeviceCreateInfoLocal *, const void *, void **);
+    void *raw = g_lifted_dispatch ? g_lifted_dispatch(physicalDevice, "vkCreateDevice") : nullptr;
+    if (!raw) {
+        return mali_vkCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
+    }
+    auto fn = reinterpret_cast<CreateDevFn>(raw);
+    if (!pCreateInfo || pCreateInfo->enabledExtensionCount == 0 || !pCreateInfo->ppEnabledExtensionNames) {
+        return fn(physicalDevice, pCreateInfo, pAllocator, pDevice);
+    }
+    VkDeviceCreateInfoLocal filtered = *pCreateInfo;
+    std::vector<const char *> kept;
+    kept.reserve(pCreateInfo->enabledExtensionCount);
+    for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; ++i) {
+        const char *ext = pCreateInfo->ppEnabledExtensionNames[i];
+        if (ext && std::strcmp(ext, "VK_KHR_swapchain") != 0) {
+            kept.push_back(ext);
+        }
+    }
+    filtered.enabledExtensionCount = static_cast<uint32_t>(kept.size());
+    filtered.ppEnabledExtensionNames = kept.empty() ? nullptr : kept.data();
+    return fn(physicalDevice, &filtered, pAllocator, pDevice);
+}
+
+bool isHostOnlyWsiInstanceExt(const char *ext) {
+    if (!ext) return false;
+    return std::strcmp(ext, "VK_KHR_display") == 0 ||
+           std::strcmp(ext, "VK_EXT_headless_surface") == 0 ||
+           std::strcmp(ext, "VK_KHR_xcb_surface") == 0 ||
+           std::strcmp(ext, "VK_KHR_xlib_surface") == 0 ||
+           std::strcmp(ext, "VK_KHR_wayland_surface") == 0;
+}
+
+int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pCreateInfo,
+                                             const void *pAllocator, void **pInstance) {
+    using CreateInstFn = int32_t (*)(const VkInstanceCreateInfoLocal *, const void *, void **);
+    void *raw = g_lifted_dispatch ? g_lifted_dispatch(nullptr, "vkCreateInstance") : nullptr;
+    if (!raw) {
+        return mali_vkCreateInstance(pCreateInfo, pAllocator, pInstance);
+    }
+    auto fn = reinterpret_cast<CreateInstFn>(raw);
+    if (!pCreateInfo || pCreateInfo->enabledExtensionCount == 0 || !pCreateInfo->ppEnabledExtensionNames) {
+        return fn(pCreateInfo, pAllocator, pInstance);
+    }
+    VkInstanceCreateInfoLocal filtered = *pCreateInfo;
+    std::vector<const char *> kept;
+    kept.reserve(pCreateInfo->enabledExtensionCount);
+    for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; ++i) {
+        const char *ext = pCreateInfo->ppEnabledExtensionNames[i];
+        if (!isHostOnlyWsiInstanceExt(ext)) {
+            kept.push_back(ext);
+        }
+    }
+    filtered.enabledExtensionCount = static_cast<uint32_t>(kept.size());
+    filtered.ppEnabledExtensionNames = kept.empty() ? nullptr : kept.data();
+    return fn(&filtered, pAllocator, pInstance);
+}
+
+#if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
+std::once_flag g_auto_bootstrap_once;
+void ensureLiftedGuestAutoBootstrapped() {
+    std::call_once(g_auto_bootstrap_once, []() {
+        if (g_lifted_dispatch != nullptr) return;
+        const char *ddk_path = std::getenv("MALI_VULKAN_ICD_DDK_SO");
+        if (!ddk_path || !ddk_path[0]) {
+            ddk_path = "ddk/libGLES_mali.so";
+        }
+        MaliVulkanGuestBootstrapResult res{};
+        if (mali_vulkan_icd_init_lifted_guest(ddk_path, &res) == 0 && res.ok) {
+            mali_vulkan_icd_bind_default_aapcs64_trampolines();
+        }
+    });
+}
+#else
+void ensureLiftedGuestAutoBootstrapped() {}
+#endif
+
 int32_t vk_icdNegotiateLoaderICDInterfaceVersion(uint32_t *pSupportedVersion) {
+    ensureLiftedGuestAutoBootstrapped();
     if (!pSupportedVersion) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     if (*pSupportedVersion > 5U) *pSupportedVersion = 5U;
     return VK_SUCCESS_LOCAL;
@@ -1154,10 +1365,24 @@ int32_t mali_vkGetDisplayPlaneCapabilitiesKHR(void *physicalDevice,
 }
 
 void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
+    ensureLiftedGuestAutoBootstrapped();
     if (!pName) return nullptr;
     if (std::strcmp(pName, "vkGetInstanceProcAddr") == 0) return reinterpret_cast<void *>(&vk_icdGetInstanceProcAddr);
+    if (std::strcmp(pName, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceProcAddr);
+    if (std::strcmp(pName, "vkEnumerateInstanceExtensionProperties") == 0) {
+        return reinterpret_cast<void *>(&mali_vkEnumerateInstanceExtensionProperties);
+    }
+    if (std::strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) {
+        return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties);
+    }
+    if (g_lifted_dispatch && std::strcmp(pName, "vkCreateInstance") == 0) {
+        return reinterpret_cast<void *>(&mali_vkCreateInstance_lifted_wrapper);
+    }
+    if (g_lifted_dispatch && std::strcmp(pName, "vkCreateDevice") == 0) {
+        return reinterpret_cast<void *>(&mali_vkCreateDevice_lifted_wrapper);
+    }
     // Delegate core instance/device commands to lifted guest trampolines first when bound,
-    // while keeping VK_EXT_headless_surface and VK_KHR_swapchain native below.
+    // while keeping VK_EXT_headless_surface, VK_KHR_display, and VK_KHR_swapchain native below.
     if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
         if (void *lifted = g_lifted_dispatch(instance, pName)) return lifted;
     }

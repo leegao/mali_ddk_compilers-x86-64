@@ -177,6 +177,7 @@ struct MaliDdkBssLayout {
     uint64_t ddebug_cfg_ptr1_off;
     uint64_t ddebug_cfg_ptr2_off;
     uint64_t gpu_entry_alias_off;
+    uint64_t kbase_page_shift_off;
 };
 
 constexpr MaliDdkBssLayout kKnownDdkBssLayouts[] = {
@@ -198,6 +199,7 @@ constexpr MaliDdkBssLayout kKnownDdkBssLayouts[] = {
         0x0314d1c8ULL,
         0x0314d1f0ULL,
         0x0314d9d0ULL,
+        0x0313b940ULL,
     },
 };
 
@@ -303,6 +305,44 @@ bool tryDispatchGuestVa(AOTCPUState *cpu, uint64_t entry_va) {
 }
 
 void vkGuestEntryDispatcher(AOTCPUState *cpu, uint64_t entry_va) {
+    if (cpu && (cpu->sp == 0 || cpu->tpidr_el0 == 0)) {
+        struct ThreadFallbackGuestMem {
+            uint8_t *stack = nullptr;
+            uint8_t *tls = nullptr;
+            ~ThreadFallbackGuestMem() {
+                if (stack && stack != MAP_FAILED) ::munmap(stack, kBootstrapStackSize);
+                if (tls && tls != MAP_FAILED) ::munmap(tls, kBootstrapTlsSize);
+            }
+            void ensure() {
+                if (!stack) {
+                    stack = static_cast<uint8_t *>(
+                        ::mmap(nullptr, kBootstrapStackSize, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+                }
+                if (!tls) {
+                    tls = static_cast<uint8_t *>(
+                        ::mmap(nullptr, kBootstrapTlsSize, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+                    if (tls && tls != MAP_FAILED) {
+                        std::memset(tls, 0, kBootstrapTlsSize);
+                        uint64_t canary = kTlsCanaryMagic;
+                        std::memcpy(tls + 0x28, &canary, sizeof(canary));
+                    }
+                }
+            }
+        };
+        thread_local ThreadFallbackGuestMem t_mem;
+        t_mem.ensure();
+        if (cpu->sp == 0 && t_mem.stack && t_mem.stack != MAP_FAILED) {
+            cpu->sp = reinterpret_cast<uint64_t>(t_mem.stack + kBootstrapStackSize - 64U);
+        }
+        if (cpu->tpidr_el0 == 0 && t_mem.tls && t_mem.tls != MAP_FAILED) {
+            cpu->tpidr_el0 = reinterpret_cast<uint64_t>(t_mem.tls);
+        }
+        if (cpu->x[30] == 0) {
+            cpu->x[30] = kSentinelLr;
+        }
+    }
     (void)tryDispatchGuestVa(cpu, entry_va);
 }
 
@@ -527,6 +567,9 @@ void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz, const 
  */
 bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const MaliDdkBssLayout *layout) {
     uint64_t ps_addr = aot_get_kbase_page_shift_addr();
+    if (ps_addr == 0 && layout && layout->kbase_page_shift_off != 0) {
+        ps_addr = kGuestImageBase + layout->kbase_page_shift_off;
+    }
     if (ps_addr >= kGuestImageBase && ps_addr + 4 <= kGuestImageBase + img_sz) {
         *reinterpret_cast<uint32_t *>(ps_addr) = 12U;
     }
@@ -632,6 +675,128 @@ bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const MaliDdkBs
 
 bool isValidGuestPtr(uint64_t p) {
     return p >= 0x1000000ULL && p < 0x0000800000000000ULL;
+}
+
+
+struct GuestAapcs64VaList {
+    uint64_t stack;
+    uint64_t gr_top;
+    uint64_t vr_top;
+    int32_t gr_offs;
+    int32_t vr_offs;
+
+    uint64_t nextGpr() {
+        if (gr_offs < 0) {
+            uint64_t addr = gr_top + static_cast<int64_t>(gr_offs);
+            gr_offs += 8;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+        }
+        uint64_t addr = stack;
+        stack += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+    }
+
+    double nextFp() {
+        if (vr_offs < 0) {
+            uint64_t addr = vr_top + static_cast<int64_t>(vr_offs);
+            vr_offs += 16;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+        }
+        uint64_t addr = stack;
+        stack += 8;
+        return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+    }
+};
+
+template <typename NextGprFn, typename NextFpFn>
+size_t formatAapcs64Core(char *dst, size_t maxlen, const char *fmt,
+                         NextGprFn next_gpr, NextFpFn next_fp) {
+    if (!fmt) {
+        if (dst && maxlen > 0) dst[0] = '\0';
+        return 0;
+    }
+    std::string out;
+    out.reserve(256);
+    const char *p = fmt;
+    while (*p) {
+        if (*p != '%') {
+            out.push_back(*p++);
+            continue;
+        }
+        if (p[1] == '%') {
+            out.push_back('%');
+            p += 2;
+            continue;
+        }
+        const char *start = p++;
+        while (*p && std::strchr("-+ #0", *p)) p++;
+        bool has_dyn_w = false, has_dyn_p = false;
+        int dyn_w = 0, dyn_p = 0;
+        if (*p == '*') {
+            has_dyn_w = true;
+            dyn_w = static_cast<int>(next_gpr());
+            p++;
+        } else {
+            while (*p >= '0' && *p <= '9') p++;
+        }
+        if (*p == '.') {
+            p++;
+            if (*p == '*') {
+                has_dyn_p = true;
+                dyn_p = static_cast<int>(next_gpr());
+                p++;
+            } else {
+                while (*p >= '0' && *p <= '9') p++;
+            }
+        }
+        while (*p && std::strchr("hljztL", *p)) p++;
+        char spec = *p ? *p++ : '\0';
+        std::string subfmt(start, static_cast<size_t>(p - start));
+        char buf[1024];
+        auto emit_str = [&](const char *s) {
+            const char *safe = (s && isValidGuestPtr(reinterpret_cast<uint64_t>(s))) ? s : "(null)";
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, safe);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, safe);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, safe);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), safe);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+        auto emit_int = [&](uint64_t v) {
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, v);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, v);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, v);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), v);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+        auto emit_fp = [&](double d) {
+            int n = 0;
+            if (has_dyn_w && has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, dyn_p, d);
+            else if (has_dyn_w) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_w, d);
+            else if (has_dyn_p) n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), dyn_p, d);
+            else n = std::snprintf(buf, sizeof(buf), subfmt.c_str(), d);
+            if (n > 0) out.append(buf, std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1));
+        };
+        switch (spec) {
+            case 's': emit_str(reinterpret_cast<const char *>(next_gpr())); break;
+            case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'p': case 'c':
+                emit_int(next_gpr());
+                break;
+            case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A':
+                emit_fp(next_fp());
+                break;
+            default:
+                out += subfmt;
+                break;
+        }
+    }
+    if (dst && maxlen > 0 && isValidGuestPtr(reinterpret_cast<uint64_t>(dst))) {
+        size_t copy_len = std::min<size_t>(maxlen - 1, out.size());
+        std::memcpy(dst, out.data(), copy_len);
+        dst[copy_len] = '\0';
+    }
+    return out.size();
 }
 
 bool dispatchCoreLibcPlt(const std::string &sym, AOTCPUState *cpu) {
@@ -747,6 +912,10 @@ bool dispatchCoreLibcPlt(const std::string &sym, AOTCPUState *cpu) {
         cpu->x[0] = isValidGuestPtr(cpu->x[0]) ? static_cast<uint64_t>(::strnlen(s, maxlen)) : 0ULL;
         return true;
     }
+    if (sym == "pthread_setname_np") {
+        cpu->x[0] = 0;
+        return true;
+    }
     if (sym == "usleep") {
         cpu->x[0] = 0;
         return true;
@@ -758,19 +927,24 @@ bool dispatchCoreLibcPlt(const std::string &sym, AOTCPUState *cpu) {
     if (sym == "vsnprintf" || sym == "__vsnprintf_chk") {
         char *dst = reinterpret_cast<char *>(cpu->x[0]);
         size_t sz = static_cast<size_t>(cpu->x[1]);
-        const char *fmt = reinterpret_cast<const char *>(sym == "__vsnprintf_chk" ? cpu->x[4] : cpu->x[2]);
-        if (dst && sz) {
-            if (fmt) {
-                std::strncpy(dst, fmt, sz - 1);
-                dst[sz - 1] = '\0';
-                cpu->x[0] = static_cast<uint64_t>(std::strlen(dst));
-            } else {
-                dst[0] = '\0';
-                cpu->x[0] = 0;
-            }
-        } else {
-            cpu->x[0] = 0;
+        const bool is_chk = (sym == "__vsnprintf_chk");
+        uint64_t fmt_va = is_chk ? cpu->x[4] : cpu->x[2];
+        uint64_t ap_va = is_chk ? cpu->x[5] : cpu->x[3];
+        const char *fmt = isValidGuestPtr(fmt_va) ? reinterpret_cast<const char *>(fmt_va) : nullptr;
+        GuestAapcs64VaList va{};
+        if (isValidGuestPtr(ap_va)) {
+            std::memcpy(&va, reinterpret_cast<const void *>(ap_va), sizeof(va));
         }
+        size_t n = formatAapcs64Core(dst, sz, fmt, [&]() { return va.nextGpr(); }, [&]() { return va.nextFp(); });
+        cpu->x[0] = static_cast<uint64_t>(n);
+        return true;
+    }
+    if (sym == "strtok_r") {
+        char *str = isValidGuestPtr(cpu->x[0]) ? reinterpret_cast<char *>(cpu->x[0]) : nullptr;
+        const char *delim = isValidGuestPtr(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "";
+        char **saveptr = isValidGuestPtr(cpu->x[2]) ? reinterpret_cast<char **>(cpu->x[2]) : nullptr;
+        char *tok = saveptr ? ::strtok_r(str, delim, saveptr) : nullptr;
+        cpu->x[0] = reinterpret_cast<uint64_t>(tok);
         return true;
     }
     if (sym == "strcmp") {
@@ -789,16 +963,30 @@ bool dispatchCoreLibcPlt(const std::string &sym, AOTCPUState *cpu) {
     if (sym == "snprintf" || sym == "__snprintf_chk") {
         char *dst = reinterpret_cast<char *>(cpu->x[0]);
         size_t sz = static_cast<size_t>(cpu->x[1]);
-        const char *fmt = reinterpret_cast<const char *>(sym == "__snprintf_chk" ? cpu->x[4] : cpu->x[2]);
-        if (dst && sz && fmt && reinterpret_cast<uintptr_t>(fmt) >= 0x1000000ULL) {
-            // Safe bounded copy of format template (avoids crashing on AAPCS64 stack varargs or %s pointers).
-            std::strncpy(dst, fmt, sz - 1);
-            dst[sz - 1] = '\0';
-            cpu->x[0] = static_cast<uint64_t>(std::strlen(dst));
-        } else {
-            if (dst && sz) dst[0] = '\0';
-            cpu->x[0] = 0;
-        }
+        const bool is_chk = (sym == "__snprintf_chk");
+        uint64_t fmt_va = is_chk ? cpu->x[4] : cpu->x[2];
+        const char *fmt = isValidGuestPtr(fmt_va) ? reinterpret_cast<const char *>(fmt_va) : nullptr;
+        int gpr_idx = is_chk ? 5 : 3;
+        int fp_idx = 0;
+        uint64_t sp_cursor = cpu->sp;
+        auto next_gpr = [&]() -> uint64_t {
+            if (gpr_idx < 8) return cpu->x[gpr_idx++];
+            uint64_t addr = sp_cursor;
+            sp_cursor += 8;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const uint64_t *>(addr) : 0ULL;
+        };
+        auto next_fp = [&]() -> double {
+            if (fp_idx < 8) {
+                double d = 0.0;
+                std::memcpy(&d, &cpu->v[fp_idx++], sizeof(d));
+                return d;
+            }
+            uint64_t addr = sp_cursor;
+            sp_cursor += 8;
+            return isValidGuestPtr(addr) ? *reinterpret_cast<const double *>(addr) : 0.0;
+        };
+        size_t n = formatAapcs64Core(dst, sz, fmt, next_gpr, next_fp);
+        cpu->x[0] = static_cast<uint64_t>(n);
         return true;
     }
     if (sym == "fflush") {

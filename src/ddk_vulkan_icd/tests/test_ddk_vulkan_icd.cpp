@@ -4,6 +4,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include "mali_kbase_uapi.h"
 #include <string>
 #include <vector>
 
@@ -717,6 +720,86 @@ void exerciseGuestBootstrap() {
 #endif
 }
 
+
+static void test_kbase_stub_csf_v30_ioctls() {
+    std::string direct_path(MALI_VULKAN_ICD_DIRECT_SO_PATH);
+    std::string stub_path = direct_path.substr(0, direct_path.find_last_of('/')) + "/libmali_kbase_emu_stub.so";
+    void *h = dlopen(stub_path.c_str(), RTLD_NOW);
+    assert(h != nullptr);
+    auto open_fn = reinterpret_cast<int (*)(const char *, int, unsigned int)>(dlsym(h, "mali_kbase_backend_open"));
+    auto close_fn = reinterpret_cast<int (*)(int)>(dlsym(h, "mali_kbase_backend_close"));
+    auto ioctl_fn = reinterpret_cast<int (*)(int, unsigned long, void *)>(dlsym(h, "mali_kbase_backend_ioctl"));
+    auto mmap_fn = reinterpret_cast<void *(*)(void *, size_t, int, int, int, int64_t)>(dlsym(h, "mali_kbase_backend_mmap"));
+    auto stats_fn = reinterpret_cast<void (*)(uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *)>(
+        dlsym(h, "mali_kbase_stub_get_csf_opcode_stats"));
+    assert(open_fn && close_fn && ioctl_fn && mmap_fn && stats_fn);
+
+    int fd = open_fn("/dev/mali0", O_RDWR, 0);
+    assert(fd >= 0);
+
+    struct basep_cs_group_control grp{};
+    struct basep_cs_stream_control streams[4]{};
+    union kbase_ioctl_cs_get_glb_iface glb{};
+    glb.in.max_group_num = 1;
+    glb.in.max_total_stream_num = 4;
+    glb.in.groups_ptr = reinterpret_cast<uint64_t>(&grp);
+    glb.in.streams_ptr = reinterpret_cast<uint64_t>(streams);
+    assert(ioctl_fn(fd, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb) == 0);
+    assert(glb.out.group_num == 1U && glb.out.total_stream_num == 4U);
+    assert(glb.out.instr_features == 0x00000043U);
+    assert(grp.stream_num == 4U && streams[0].features == 0x00010860U);
+
+    union kbase_ioctl_cs_tiler_heap_init th{};
+    th.in.chunk_size = 131072U;
+    th.in.initial_chunks = 1U;
+    th.in.max_chunks = 4U;
+    assert(ioctl_fn(fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &th) == 0);
+    assert(th.out.gpu_heap_va != 0ULL && th.out.first_chunk_va != 0ULL);
+
+    union kbase_ioctl_cs_queue_bind qb{};
+    qb.in.buffer_gpu_addr = 0x10000000ULL;
+    qb.in.group_handle = 1U;
+    qb.in.csi_index = 0U;
+    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_BIND, &qb) == 0);
+    assert(qb.out.mmap_handle >= 0x40000000ULL);
+    void *user_io = mmap_fn(nullptr, 3U * 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                            static_cast<int64_t>(qb.out.mmap_handle));
+    assert(user_io != MAP_FAILED && user_io != nullptr);
+
+    union kbase_ioctl_mem_alloc ma{};
+    ma.in.va_pages = 1;
+    ma.in.commit_pages = 1;
+    ma.in.flags = 0x20200f;
+    assert(ioctl_fn(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
+    uint64_t *ring = static_cast<uint64_t *>(
+        mmap_fn(nullptr, 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(ma.out.gpu_va)));
+    assert(ring != MAP_FAILED && ring != nullptr);
+    ring[0] = 0x0116000012345000ULL;
+    ring[1] = 0x0400ff0000000000ULL;
+    ring[2] = 0x2410490000000211ULL;
+    ring[3] = 0x2510484a00000001ULL;
+
+    uint64_t w0 = 0, m0 = 0, c0 = 0, rc0 = 0, f0 = 0, s0 = 0;
+    stats_fn(&w0, &m0, &c0, &rc0, &f0, &s0);
+    struct kbase_ioctl_cs_queue_register qr{};
+    qr.buffer_gpu_addr = ma.out.gpu_va;
+    qr.buffer_size = 4096U;
+    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+    struct kbase_ioctl_cs_queue_kick kick{};
+    kick.buffer_gpu_addr = ma.out.gpu_va;
+    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
+    uint64_t w1 = 0, m1 = 0, c1 = 0, rc1 = 0, f1 = 0, s1 = 0;
+    stats_fn(&w1, &m1, &c1, &rc1, &f1, &s1);
+    assert(rc1 == rc0 + 1U);
+    assert(m1 == m0 + 1U);
+    assert(f1 == f0 + 1U);
+    assert(s1 == s0 + 1U);
+
+    close_fn(fd);
+    dlclose(h);
+    std::printf("  [PASS] test_kbase_stub_csf_v30_ioctls\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -738,5 +821,6 @@ int main() {
     exerciseGuestTrampolinesAndComputeCsf();
 
     std::printf("[PASS] test_ddk_vulkan_icd (dual-mode + headless WSI + real libvulkan.so.1 loader)\n");
+        test_kbase_stub_csf_v30_ioctls();
     return 0;
 }

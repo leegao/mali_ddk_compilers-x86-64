@@ -36,6 +36,7 @@ typedef struct StubContext {
     bool handshake_done;
     uint64_t next_gpu_va;
     uint32_t next_csg_handle;
+    uint32_t next_bind_handle;
     uint32_t registered_queues;
     uint64_t csf_ring_gpu_va;
     uint32_t csf_ring_size;
@@ -98,13 +99,78 @@ static size_t append_gpuprop_u64(uint8_t *buf, size_t cap, size_t off, uint32_t 
     return off + 12;
 }
 
+static size_t append_gpuprop_u8(uint8_t *buf, size_t cap, size_t off, uint32_t prop_id, uint8_t val) {
+    uint32_t hdr = (prop_id << 2) | KBASE_GPUPROP_VALUE_SIZE_U8;
+    if (buf && off + 5 <= cap) {
+        memcpy(buf + off, &hdr, 4);
+        buf[off + 4] = val;
+    }
+    return off + 5;
+}
+
+static size_t append_gpuprop_u16(uint8_t *buf, size_t cap, size_t off, uint32_t prop_id, uint16_t val) {
+    uint32_t hdr = (prop_id << 2) | KBASE_GPUPROP_VALUE_SIZE_U16;
+    if (buf && off + 6 <= cap) {
+        memcpy(buf + off, &hdr, 4);
+        memcpy(buf + off + 4, &val, 2);
+    }
+    return off + 6;
+}
+
+/* Serialize authentic Mali-G615 (Valhall CSF, PRODUCT_ID=0xB883) GPU properties. */
 static size_t serialize_stub_gpuprops(uint8_t *buf, size_t cap) {
     size_t off = 0;
-    /* Property IDs from Mali kbase UAPI: PRODUCT_ID=1, L2_FEATURES=3, CORE_FEATURES=7, RAW_GPU_ID=55 */
-    off = append_gpuprop_u32(buf, cap, off, 1U, 0xB883U);
-    off = append_gpuprop_u32(buf, cap, off, 3U, 0x07130206U);
-    off = append_gpuprop_u32(buf, cap, off, 7U, 0x00000000U);
-    off = append_gpuprop_u64(buf, cap, off, 55U, 0xB8830001ULL);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_PRODUCT_ID, 0xB883U);
+    off = append_gpuprop_u16(buf, cap, off, KBASE_GPUPROP_VERSION_STATUS, 0U);
+    off = append_gpuprop_u16(buf, cap, off, KBASE_GPUPROP_MINOR_REVISION, 1U);
+    off = append_gpuprop_u16(buf, cap, off, KBASE_GPUPROP_MAJOR_REVISION, 0U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_GPU_FREQ_KHZ_MAX, 850000U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_LOG2_PROGRAM_COUNTER_SIZE, 24U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TEXTURE_FEATURES_0, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TEXTURE_FEATURES_1, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TEXTURE_FEATURES_2, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TEXTURE_FEATURES_3, 0x000000FFU);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_GPU_AVAILABLE_MEMORY_SIZE, 4ULL << 30);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_L2_LOG2_LINE_SIZE, 6U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_L2_LOG2_CACHE_SIZE, 19U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_L2_NUM_L2_SLICES, 2U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TILER_BIN_SIZE_BYTES, 128U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TILER_MAX_ACTIVE_LEVELS, 8U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_MAX_THREADS, 256U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_MAX_WORKGROUP_SIZE, 256U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_MAX_BARRIER_SIZE, 256U);
+    off = append_gpuprop_u16(buf, cap, off, KBASE_GPUPROP_MAX_REGISTERS, 65535U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_MAX_TASK_QUEUE, 16U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_MAX_THREAD_GROUP_SPLIT, 8U);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_IMPL_TECH, 0U);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_SHADER_PRESENT, 0xFULL);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_TILER_PRESENT, 0x1ULL);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_L2_PRESENT, 0x3ULL);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_STACK_PRESENT, 0x1ULL);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_L2_FEATURES, 0x07130206U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_CORE_FEATURES, 0x00000000U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_MEM_FEATURES, 0x00000001U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_MMU_FEATURES, 0x00002830U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_AS_PRESENT, 0xFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_TILER_FEATURES, 0x00000809U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_TEXTURE_FEATURES_0, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_TEXTURE_FEATURES_1, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_TEXTURE_FEATURES_2, 0xFFFFFFFFU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_TEXTURE_FEATURES_3, 0x000000FFU);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_GPU_ID, 0xB8830001ULL);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_THREAD_MAX_THREADS, 256U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_THREAD_MAX_WORKGROUP_SIZE, 256U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_THREAD_MAX_BARRIER_SIZE, 256U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_THREAD_FEATURES, 0x0A040400U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_COHERENCY_MODE, 0x1FU);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_COHERENCY_NUM_GROUPS, 1U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_COHERENCY_NUM_CORE_GROUPS, 1U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_COHERENCY_COHERENCY, 0x1FU);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_COHERENCY_GROUP_0, 0xFULL);
+    off = append_gpuprop_u8(buf, cap, off, KBASE_GPUPROP_NUM_EXEC_ENGINES, 2U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_RAW_THREAD_TLS_ALLOC, 0x200U);
+    off = append_gpuprop_u32(buf, cap, off, KBASE_GPUPROP_TLS_ALLOC, 0x200U);
+    off = append_gpuprop_u64(buf, cap, off, KBASE_GPUPROP_RAW_GPU_FEATURES, 0ULL);
     return off;
 }
 
@@ -237,11 +303,32 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
     }
     if (req == KBASE_IOCTL_CS_GET_GLB_IFACE) {
         union kbase_ioctl_cs_get_glb_iface *glb = (union kbase_ioctl_cs_get_glb_iface *)arg;
+        uint32_t max_groups = glb->in.max_group_num;
+        uint32_t max_streams = glb->in.max_total_stream_num;
+        uint64_t groups_ptr = glb->in.groups_ptr;
+        uint64_t streams_ptr = glb->in.streams_ptr;
+        if (groups_ptr != 0 && max_groups >= 1U) {
+            struct basep_cs_group_control *grp = (struct basep_cs_group_control *)(uintptr_t)groups_ptr;
+            grp[0].features = 0x00000101U;
+            grp[0].stream_num = 4U;
+            grp[0].suspend_size = 4096U;
+            grp[0].padding = 0U;
+        }
+        if (streams_ptr != 0 && max_streams > 0U) {
+            struct basep_cs_stream_control *st = (struct basep_cs_stream_control *)(uintptr_t)streams_ptr;
+            uint32_t n = max_streams < 4U ? max_streams : 4U;
+            for (uint32_t i = 0; i < n; ++i) {
+                /* 96 work registers (0x60), 8 scoreboards (0x08), 1 timer (0x01). */
+                st[i].features = 0x00010860U;
+                st[i].padding = 0U;
+            }
+        }
         glb->out.glb_version = 0x00010004U;
         glb->out.features = 0x1U;
         glb->out.group_num = 1U;
         glb->out.prfcnt_size = 4096U;
         glb->out.total_stream_num = 4U;
+        glb->out.instr_features = 0x00000043U;
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_REGISTER) {
@@ -257,6 +344,59 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         atomic_fetch_add(&g_csf_groups, 1);
         cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
         cg->out.group_uid = 0x1000U + cg->out.group_handle;
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_BIND) {
+        union kbase_ioctl_cs_queue_bind *b = (union kbase_ioctl_cs_queue_bind *)arg;
+        uint32_t idx = ctx->next_bind_handle++;
+        uint64_t handle = 0x40000000ULL + ((uint64_t)idx << 16);
+        void *user_io = mmap(NULL, 3U * 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (user_io != MAP_FAILED && ctx->mapping_count < STUB_MAX_MAPPINGS) {
+            ctx->mappings[ctx->mapping_count].gpu_va = handle;
+            ctx->mappings[ctx->mapping_count].host_ptr = user_io;
+            ctx->mappings[ctx->mapping_count].size = 3U * 4096U;
+            ctx->mapping_count++;
+        }
+        b->out.mmap_handle = handle;
+        if (stub_trace_enabled()) {
+            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_BIND(va=0x%llx, grp=%u, csi=%u) -> mmap_handle=0x%llx\n",
+                    (unsigned long long)b->in.buffer_gpu_addr, (unsigned)b->in.group_handle,
+                    (unsigned)b->in.csi_index, (unsigned long long)handle);
+        }
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CS_TILER_HEAP_INIT || req == KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13) {
+        union kbase_ioctl_cs_tiler_heap_init *th = (union kbase_ioctl_cs_tiler_heap_init *)arg;
+        size_t chunk_sz = th->in.chunk_size ? (size_t)th->in.chunk_size : (2U * 1024U * 1024U);
+        if (chunk_sz > 16U * 1024U * 1024U) chunk_sz = 16U * 1024U * 1024U;
+        void *heap_mem = mmap(NULL, 65536U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        void *chunk_mem = mmap(NULL, chunk_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (heap_mem == MAP_FAILED || chunk_mem == MAP_FAILED) {
+            errno = ENOMEM;
+            return -1;
+        }
+        if (ctx->mapping_count < STUB_MAX_MAPPINGS) {
+            ctx->mappings[ctx->mapping_count].gpu_va = (uint64_t)(uintptr_t)heap_mem;
+            ctx->mappings[ctx->mapping_count].host_ptr = heap_mem;
+            ctx->mappings[ctx->mapping_count].size = 65536U;
+            ctx->mapping_count++;
+        }
+        if (ctx->mapping_count < STUB_MAX_MAPPINGS) {
+            ctx->mappings[ctx->mapping_count].gpu_va = (uint64_t)(uintptr_t)chunk_mem;
+            ctx->mappings[ctx->mapping_count].host_ptr = chunk_mem;
+            ctx->mappings[ctx->mapping_count].size = chunk_sz;
+            ctx->mapping_count++;
+        }
+        th->out.gpu_heap_va = (uint64_t)(uintptr_t)heap_mem;
+        th->out.first_chunk_va = (uint64_t)(uintptr_t)chunk_mem;
+        if (stub_trace_enabled()) {
+            fprintf(stderr, "[kbase_emu_stub] CS_TILER_HEAP_INIT(chunk_sz=%zu) -> heap=0x%llx first_chunk=0x%llx\n",
+                    chunk_sz, (unsigned long long)th->out.gpu_heap_va,
+                    (unsigned long long)th->out.first_chunk_va);
+        }
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CONTEXT_PRIORITY_CHECK) {
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_KICK) {
@@ -288,12 +428,37 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
                     if (op == 0x01U) {
                         move48_cnt++;
                         if (dest < 96U) cs_regs[dest] = w & 0x0000FFFFFFFFFFFFULL;
-                    } else if (op == 0x07U || op == 0x29U) {
+                    } else if (op == 0x02U) {
+                        if (dest < 96U) cs_regs[dest] = (uint64_t)(uint32_t)(w & 0xFFFFFFFFULL);
+                    } else if (op == 0x04U || op == 0x07U || op == 0x08U || op == 0x29U) {
                         run_compute_cnt++;
                     } else if (op == 0x24U) {
                         flush_cnt++;
-                    } else if (op == 0x25U || op == 0x26U) {
+                    } else if (op == 0x25U || op == 0x26U || op == 0x33U || op == 0x34U) {
                         sync_cnt++;
+                        uint8_t addr_reg = (uint8_t)((w >> 40) & 0x7FU);
+                        uint8_t data_reg = (uint8_t)((w >> 32) & 0x7FU);
+                        uint64_t sync_va = (addr_reg < 96U) ? cs_regs[addr_reg] : 0ULL;
+                        uint64_t sync_val = (data_reg < 96U) ? cs_regs[data_reg] : 0ULL;
+                        if (sync_va) {
+                            for (uint32_t sm = 0; sm < ctx->mapping_count; ++sm) {
+                                uint64_t base = ctx->mappings[sm].gpu_va;
+                                size_t msz = ctx->mappings[sm].size;
+                                if (ctx->mappings[sm].host_ptr && sync_va >= base && sync_va + 8U <= base + msz) {
+                                    uint8_t *dst_p = (uint8_t *)ctx->mappings[sm].host_ptr + (sync_va - base);
+                                    if (op == 0x25U) {
+                                        __atomic_fetch_add((uint32_t *)dst_p, (uint32_t)sync_val, __ATOMIC_RELEASE);
+                                    } else if (op == 0x26U) {
+                                        __atomic_store_n((uint32_t *)dst_p, (uint32_t)sync_val, __ATOMIC_RELEASE);
+                                    } else if (op == 0x33U) {
+                                        __atomic_fetch_add((uint64_t *)dst_p, sync_val, __ATOMIC_RELEASE);
+                                    } else if (op == 0x34U) {
+                                        __atomic_store_n((uint64_t *)dst_p, sync_val, __ATOMIC_RELEASE);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
                     } else if (op == 0x20U) {
                         call_cnt++;
                         uint8_t addr_reg = (uint8_t)((w >> 40) & 0x7FU);
@@ -311,7 +476,7 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
                                         if (cw == 0) continue;
                                         uint8_t cop = (uint8_t)(cw >> 56);
                                         if (cop == 0x01U) move48_cnt++;
-                                        else if (cop == 0x07U || cop == 0x29U) run_compute_cnt++;
+                                        else if (cop == 0x04U || cop == 0x07U || cop == 0x08U || cop == 0x29U) run_compute_cnt++;
                                         else if (cop == 0x24U) flush_cnt++;
                                         else if (cop == 0x25U || cop == 0x26U) sync_cnt++;
                                     }
@@ -320,7 +485,7 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
                             }
                         }
                     }
-                    if (stub_trace_enabled() && ring_words <= 16U) {
+                    if (stub_trace_enabled() && ring_words <= 64U) {
                         fprintf(stderr, "  [csf_word %zu] va=0x%llx word=0x%016llx op=0x%02x\n",
                                 wi, (unsigned long long)(target_va + wi * 8U),
                                 (unsigned long long)w, (unsigned)op);
