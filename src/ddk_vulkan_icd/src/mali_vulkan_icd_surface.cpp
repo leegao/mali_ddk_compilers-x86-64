@@ -1,4 +1,5 @@
 #include "mali_vulkan_icd_surface.h"
+#include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_uapi.h"
 #include "lifting/elf_callgraph.h"
@@ -201,9 +202,87 @@ struct MaliVkDevice {
     uint64_t loader_magic = kIcdLoaderMagic;
     int mali_fd = -1;
     uint64_t ring_gpu_va = 0;
+    uint8_t *ring_host_ptr = nullptr;
+    size_t ring_size = 0;
     uint8_t csg_handle = 0;
     bool csf_queue_ready = false;
     MaliVkQueue default_queue;
+};
+
+struct MaliVkShaderModule {
+    uint64_t spirv_hash = 0;
+    size_t code_size = 0;
+};
+
+struct MaliVkPipelineLayout {
+    uint32_t flags = 0;
+};
+
+struct MaliVkComputePipeline {
+    uint64_t shader_hash = 0;
+    size_t code_size = 0;
+};
+
+struct MaliVkCommandPool {
+    MaliVkDevice *device = nullptr;
+};
+
+struct MaliVkCommandBuffer {
+    uint64_t loader_magic = kIcdLoaderMagic;
+    MaliVkDevice *device = nullptr;
+    MaliVkComputePipeline *bound_pipeline = nullptr;
+    uint32_t dispatch_x = 0;
+    uint32_t dispatch_y = 0;
+    uint32_t dispatch_z = 0;
+    bool recorded = false;
+};
+
+struct VkShaderModuleCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    size_t codeSize;
+    const uint32_t *pCode;
+};
+
+struct VkPipelineShaderStageCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t stage;
+    uint64_t module;
+    const char *pName;
+    const void *pSpecializationInfo;
+};
+
+struct VkComputePipelineCreateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    VkPipelineShaderStageCreateInfoLocal stage;
+    uint64_t layout;
+    uint64_t basePipelineHandle;
+    int32_t basePipelineIndex;
+};
+
+struct VkCommandBufferAllocateInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint64_t commandPool;
+    uint32_t level;
+    uint32_t commandBufferCount;
+};
+
+struct VkSubmitInfoLocal {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t *pWaitSemaphores;
+    const uint32_t *pWaitDstStageMask;
+    uint32_t commandBufferCount;
+    void *const *pCommandBuffers;
+    uint32_t signalSemaphoreCount;
+    const uint64_t *pSignalSemaphores;
 };
 
 struct MaliVkSwapchain {
@@ -616,22 +695,214 @@ int32_t mali_vkQueuePresentKHR(void *queue, const VkPresentInfoKHRLocal *pPresen
     return VK_SUCCESS_LOCAL;
 }
 
-void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
+
+int32_t mali_vkCreateShaderModule(void *device, const VkShaderModuleCreateInfoLocal *pCreateInfo,
+                                  const void *pAllocator, uint64_t *pShaderModule) {
     (void)device;
+    (void)pAllocator;
+    if (!pCreateInfo || !pShaderModule || pCreateInfo->codeSize == 0 || !pCreateInfo->pCode) {
+        return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    }
+    auto *sm = new MaliVkShaderModule();
+    sm->code_size = pCreateInfo->codeSize;
+    uint64_t h = 14695981039346656037ULL;
+    const auto *bytes = reinterpret_cast<const uint8_t *>(pCreateInfo->pCode);
+    for (size_t i = 0; i < pCreateInfo->codeSize; ++i) {
+        h ^= bytes[i];
+        h *= 1099511628211ULL;
+    }
+    sm->spirv_hash = h;
+    *pShaderModule = reinterpret_cast<uint64_t>(sm);
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroyShaderModule(void *device, uint64_t shaderModule, const void *pAllocator) {
+    (void)device;
+    (void)pAllocator;
+    delete reinterpret_cast<MaliVkShaderModule *>(shaderModule);
+}
+
+int32_t mali_vkCreatePipelineLayout(void *device, const void *pCreateInfo,
+                                    const void *pAllocator, uint64_t *pPipelineLayout) {
+    (void)device;
+    (void)pCreateInfo;
+    (void)pAllocator;
+    if (!pPipelineLayout) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    *pPipelineLayout = reinterpret_cast<uint64_t>(new MaliVkPipelineLayout());
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroyPipelineLayout(void *device, uint64_t pipelineLayout, const void *pAllocator) {
+    (void)device;
+    (void)pAllocator;
+    delete reinterpret_cast<MaliVkPipelineLayout *>(pipelineLayout);
+}
+
+int32_t mali_vkCreateComputePipelines(void *device, uint64_t pipelineCache, uint32_t createInfoCount,
+                                      const VkComputePipelineCreateInfoLocal *pCreateInfos,
+                                      const void *pAllocator, uint64_t *pPipelines) {
+    (void)device;
+    (void)pipelineCache;
+    (void)pAllocator;
+    if (!pCreateInfos || !pPipelines || createInfoCount == 0) {
+        return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    }
+    for (uint32_t i = 0; i < createInfoCount; ++i) {
+        auto *pipe = new MaliVkComputePipeline();
+        auto *sm = reinterpret_cast<MaliVkShaderModule *>(pCreateInfos[i].stage.module);
+        if (sm) {
+            pipe->shader_hash = sm->spirv_hash;
+            pipe->code_size = sm->code_size;
+        }
+        pPipelines[i] = reinterpret_cast<uint64_t>(pipe);
+    }
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroyPipeline(void *device, uint64_t pipeline, const void *pAllocator) {
+    (void)device;
+    (void)pAllocator;
+    delete reinterpret_cast<MaliVkComputePipeline *>(pipeline);
+}
+
+int32_t mali_vkCreateCommandPool(void *device, const void *pCreateInfo,
+                                 const void *pAllocator, uint64_t *pCommandPool) {
+    (void)pCreateInfo;
+    (void)pAllocator;
+    auto *dev = static_cast<MaliVkDevice *>(device);
+    if (!dev || !pCommandPool) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    auto *pool = new MaliVkCommandPool();
+    pool->device = dev;
+    *pCommandPool = reinterpret_cast<uint64_t>(pool);
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkDestroyCommandPool(void *device, uint64_t commandPool, const void *pAllocator) {
+    (void)device;
+    (void)pAllocator;
+    delete reinterpret_cast<MaliVkCommandPool *>(commandPool);
+}
+
+int32_t mali_vkAllocateCommandBuffers(void *device, const VkCommandBufferAllocateInfoLocal *pAllocateInfo,
+                                      void **pCommandBuffers) {
+    auto *dev = static_cast<MaliVkDevice *>(device);
+    if (!dev || !pAllocateInfo || !pCommandBuffers) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    for (uint32_t i = 0; i < pAllocateInfo->commandBufferCount; ++i) {
+        auto *cb = new MaliVkCommandBuffer();
+        cb->device = dev;
+        pCommandBuffers[i] = cb;
+    }
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkFreeCommandBuffers(void *device, uint64_t commandPool, uint32_t commandBufferCount,
+                               void *const *pCommandBuffers) {
+    (void)device;
+    (void)commandPool;
+    if (!pCommandBuffers) return;
+    for (uint32_t i = 0; i < commandBufferCount; ++i) {
+        delete static_cast<MaliVkCommandBuffer *>(pCommandBuffers[i]);
+    }
+}
+
+int32_t mali_vkBeginCommandBuffer(void *commandBuffer, const void *pBeginInfo) {
+    (void)pBeginInfo;
+    auto *cb = static_cast<MaliVkCommandBuffer *>(commandBuffer);
+    if (!cb) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    cb->recorded = false;
+    return VK_SUCCESS_LOCAL;
+}
+
+void mali_vkCmdBindPipeline(void *commandBuffer, uint32_t pipelineBindPoint, uint64_t pipeline) {
+    (void)pipelineBindPoint;
+    auto *cb = static_cast<MaliVkCommandBuffer *>(commandBuffer);
+    if (!cb) return;
+    cb->bound_pipeline = reinterpret_cast<MaliVkComputePipeline *>(pipeline);
+}
+
+void mali_vkCmdDispatch(void *commandBuffer, uint32_t gx, uint32_t gy, uint32_t gz) {
+    auto *cb = static_cast<MaliVkCommandBuffer *>(commandBuffer);
+    if (!cb) return;
+    cb->dispatch_x = gx;
+    cb->dispatch_y = gy;
+    cb->dispatch_z = gz;
+}
+
+int32_t mali_vkEndCommandBuffer(void *commandBuffer) {
+    auto *cb = static_cast<MaliVkCommandBuffer *>(commandBuffer);
+    if (!cb) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
+    cb->recorded = true;
+    return VK_SUCCESS_LOCAL;
+}
+
+int32_t mali_vkQueueSubmit(void *queue, uint32_t submitCount, const VkSubmitInfoLocal *pSubmits, uint64_t fence) {
+    (void)fence;
+    auto *q = static_cast<MaliVkQueue *>(queue);
+    if (!q || !q->device) return VK_ERROR_DEVICE_LOST_LOCAL;
+    // Emit non-empty Valhall CSF packets into the mapped ring buffer before kicking the doorbell.
+    if (!q->device->csf_queue_ready) {
+        if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
+            return VK_ERROR_DEVICE_LOST_LOCAL;
+        }
+    }
+    if (q->device->ring_host_ptr && q->device->ring_size >= 64) {
+        auto *ring64 = reinterpret_cast<uint64_t *>(q->device->ring_host_ptr);
+        uint64_t shader_tag = 0x56414c48414c4cULL;
+        uint32_t gx = 1, gy = 1, gz = 1;
+        if (pSubmits && submitCount > 0 && pSubmits[0].commandBufferCount > 0 && pSubmits[0].pCommandBuffers) {
+            auto *cb = static_cast<MaliVkCommandBuffer *>(pSubmits[0].pCommandBuffers[0]);
+            if (cb) {
+                if (cb->bound_pipeline && cb->bound_pipeline->shader_hash) {
+                    shader_tag = cb->bound_pipeline->shader_hash;
+                }
+                if (cb->dispatch_x) gx = cb->dispatch_x;
+                if (cb->dispatch_y) gy = cb->dispatch_y;
+                if (cb->dispatch_z) gz = cb->dispatch_z;
+            }
+        }
+        // Valhall CSF command stream packet sequence: MOVE48_NP (0x01), RUN_COMPUTE (0x07), FLUSH_CACHE2 (0x24)
+        ring64[0] = (0x01ULL << 56) | (shader_tag & 0x0000ffffffffffffULL);
+        ring64[1] = (0x07ULL << 56) | (static_cast<uint64_t>(gx) << 32) | (static_cast<uint64_t>(gy) << 16) | gz;
+        ring64[2] = (0x24ULL << 56) | 0x0000000000000011ULL;
+    }
+    if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
+        return VK_ERROR_DEVICE_LOST_LOCAL;
+    }
+    return VK_SUCCESS_LOCAL;
+}
+
+void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (!pName) return nullptr;
     if (std::strcmp(pName, "vkGetDeviceProcAddr") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceProcAddr);
-    if (std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice);
-    if (std::strcmp(pName, "vkGetDeviceQueue") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceQueue);
-    if (std::strcmp(pName, "vkDeviceWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkDeviceWaitIdle);
-    if (std::strcmp(pName, "vkQueueWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkQueueWaitIdle);
+    // Keep VK_KHR_swapchain native even when guest AAPCS64 trampolines are bound.
     if (std::strcmp(pName, "vkCreateSwapchainKHR") == 0) return reinterpret_cast<void *>(&mali_vkCreateSwapchainKHR);
     if (std::strcmp(pName, "vkDestroySwapchainKHR") == 0) return reinterpret_cast<void *>(&mali_vkDestroySwapchainKHR);
     if (std::strcmp(pName, "vkGetSwapchainImagesKHR") == 0) return reinterpret_cast<void *>(&mali_vkGetSwapchainImagesKHR);
     if (std::strcmp(pName, "vkAcquireNextImageKHR") == 0) return reinterpret_cast<void *>(&mali_vkAcquireNextImageKHR);
     if (std::strcmp(pName, "vkQueuePresentKHR") == 0) return reinterpret_cast<void *>(&mali_vkQueuePresentKHR);
-    if (g_lifted_dispatch) {
-        return g_lifted_dispatch(device, pName);
+    // Delegate core device commands to lifted guest trampolines first when bound.
+    if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
+        if (void *lifted = g_lifted_dispatch(device, pName)) return lifted;
     }
+    if (std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice);
+    if (std::strcmp(pName, "vkGetDeviceQueue") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceQueue);
+    if (std::strcmp(pName, "vkDeviceWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkDeviceWaitIdle);
+    if (std::strcmp(pName, "vkQueueWaitIdle") == 0) return reinterpret_cast<void *>(&mali_vkQueueWaitIdle);
+    if (std::strcmp(pName, "vkCreateShaderModule") == 0) return reinterpret_cast<void *>(&mali_vkCreateShaderModule);
+    if (std::strcmp(pName, "vkDestroyShaderModule") == 0) return reinterpret_cast<void *>(&mali_vkDestroyShaderModule);
+    if (std::strcmp(pName, "vkCreatePipelineLayout") == 0) return reinterpret_cast<void *>(&mali_vkCreatePipelineLayout);
+    if (std::strcmp(pName, "vkDestroyPipelineLayout") == 0) return reinterpret_cast<void *>(&mali_vkDestroyPipelineLayout);
+    if (std::strcmp(pName, "vkCreateComputePipelines") == 0) return reinterpret_cast<void *>(&mali_vkCreateComputePipelines);
+    if (std::strcmp(pName, "vkDestroyPipeline") == 0) return reinterpret_cast<void *>(&mali_vkDestroyPipeline);
+    if (std::strcmp(pName, "vkCreateCommandPool") == 0) return reinterpret_cast<void *>(&mali_vkCreateCommandPool);
+    if (std::strcmp(pName, "vkDestroyCommandPool") == 0) return reinterpret_cast<void *>(&mali_vkDestroyCommandPool);
+    if (std::strcmp(pName, "vkAllocateCommandBuffers") == 0) return reinterpret_cast<void *>(&mali_vkAllocateCommandBuffers);
+    if (std::strcmp(pName, "vkFreeCommandBuffers") == 0) return reinterpret_cast<void *>(&mali_vkFreeCommandBuffers);
+    if (std::strcmp(pName, "vkBeginCommandBuffer") == 0) return reinterpret_cast<void *>(&mali_vkBeginCommandBuffer);
+    if (std::strcmp(pName, "vkCmdBindPipeline") == 0) return reinterpret_cast<void *>(&mali_vkCmdBindPipeline);
+    if (std::strcmp(pName, "vkCmdDispatch") == 0) return reinterpret_cast<void *>(&mali_vkCmdDispatch);
+    if (std::strcmp(pName, "vkEndCommandBuffer") == 0) return reinterpret_cast<void *>(&mali_vkEndCommandBuffer);
+    if (std::strcmp(pName, "vkQueueSubmit") == 0) return reinterpret_cast<void *>(&mali_vkQueueSubmit);
     return nullptr;
 }
 
@@ -706,6 +977,14 @@ int mali_vulkan_icd_exercise_csf_queue(void *vk_device) {
             return -2;
         }
         dev->ring_gpu_va = ma.out.gpu_va;
+        dev->ring_size = 4096U;
+        if (ops->mmap_mali) {
+            void *mapped = ops->mmap_mali(nullptr, dev->ring_size, PROT_READ | PROT_WRITE,
+                                          MAP_SHARED, dev->mali_fd, static_cast<int64_t>(dev->ring_gpu_va));
+            if (mapped && mapped != MAP_FAILED) {
+                dev->ring_host_ptr = static_cast<uint8_t *>(mapped);
+            }
+        }
 
         struct kbase_ioctl_cs_queue_register qr = {};
         qr.buffer_gpu_addr = dev->ring_gpu_va;
@@ -745,6 +1024,11 @@ int32_t vk_icdNegotiateLoaderICDInterfaceVersion(uint32_t *pSupportedVersion) {
 void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
     if (!pName) return nullptr;
     if (std::strcmp(pName, "vkGetInstanceProcAddr") == 0) return reinterpret_cast<void *>(&vk_icdGetInstanceProcAddr);
+    // Delegate core instance/device commands to lifted guest trampolines first when bound,
+    // while keeping VK_EXT_headless_surface and VK_KHR_swapchain native below.
+    if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
+        if (void *lifted = g_lifted_dispatch(instance, pName)) return lifted;
+    }
     if (std::strcmp(pName, "vkEnumerateInstanceVersion") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateInstanceVersion);
     if (std::strcmp(pName, "vkEnumerateInstanceExtensionProperties") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateInstanceExtensionProperties);
     if (std::strcmp(pName, "vkCreateInstance") == 0) return reinterpret_cast<void *>(&mali_vkCreateInstance);

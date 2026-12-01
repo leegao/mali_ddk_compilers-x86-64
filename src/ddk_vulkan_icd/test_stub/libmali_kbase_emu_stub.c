@@ -23,12 +23,24 @@
 #define STUB_FD_BASE 10000
 #define STUB_MAX_FDS 64
 
+#define STUB_MAX_MAPPINGS 32
+
+typedef struct StubMapping {
+    uint64_t gpu_va;
+    void *host_ptr;
+    size_t size;
+} StubMapping;
+
 typedef struct StubContext {
     bool in_use;
     bool handshake_done;
     uint64_t next_gpu_va;
     uint32_t next_csg_handle;
     uint32_t registered_queues;
+    uint64_t csf_ring_gpu_va;
+    uint32_t csf_ring_size;
+    StubMapping mappings[STUB_MAX_MAPPINGS];
+    uint32_t mapping_count;
 } StubContext;
 
 static StubContext g_ctxs[STUB_MAX_FDS];
@@ -40,6 +52,8 @@ static atomic_uint_fast64_t g_munmap_calls = 0;
 static atomic_uint_fast64_t g_csf_queues = 0;
 static atomic_uint_fast64_t g_csf_groups = 0;
 static atomic_uint_fast64_t g_csf_kicks = 0;
+static atomic_uint_fast64_t g_csf_non_empty_kicks = 0;
+static atomic_uint_fast64_t g_last_csf_ring_nonzero_bytes = 0;
 static atomic_uint_fast64_t g_dmabuf_allocs = 0;
 static atomic_uint_fast64_t g_sync_waits = 0;
 
@@ -175,8 +189,11 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_REGISTER) {
+        struct kbase_ioctl_cs_queue_register *qr = (struct kbase_ioctl_cs_queue_register *)arg;
         atomic_fetch_add(&g_csf_queues, 1);
         ctx->registered_queues++;
+        ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
+        ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE) {
@@ -187,10 +204,30 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_KICK) {
+        struct kbase_ioctl_cs_queue_kick *kick = (struct kbase_ioctl_cs_queue_kick *)arg;
         atomic_fetch_add(&g_csf_kicks, 1);
+        uint64_t target_va = kick->buffer_gpu_addr ? kick->buffer_gpu_addr : ctx->csf_ring_gpu_va;
+        uint64_t nonzero = 0;
+        for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
+            if (ctx->mappings[m].gpu_va == target_va && ctx->mappings[m].host_ptr) {
+                const uint8_t *p = (const uint8_t *)ctx->mappings[m].host_ptr;
+                size_t check_len = ctx->csf_ring_size && ctx->csf_ring_size < ctx->mappings[m].size
+                                       ? ctx->csf_ring_size
+                                       : ctx->mappings[m].size;
+                for (size_t b = 0; b < check_len; ++b) {
+                    if (p[b] != 0) nonzero++;
+                }
+                break;
+            }
+        }
+        if (nonzero > 0) {
+            atomic_fetch_add(&g_csf_non_empty_kicks, 1);
+            atomic_store(&g_last_csf_ring_nonzero_bytes, nonzero);
+        }
         if (stub_trace_enabled()) {
-            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d) total_kicks=%llu\n",
-                    fd, (unsigned long long)atomic_load(&g_csf_kicks));
+            fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu) total_kicks=%llu\n",
+                    fd, (unsigned long long)target_va, (unsigned long long)nonzero,
+                    (unsigned long long)atomic_load(&g_csf_kicks));
         }
         return 0;
     }
@@ -202,13 +239,20 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
 }
 
 void *mali_kbase_backend_mmap(void *addr, size_t len, int prot, int flags, int fd, int64_t off) {
-    (void)off;
     atomic_fetch_add(&g_mmap_calls, 1);
-    if (!lookup_ctx(fd)) {
+    StubContext *ctx = lookup_ctx(fd);
+    if (!ctx) {
         return mmap(addr, len, prot, flags, fd, (off_t)off);
     }
     size_t sz = len ? len : 4096U;
-    return mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    void *ptr = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (ptr != MAP_FAILED && ctx->mapping_count < STUB_MAX_MAPPINGS) {
+        ctx->mappings[ctx->mapping_count].gpu_va = (uint64_t)off;
+        ctx->mappings[ctx->mapping_count].host_ptr = ptr;
+        ctx->mappings[ctx->mapping_count].size = sz;
+        ctx->mapping_count++;
+    }
+    return ptr;
 }
 
 int mali_kbase_backend_munmap(void *addr, size_t len) {
@@ -288,6 +332,8 @@ void mali_kbase_backend_reset_stats(void) {
     atomic_store(&g_csf_queues, 0);
     atomic_store(&g_csf_groups, 0);
     atomic_store(&g_csf_kicks, 0);
+    atomic_store(&g_csf_non_empty_kicks, 0);
+    atomic_store(&g_last_csf_ring_nonzero_bytes, 0);
     atomic_store(&g_dmabuf_allocs, 0);
     atomic_store(&g_sync_waits, 0);
 }
@@ -312,4 +358,14 @@ static const MaliKbaseBackendOps g_stub_ops = {
 
 const MaliKbaseBackendOps *mali_kbase_backend_default_ops(void) {
     return &g_stub_ops;
+}
+
+void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
+                                        uint64_t *out_last_nonzero_bytes) {
+    if (out_non_empty_kicks) {
+        *out_non_empty_kicks = atomic_load(&g_csf_non_empty_kicks);
+    }
+    if (out_last_nonzero_bytes) {
+        *out_last_nonzero_bytes = atomic_load(&g_last_csf_ring_nonzero_bytes);
+    }
 }

@@ -243,7 +243,7 @@ private:
 };
 
 /// Returns true if `Ptr` is a byte GEP from `CpuArg` at exact constant offset `TargetOff`.
-bool isCpuOffsetPtr(Value *Ptr, const Argument *CpuArg, int64_t TargetOff) {
+bool isCpuOffsetPtr(const Value *Ptr, const Argument *CpuArg, int64_t TargetOff) {
     if (TargetOff == 0 && Ptr == CpuArg)
         return true;
     auto *GEP = dyn_cast<GetElementPtrInst>(Ptr);
@@ -255,9 +255,39 @@ bool isCpuOffsetPtr(Value *Ptr, const Argument *CpuArg, int64_t TargetOff) {
     return CI && CI->getSExtValue() == TargetOff;
 }
 
+bool isTraceHookCallee(const Function *Callee) {
+    if (!Callee)
+        return false;
+    StringRef Name = Callee->getName();
+    return Name == "aot_so_trace_fn_enter" || Name == "aot_so_trace_fn_exit";
+}
+
+/// Returns true when a load from `%cpu + 240` is strictly dead: its only use is
+/// storing into a local `alloca` (typically `%reg_x30` in pre-mem2reg lifted IR)
+/// that is never loaded or escaped anywhere in the function.
+bool isDeadX30EntryLoad(const LoadInst *LI) {
+    if (LI->use_empty())
+        return true;
+    for (const User *LU : LI->users()) {
+        const auto *SI = dyn_cast<StoreInst>(LU);
+        if (!SI || SI->getValueOperand() != LI)
+            return false;
+        const auto *AI = dyn_cast<AllocaInst>(SI->getPointerOperand());
+        if (!AI)
+            return false;
+        for (const User *AU : AI->users()) {
+            const auto *ASI = dyn_cast<StoreInst>(AU);
+            if (!ASI || ASI->getPointerOperand() != AI)
+                return false;
+        }
+    }
+    return true;
+}
+
 /// Checks whether a lifted function is provably leaf-safe with respect to
-/// incoming `AOTCPUState::x[30]` (byte offset 240): it never loads from
-/// `%cpu + 240` and never passes `%cpu` to any callee or escapes it.
+/// incoming `AOTCPUState::x[30]` (byte offset 240): it never meaningfully reads
+/// `%cpu + 240` (ignoring dead pre-mem2reg entry loads into an unread `%reg_x30`
+/// alloca) and never passes `%cpu` to any non-trace callee or escapes it.
 bool isLeafSafeForLinkRegister(const Function &F) {
     if (F.isDeclaration() || F.arg_size() != 1)
         return false;
@@ -277,8 +307,7 @@ bool isLeafSafeForLinkRegister(const Function &F) {
                                     (off >= kAotCpuX30Offset && off < kAotCpuX30Offset + 8);
             for (const User *GU : GEP->users()) {
                 if (const auto *LI = dyn_cast<LoadInst>(GU)) {
-                    (void)LI;
-                    if (touchesX30)
+                    if (touchesX30 && !isDeadX30EntryLoad(LI))
                         return false;
                 } else if (const auto *SI = dyn_cast<StoreInst>(GU)) {
                     if (SI->getPointerOperand() != GEP)
@@ -294,12 +323,70 @@ bool isLeafSafeForLinkRegister(const Function &F) {
         } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
             if (SI->getPointerOperand() != CpuArg)
                 return false;
+        } else if (const auto *Call = dyn_cast<CallInst>(U)) {
+            if (!isTraceHookCallee(Call->getCalledFunction()))
+                return false;
         } else {
-            // Any call taking %cpu, cast, or escape disqualifies leaf-safety.
+            // Any non-trace call taking %cpu, cast, or escape disqualifies leaf-safety.
             return false;
         }
     }
     return true;
+}
+
+/// Returns true if `SI` stores a known constant into `%cpu + 240` either directly
+/// (`store i64 C, ptr (%cpu + 240)`) or via a pre-mem2reg `%reg_x30` alloca flush
+/// (`store i64 C, ptr %reg_x30` -> `%v = load i64, ptr %reg_x30` -> `store i64 %v, ptr (%cpu + 240)`).
+bool isConstantX30FlushStore(const StoreInst *SI, const Argument *CpuArg) {
+    if (!isCpuOffsetPtr(SI->getPointerOperand(), CpuArg, kAotCpuX30Offset))
+        return false;
+    if (isa<ConstantInt>(SI->getValueOperand()))
+        return true;
+    const auto *LI = dyn_cast<LoadInst>(SI->getValueOperand());
+    if (!LI)
+        return false;
+    const auto *AI = dyn_cast<AllocaInst>(LI->getPointerOperand());
+    if (!AI)
+        return false;
+    // Scan backwards in the same basic block for the most recent store to AI.
+    for (const Instruction *Prev = LI->getPrevNode(); Prev; Prev = Prev->getPrevNode()) {
+        if (const auto *PSI = dyn_cast<StoreInst>(Prev)) {
+            if (PSI->getPointerOperand() == AI)
+                return isa<ConstantInt>(PSI->getValueOperand());
+        } else if (isa<CallInst>(Prev)) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/// Checks if `AOTCPUState::x[30]` is provably dead starting at `Start` within `BB`
+/// (either overwritten before any read, or reaches `ret void` without reading X30,
+/// following at most one unconditional branch such as `br label %exit_ret`).
+bool isX30DeadFrom(Instruction *Start, const Argument *CpuArg, int depth = 0) {
+    for (Instruction *Cur = Start; Cur; Cur = Cur->getNextNode()) {
+        if (auto *NSI = dyn_cast<StoreInst>(Cur)) {
+            if (isCpuOffsetPtr(NSI->getPointerOperand(), CpuArg, kAotCpuX30Offset))
+                return true;
+        } else if (auto *NLI = dyn_cast<LoadInst>(Cur)) {
+            if (isCpuOffsetPtr(NLI->getPointerOperand(), CpuArg, kAotCpuX30Offset))
+                return false;
+        } else if (auto *NCI = dyn_cast<CallInst>(Cur)) {
+            if (isTraceHookCallee(NCI->getCalledFunction()))
+                continue;
+            return false;
+        } else if (isa<ReturnInst>(Cur)) {
+            return true;
+        } else if (auto *BI = dyn_cast<BranchInst>(Cur)) {
+            if (BI->isUnconditional() && depth < 1) {
+                BasicBlock *Succ = BI->getSuccessor(0);
+                if (Succ && !Succ->empty())
+                    return isX30DeadFrom(&Succ->front(), CpuArg, depth + 1);
+            }
+            return false;
+        }
+    }
+    return false;
 }
 
 /// Elides dead `AOTCPUState::x[30]` (return address) stores immediately before
@@ -332,10 +419,7 @@ public:
                 StoreInst *pending_x30_store = nullptr;
                 for (Instruction &I : BB) {
                     if (auto *SI = dyn_cast<StoreInst>(&I)) {
-                        if (isCpuOffsetPtr(SI->getPointerOperand(), CpuArg, kAotCpuX30Offset) &&
-                            isa<ConstantInt>(SI->getValueOperand())) {
-                            // Overwriting an earlier unread constant store to X30 in the same BB
-                            // is also dead; track the latest one for the upcoming call.
+                        if (isConstantX30FlushStore(SI, CpuArg)) {
                             pending_x30_store = SI;
                             continue;
                         }
@@ -350,27 +434,10 @@ public:
 
                     if (auto *CI = dyn_cast<CallInst>(&I)) {
                         const Function *Callee = CI->getCalledFunction();
+                        if (isTraceHookCallee(Callee))
+                            continue;
                         if (pending_x30_store && Callee && leaf_safe.count(Callee)) {
-                            // Safe to elide only if X30 is dead after the call (overwritten before
-                            // any read in this block, or block immediately returns without reading X30).
-                            bool x30_dead_after = false;
-                            for (Instruction *Next = CI->getNextNode(); Next; Next = Next->getNextNode()) {
-                                if (auto *NSI = dyn_cast<StoreInst>(Next)) {
-                                    if (isCpuOffsetPtr(NSI->getPointerOperand(), CpuArg, kAotCpuX30Offset)) {
-                                        x30_dead_after = true;
-                                        break;
-                                    }
-                                } else if (auto *NLI = dyn_cast<LoadInst>(Next)) {
-                                    if (isCpuOffsetPtr(NLI->getPointerOperand(), CpuArg, kAotCpuX30Offset)) {
-                                        x30_dead_after = false;
-                                        break;
-                                    }
-                                } else if (isa<CallInst>(Next)) {
-                                    x30_dead_after = false;
-                                    break;
-                                }
-                            }
-                            if (x30_dead_after) {
+                            if (isX30DeadFrom(CI->getNextNode(), CpuArg, 0)) {
                                 to_erase.push_back(pending_x30_store);
                                 elided_count_++;
                                 changed = true;

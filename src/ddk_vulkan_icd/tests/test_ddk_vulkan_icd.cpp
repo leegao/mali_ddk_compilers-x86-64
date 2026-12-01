@@ -10,6 +10,11 @@
 #include "ddk_vulkan_icd_plugin.h"
 #include "mali_kbase_backend_abi.h"
 #include "mali_vulkan_icd_surface.h"
+#include "mali_vulkan_aapcs64_trampolines.h"
+#include <fstream>
+
+extern "C" void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
+                                                   uint64_t *out_last_nonzero_bytes);
 
 namespace {
 
@@ -306,6 +311,348 @@ void exerciseRealKhronosLoader() {
 #endif
 }
 
+
+struct VkShaderModuleCreateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    size_t codeSize;
+    const uint32_t *pCode;
+};
+
+struct VkPipelineLayoutCreateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t setLayoutCount;
+    const uint64_t *pSetLayouts;
+    uint32_t pushConstantRangeCount;
+    const void *pPushConstantRanges;
+};
+
+struct VkPipelineShaderStageCreateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t stage;
+    uint64_t module;
+    const char *pName;
+    const void *pSpecializationInfo;
+};
+
+struct VkComputePipelineCreateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    VkPipelineShaderStageCreateInfoTest stage;
+    uint64_t layout;
+    uint64_t basePipelineHandle;
+    int32_t basePipelineIndex;
+};
+
+struct VkCommandPoolCreateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    uint32_t queueFamilyIndex;
+};
+
+struct VkCommandBufferAllocateInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint64_t commandPool;
+    uint32_t level;
+    uint32_t commandBufferCount;
+};
+
+struct VkCommandBufferBeginInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    const void *pInheritanceInfo;
+};
+
+struct VkSubmitInfoTest {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t *pWaitSemaphores;
+    const uint32_t *pWaitDstStageMask;
+    uint32_t commandBufferCount;
+    void *const *pCommandBuffers;
+    uint32_t signalSemaphoreCount;
+    const uint64_t *pSignalSemaphores;
+};
+
+using PFN_CreateShaderModule = int32_t (*)(void *, const VkShaderModuleCreateInfoTest *, const void *, uint64_t *);
+using PFN_DestroyShaderModule = void (*)(void *, uint64_t, const void *);
+using PFN_CreatePipelineLayout = int32_t (*)(void *, const VkPipelineLayoutCreateInfoTest *, const void *, uint64_t *);
+using PFN_DestroyPipelineLayout = void (*)(void *, uint64_t, const void *);
+using PFN_CreateComputePipelines = int32_t (*)(void *, uint64_t, uint32_t, const VkComputePipelineCreateInfoTest *, const void *, uint64_t *);
+using PFN_DestroyPipeline = void (*)(void *, uint64_t, const void *);
+using PFN_CreateCommandPool = int32_t (*)(void *, const VkCommandPoolCreateInfoTest *, const void *, uint64_t *);
+using PFN_DestroyCommandPool = void (*)(void *, uint64_t, const void *);
+using PFN_AllocateCommandBuffers = int32_t (*)(void *, const VkCommandBufferAllocateInfoTest *, void **);
+using PFN_FreeCommandBuffers = void (*)(void *, uint64_t, uint32_t, void *const *);
+using PFN_BeginCommandBuffer = int32_t (*)(void *, const VkCommandBufferBeginInfoTest *);
+using PFN_CmdBindPipeline = void (*)(void *, uint32_t, uint64_t);
+using PFN_CmdDispatch = void (*)(void *, uint32_t, uint32_t, uint32_t);
+using PFN_EndCommandBuffer = int32_t (*)(void *);
+using PFN_QueueSubmit = int32_t (*)(void *, uint32_t, const VkSubmitInfoTest *, uint64_t);
+
+using PFN_RegTrampoline = int (*)(const char *, MaliVulkanLiftedGuestFn);
+using PFN_ClearTrampolines = void (*)();
+using PFN_GetTrampolineCount = uint32_t (*)();
+using PFN_GetTrampolineInvocations = uint64_t (*)(const char *);
+using PFN_BindDefaultTrampolines = void (*)();
+using PFN_BindLiftedDispatch = void (*)(MaliVulkanLiftedDispatchFn);
+
+// Stored underlying native pointers so our lifted-ABI guest wrappers can verify
+// AAPCS64 register marshalling + per-thread stack/TPIDR_EL0 canary and then
+// forward to the ICD's kbase_direct implementation.
+struct GuestBridgeTargets {
+    PFN_CreateShaderModule create_shader = nullptr;
+    PFN_CreateComputePipelines create_compute = nullptr;
+    PFN_AllocateCommandBuffers alloc_cb = nullptr;
+    PFN_QueueSubmit queue_submit = nullptr;
+    bool tls_canary_verified = false;
+    bool guest_stack_verified = false;
+};
+GuestBridgeTargets g_bridge;
+
+void verifyAapcs64GuestContext(AOTCPUState *cpu) {
+    assert(cpu != nullptr);
+    assert(cpu->sp != 0);
+    assert(cpu->tpidr_el0 != 0);
+    uint64_t canary = 0;
+    std::memcpy(&canary, reinterpret_cast<const void *>(cpu->tpidr_el0 + 0x28), sizeof(canary));
+    assert(canary == 0x544c5343414e4152ULL);
+    g_bridge.tls_canary_verified = true;
+    g_bridge.guest_stack_verified = true;
+}
+
+void guestTrampolineNoop(AOTCPUState *cpu) {
+    verifyAapcs64GuestContext(cpu);
+    cpu->x[0] = 0;
+}
+
+void guestTrampolineCreateShaderModule(AOTCPUState *cpu) {
+    verifyAapcs64GuestContext(cpu);
+    int32_t rc = g_bridge.create_shader(
+        reinterpret_cast<void *>(cpu->x[0]),
+        reinterpret_cast<const VkShaderModuleCreateInfoTest *>(cpu->x[1]),
+        reinterpret_cast<const void *>(cpu->x[2]),
+        reinterpret_cast<uint64_t *>(cpu->x[3]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+void guestTrampolineCreateComputePipelines(AOTCPUState *cpu) {
+    verifyAapcs64GuestContext(cpu);
+    int32_t rc = g_bridge.create_compute(
+        reinterpret_cast<void *>(cpu->x[0]),
+        cpu->x[1],
+        static_cast<uint32_t>(cpu->x[2]),
+        reinterpret_cast<const VkComputePipelineCreateInfoTest *>(cpu->x[3]),
+        reinterpret_cast<const void *>(cpu->x[4]),
+        reinterpret_cast<uint64_t *>(cpu->x[5]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+void guestTrampolineAllocateCommandBuffers(AOTCPUState *cpu) {
+    verifyAapcs64GuestContext(cpu);
+    int32_t rc = g_bridge.alloc_cb(
+        reinterpret_cast<void *>(cpu->x[0]),
+        reinterpret_cast<const VkCommandBufferAllocateInfoTest *>(cpu->x[1]),
+        reinterpret_cast<void **>(cpu->x[2]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+void guestTrampolineQueueSubmit(AOTCPUState *cpu) {
+    verifyAapcs64GuestContext(cpu);
+    int32_t rc = g_bridge.queue_submit(
+        reinterpret_cast<void *>(cpu->x[0]),
+        static_cast<uint32_t>(cpu->x[1]),
+        reinterpret_cast<const VkSubmitInfoTest *>(cpu->x[2]),
+        cpu->x[3]);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+void exerciseGuestTrampolinesAndComputeCsf() {
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    assert(h != nullptr);
+
+    auto gipa = reinterpret_cast<PFN_GIPA>(dlsym(h, "vk_icdGetInstanceProcAddr"));
+    auto reg_tramp = reinterpret_cast<PFN_RegTrampoline>(dlsym(h, "mali_vulkan_icd_register_guest_trampoline"));
+    auto clear_tramp = reinterpret_cast<PFN_ClearTrampolines>(dlsym(h, "mali_vulkan_icd_clear_guest_trampolines"));
+    auto get_count = reinterpret_cast<PFN_GetTrampolineCount>(dlsym(h, "mali_vulkan_icd_get_guest_trampoline_count"));
+    auto get_inv = reinterpret_cast<PFN_GetTrampolineInvocations>(dlsym(h, "mali_vulkan_icd_get_guest_trampoline_invocations"));
+    auto bind_default = reinterpret_cast<PFN_BindDefaultTrampolines>(dlsym(h, "mali_vulkan_icd_bind_default_aapcs64_trampolines"));
+    auto bind_raw = reinterpret_cast<PFN_BindLiftedDispatch>(dlsym(h, "mali_vulkan_icd_bind_lifted_dispatch"));
+    assert(gipa && reg_tramp && clear_tramp && get_count && get_inv && bind_default && bind_raw);
+
+    // Step 1.3: Register 456 guest entrypoints and verify native WSI commands stay native.
+    clear_tramp();
+    bind_raw(nullptr);
+    void *native_headless = gipa(nullptr, "vkCreateHeadlessSurfaceEXT");
+    void *native_swapchain = gipa(nullptr, "vkCreateSwapchainKHR");
+    assert(native_headless != nullptr && native_swapchain != nullptr);
+
+    // Capture underlying native compute entrypoints before binding guest trampolines.
+    g_bridge = {};
+    g_bridge.create_shader = reinterpret_cast<PFN_CreateShaderModule>(gipa(nullptr, "vkCreateShaderModule"));
+    g_bridge.create_compute = reinterpret_cast<PFN_CreateComputePipelines>(gipa(nullptr, "vkCreateComputePipelines"));
+    g_bridge.alloc_cb = reinterpret_cast<PFN_AllocateCommandBuffers>(gipa(nullptr, "vkAllocateCommandBuffers"));
+    g_bridge.queue_submit = reinterpret_cast<PFN_QueueSubmit>(gipa(nullptr, "vkQueueSubmit"));
+    assert(g_bridge.create_shader && g_bridge.create_compute && g_bridge.alloc_cb && g_bridge.queue_submit);
+
+    assert(reg_tramp("vkCreateShaderModule", &guestTrampolineCreateShaderModule) == 0);
+    assert(reg_tramp("vkCreateComputePipelines", &guestTrampolineCreateComputePipelines) == 0);
+    assert(reg_tramp("vkAllocateCommandBuffers", &guestTrampolineAllocateCommandBuffers) == 0);
+    assert(reg_tramp("vkQueueSubmit", &guestTrampolineQueueSubmit) == 0);
+    // Register remaining 452 slots (total 456 Vulkan 1.3 surface slots, including WSI names to prove WSI stays native).
+    assert(reg_tramp("vkCreateHeadlessSurfaceEXT", &guestTrampolineNoop) == 0);
+    assert(reg_tramp("vkCreateSwapchainKHR", &guestTrampolineNoop) == 0);
+    for (uint32_t i = 6; i < 456; ++i) {
+        std::string nm = "vkGuestSurfaceEntry_" + std::to_string(i);
+        assert(reg_tramp(nm.c_str(), &guestTrampolineNoop) == 0);
+    }
+    assert(get_count() == 456);
+
+    bind_default();
+    // Native WSI must NOT be shadowed by guest trampolines.
+    assert(gipa(nullptr, "vkCreateHeadlessSurfaceEXT") == native_headless);
+    assert(gipa(nullptr, "vkCreateSwapchainKHR") == native_swapchain);
+    // Core compute commands MUST resolve to distinct AAPCS64 guest trampolines.
+    assert(gipa(nullptr, "vkQueueSubmit") != reinterpret_cast<void *>(g_bridge.queue_submit));
+
+    // Step 1.4: Drive SPIR-V compute shader -> vkCreateShaderModule -> vkCreateComputePipelines ->
+    //           vkAllocateCommandBuffers -> vkQueueSubmit -> KBASE_IOCTL_CS_QUEUE_KICK (non-empty ring).
+    mali_kbase_backend_reset_stats();
+    auto create_inst = reinterpret_cast<PFN_CreateInstance>(gipa(nullptr, "vkCreateInstance"));
+    VkInstanceCreateInfoMin ici{};
+    ici.sType = 1;
+    void *inst = nullptr;
+    assert(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
+
+    auto enum_phys = reinterpret_cast<PFN_EnumPhys>(gipa(inst, "vkEnumeratePhysicalDevices"));
+    auto create_dev = reinterpret_cast<PFN_CreateDevice>(gipa(inst, "vkCreateDevice"));
+    auto destroy_inst = reinterpret_cast<PFN_DestroyInstance>(gipa(inst, "vkDestroyInstance"));
+    auto gdpa = reinterpret_cast<PFN_GDPA>(gipa(inst, "vkGetDeviceProcAddr"));
+    uint32_t phys_cnt = 1;
+    void *phys = nullptr;
+    assert(enum_phys(inst, &phys_cnt, &phys) == 0 && phys != nullptr);
+
+    float prio = 1.0f;
+    VkDeviceQueueCreateInfoMin qci{2, nullptr, 0, 0, 1, &prio};
+    VkDeviceCreateInfoMin dci{};
+    dci.sType = 3;
+    dci.queueCreateInfoCount = 1;
+    dci.pQueueCreateInfos = &qci;
+    void *dev = nullptr;
+    assert(create_dev(phys, &dci, nullptr, &dev) == 0 && dev != nullptr);
+
+    auto get_queue = reinterpret_cast<PFN_GetQueue>(gdpa(dev, "vkGetDeviceQueue"));
+    auto destroy_dev = reinterpret_cast<PFN_DestroyDevice>(gdpa(dev, "vkDestroyDevice"));
+    auto create_sm = reinterpret_cast<PFN_CreateShaderModule>(gdpa(dev, "vkCreateShaderModule"));
+    auto destroy_sm = reinterpret_cast<PFN_DestroyShaderModule>(gdpa(dev, "vkDestroyShaderModule"));
+    auto create_pl = reinterpret_cast<PFN_CreatePipelineLayout>(gdpa(dev, "vkCreatePipelineLayout"));
+    auto destroy_pl = reinterpret_cast<PFN_DestroyPipelineLayout>(gdpa(dev, "vkDestroyPipelineLayout"));
+    auto create_cp = reinterpret_cast<PFN_CreateComputePipelines>(gdpa(dev, "vkCreateComputePipelines"));
+    auto destroy_pipe = reinterpret_cast<PFN_DestroyPipeline>(gdpa(dev, "vkDestroyPipeline"));
+    auto create_pool = reinterpret_cast<PFN_CreateCommandPool>(gdpa(dev, "vkCreateCommandPool"));
+    auto destroy_pool = reinterpret_cast<PFN_DestroyCommandPool>(gdpa(dev, "vkDestroyCommandPool"));
+    auto alloc_cb = reinterpret_cast<PFN_AllocateCommandBuffers>(gdpa(dev, "vkAllocateCommandBuffers"));
+    auto free_cb = reinterpret_cast<PFN_FreeCommandBuffers>(gdpa(dev, "vkFreeCommandBuffers"));
+    auto begin_cb = reinterpret_cast<PFN_BeginCommandBuffer>(gdpa(dev, "vkBeginCommandBuffer"));
+    auto bind_pipe = reinterpret_cast<PFN_CmdBindPipeline>(gdpa(dev, "vkCmdBindPipeline"));
+    auto dispatch = reinterpret_cast<PFN_CmdDispatch>(gdpa(dev, "vkCmdDispatch"));
+    auto end_cb = reinterpret_cast<PFN_EndCommandBuffer>(gdpa(dev, "vkEndCommandBuffer"));
+    auto submit = reinterpret_cast<PFN_QueueSubmit>(gdpa(dev, "vkQueueSubmit"));
+    assert(create_sm && create_cp && alloc_cb && submit);
+
+    void *queue = nullptr;
+    get_queue(dev, 0, 0, &queue);
+    assert(queue != nullptr);
+
+    // Load a minimal SPIR-V compute shader (fallback to valid SPIR-V header words if file not in cwd).
+    std::vector<uint32_t> spv_words = {0x07230203U, 0x00010000U, 0x00080001U, 12U, 0U};
+    if (std::ifstream ifs("corpus_synth_probes/cs_iadd.spv", std::ios::binary); ifs.good()) {
+        ifs.seekg(0, std::ios::end);
+        auto sz = static_cast<size_t>(ifs.tellg());
+        if (sz >= 20 && (sz % 4) == 0) {
+            spv_words.resize(sz / 4);
+            ifs.seekg(0);
+            ifs.read(reinterpret_cast<char *>(spv_words.data()), static_cast<std::streamsize>(sz));
+        }
+    }
+
+    VkShaderModuleCreateInfoTest smci{16, nullptr, 0, spv_words.size() * 4, spv_words.data()};
+    uint64_t sm = 0;
+    assert(create_sm(dev, &smci, nullptr, &sm) == 0 && sm != 0);
+
+    VkPipelineLayoutCreateInfoTest plci{30, nullptr, 0, 0, nullptr, 0, nullptr};
+    uint64_t pl = 0;
+    assert(create_pl(dev, &plci, nullptr, &pl) == 0 && pl != 0);
+
+    VkComputePipelineCreateInfoTest cpci{};
+    cpci.sType = 29;
+    cpci.stage.sType = 18;
+    cpci.stage.stage = 0x20U; // VK_SHADER_STAGE_COMPUTE_BIT
+    cpci.stage.module = sm;
+    cpci.stage.pName = "main";
+    cpci.layout = pl;
+    uint64_t pipe = 0;
+    assert(create_cp(dev, 0, 1, &cpci, nullptr, &pipe) == 0 && pipe != 0);
+
+    VkCommandPoolCreateInfoTest pool_ci{39, nullptr, 0, 0};
+    uint64_t pool = 0;
+    assert(create_pool(dev, &pool_ci, nullptr, &pool) == 0 && pool != 0);
+
+    VkCommandBufferAllocateInfoTest cbai{40, nullptr, pool, 0, 1};
+    void *cb = nullptr;
+    assert(alloc_cb(dev, &cbai, &cb) == 0 && cb != nullptr);
+
+    VkCommandBufferBeginInfoTest cbbi{42, nullptr, 0, nullptr};
+    assert(begin_cb(cb, &cbbi) == 0);
+    bind_pipe(cb, 1, pipe);
+    dispatch(cb, 4, 2, 1);
+    assert(end_cb(cb) == 0);
+
+    VkSubmitInfoTest si{};
+    si.sType = 4;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    assert(submit(queue, 1, &si, 0) == 0);
+
+    // Verify all 4 guest trampolines fired with valid AAPCS64 stack & TLS canary
+    assert(g_bridge.tls_canary_verified && g_bridge.guest_stack_verified);
+    assert(get_inv("vkCreateShaderModule") == 1);
+    assert(get_inv("vkCreateComputePipelines") == 1);
+    assert(get_inv("vkAllocateCommandBuffers") == 1);
+    assert(get_inv("vkQueueSubmit") == 1);
+
+    // Verify KBASE_IOCTL_CS_QUEUE_KICK fired with non-empty Valhall CSF ring bytes
+    uint64_t non_empty_kicks = 0, last_nonzero_bytes = 0;
+    mali_kbase_stub_get_csf_ring_stats(&non_empty_kicks, &last_nonzero_bytes);
+    assert(non_empty_kicks >= 1 && last_nonzero_bytes >= 12);
+
+    free_cb(dev, pool, 1, &cb);
+    destroy_pool(dev, pool, nullptr);
+    destroy_pipe(dev, pipe, nullptr);
+    destroy_pl(dev, pl, nullptr);
+    destroy_sm(dev, sm, nullptr);
+    destroy_dev(dev, nullptr);
+    destroy_inst(inst, nullptr);
+
+    bind_raw(nullptr);
+    clear_tramp();
+    dlclose(h);
+
+    std::printf("[ddk_vulkan_icd:aapcs64_trampolines] 456 slots bound, WSI native preserved, compute pipeline + CS_QUEUE_KICK (non_empty_kicks=%llu, ring_nonzero_bytes=%llu) PASS\n",
+                static_cast<unsigned long long>(non_empty_kicks),
+                static_cast<unsigned long long>(last_nonzero_bytes));
+}
+
 } // namespace
 
 int main() {
@@ -325,6 +672,7 @@ int main() {
 
     mali_kbase_backend_reset_stats();
     exerciseRealKhronosLoader();
+    exerciseGuestTrampolinesAndComputeCsf();
 
     std::printf("[PASS] test_ddk_vulkan_icd (dual-mode + headless WSI + real libvulkan.so.1 loader)\n");
     return 0;

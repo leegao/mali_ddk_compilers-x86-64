@@ -134,12 +134,14 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         } else if (opcode == 3U && rmode == 0U) { // UCVTF
             const IRValue iv = loadGpr(rn, is64);
             storeVec(rd, builder.cast("uitofp", iv, fty_t, "ucvtf"), true);
-        } else if (opcode == 0U) { // FCVTZS
+        } else if (opcode == 0U) { // FCVTZS (ARMv8 saturating)
             const IRValue fv = loadVec(rn, fty_t);
-            storeGpr(rd, builder.cast("fptosi", fv, ty_t, "fcvtzs"), is64);
-        } else if (opcode == 1U) { // FCVTZU
+            const std::string intr = std::string("llvm.fptosi.sat.") + (is64 ? "i64." : "i32.") + (is_f64 ? "f64" : "f32");
+            storeGpr(rd, builder.CreateCall(ty_t, intr, {fv}, "fcvtzs", IROpTag::RawIR), is64);
+        } else if (opcode == 1U) { // FCVTZU (ARMv8 saturating)
             const IRValue fv = loadVec(rn, fty_t);
-            storeGpr(rd, builder.cast("fptoui", fv, ty_t, "fcvtzu"), is64);
+            const std::string intr = std::string("llvm.fptoui.sat.") + (is64 ? "i64." : "i32.") + (is_f64 ? "f64" : "f32");
+            storeGpr(rd, builder.CreateCall(ty_t, intr, {fv}, "fcvtzu", IROpTag::RawIR), is64);
         } else if (opcode == 6U) { // FMOV GP <- FP
             const IRValue iv = loadVec(rn, bty_t);
             storeGpr(rd, iv, is64);
@@ -783,13 +785,15 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
         const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
         const IRValue vin = loadVec(inst.rn, ivty_t);
         storeVec(inst.rd, builder.cast(U ? "uitofp" : "sitofp", vin, fvty_t, "vcvt_i2f"), !Q);
-    } else if (opcode == 0x1BU) { // FCVTZS / FCVTZU vector
+    } else if (opcode == 0x1BU) { // FCVTZS / FCVTZU vector (ARMv8 saturating)
         const bool is_f64 = (sz & 1U) != 0U;
         const unsigned flanes = is_f64 ? 2U : (Q ? 4U : 2U);
         const IRType ivty_t = vecIntTypeFor(flanes, is_f64 ? 64U : 32U);
         const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
         const IRValue vin = loadVec(inst.rn, fvty_t);
-        storeVec(inst.rd, builder.cast(U ? "fptoui" : "fptosi", vin, ivty_t, "vcvt_f2i"), !Q);
+        const std::string suffix = is_f64 ? "v2i64.v2f64" : (Q ? "v4i32.v4f32" : "v2i32.v2f32");
+        const std::string intr = std::string(U ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") + suffix;
+        storeVec(inst.rd, builder.CreateCall(ivty_t, intr, {vin}, "vcvt_f2i", IROpTag::RawIR), !Q);
     } else if (opcode == 0x0FU && (sz & 2U) != 0U) { // FABS / FNEG vector
         const bool is_f64 = (sz & 1U) != 0U;
         const unsigned flanes = is_f64 ? 2U : (Q ? 4U : 2U);

@@ -82,6 +82,7 @@ endif()
 
 set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
+    src/mali_vulkan_aapcs64_trampolines.cpp
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/elf_callgraph.cpp"
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
 )
@@ -162,6 +163,7 @@ target_compile_definitions(test_ddk_vulkan_icd PRIVATE
     MALI_VULKAN_ICD_DDK_SO_PATH="${CMAKE_SOURCE_DIR}/ddk/libGLES_mali.so"
 )
 target_link_libraries(test_ddk_vulkan_icd PRIVATE
+    mali_bionic_runtime
     mali_kbase_emu_stub
     ddk_vulkan_icd_plugins
     ${LLVM21_LINK_LIBS}

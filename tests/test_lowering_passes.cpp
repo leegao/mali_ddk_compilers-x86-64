@@ -178,9 +178,66 @@ entry:
     std::printf("[PASS] testTailCallDevirtualization (promoted=%d)\n", stats.tail_calls_promoted);
 }
 
+static void testLinkRegisterElisionLiftedAllocaAndTrace() {
+    const char *kIR = R"IR(
+declare void @aot_so_trace_fn_enter(ptr, i64)
+declare void @aot_so_trace_fn_exit(ptr, i64)
+
+define void @lifted_leaf_with_alloca_and_trace(ptr %c) {
+entry:
+  %reg_x0 = alloca i64, align 8
+  %reg_x30 = alloca i64, align 8
+  %rl0 = getelementptr inbounds i8, ptr %c, i64 0
+  %rv0 = load i64, ptr %rl0, align 8
+  store i64 %rv0, ptr %reg_x0, align 8
+  %rl30 = getelementptr inbounds i8, ptr %c, i64 240
+  %rv30 = load i64, ptr %rl30, align 8
+  store i64 %rv30, ptr %reg_x30, align 8
+  call void @aot_so_trace_fn_enter(ptr %c, i64 4096)
+  %x0 = load i64, ptr %reg_x0, align 8
+  %add = add i64 %x0, 7
+  store i64 %add, ptr %rl0, align 8
+  call void @aot_so_trace_fn_exit(ptr %c, i64 4096)
+  ret void
+}
+
+define void @lifted_caller_alloca_flush(ptr %c) {
+entry:
+  %reg_x30 = alloca i64, align 8
+  store i64 65536, ptr %reg_x30, align 8
+  %fv = load i64, ptr %reg_x30, align 8
+  %fl = getelementptr inbounds i8, ptr %c, i64 240
+  store i64 %fv, ptr %fl, align 8
+  call void @lifted_leaf_with_alloca_and_trace(ptr %c)
+  br label %exit_ret
+exit_ret:
+  call void @aot_so_trace_fn_exit(ptr %c, i64 65532)
+  ret void
+}
+)IR";
+
+    llvm::LLVMContext Ctx;
+    auto M = parseIR(Ctx, kIR);
+    mali_bionic::AArch64OptPassConfig cfg;
+    cfg.enable_nzcv_fusion = false;
+    cfg.enable_lr_elision = true;
+    cfg.enable_tail_call_devirt = false;
+
+    mali_bionic::AArch64OptPassStats stats{};
+    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    assert(rc == 0);
+    assert(stats.link_register_stores_elided == 1);
+
+    std::string out = printIR(*M);
+    assert(out.find("store i64 %fv, ptr %fl") == std::string::npos);
+    std::printf("[PASS] testLinkRegisterElisionLiftedAllocaAndTrace (elided=%d)\n",
+                stats.link_register_stores_elided);
+}
+
 int main() {
     testNzcvPredicateFusion();
     testLinkRegisterElision();
+    testLinkRegisterElisionLiftedAllocaAndTrace();
     testTailCallDevirtualization();
     std::printf("[PASS] test_lowering_passes\n");
     return 0;

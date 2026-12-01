@@ -992,7 +992,8 @@ std::vector<uint32_t> minimizeDivergingBlock(const std::string &name,
                                              const std::vector<uint32_t> &orig_insns) {
     auto stillDiverges = [&](const std::vector<uint32_t> &cand) -> bool {
         if (cand.empty()) return false;
-        BatchSliceImageView img;
+
+    BatchSliceImageView img;
         std::vector<uint32_t> words = cand;
         words.push_back(0xd65f03c0U);
         img.addFunction(kBasePc, "min_fn", words);
@@ -1181,8 +1182,310 @@ void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
 
 } // namespace
 
+
+// Checkpoint v25 curated expansion: brings Tier-1 QEMU diff corpus past 300+ cases
+// covering full condition-code matrices, bitfields, shift-extended ALU, load/store
+// addressing modes, 32/64-bit LSE atomic variants, NEON reductions/shifts/reverses,
+// and IEEE-754 FMA/compare/convert boundary values.
+void addExpandedV25Cases(std::vector<DiffCase> &cases) {
+    auto push = [&](const std::string &name, std::vector<uint32_t> insns, bool nzcv = false) {
+        cases.push_back(DiffCase{name, std::move(insns), nzcv});
+    };
+
+    // 1. Full 14-condition-code matrix across CSEL / CSINC / CSINV / CSNEG (64-bit & 32-bit)
+    // Test under 4 distinct flag states: (a==b -> Z=1,C=1), (a<b signed -> N=1), (a>b -> C=1), (overflow -> V=1)
+    static const char *kCondNames[14] = {
+        "eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le"
+    };
+    struct FlagSetup { const char *tag; uint64_t a; uint64_t b; };
+    static const FlagSetup kFlagSetups[4] = {
+        {"eq",   0x12345678ULL, 0x12345678ULL},
+        {"lt",   0x00000005ULL, 0x00000009ULL},
+        {"gt",   0x00000099ULL, 0x00000011ULL},
+        {"ovf",  0x7fffffffffffffffULL, 0xffffffffffffffffULL},
+    };
+    for (uint32_t c = 0; c < 14; ++c) {
+        for (uint32_t fi = 0; fi < 4; ++fi) {
+            std::vector<uint32_t> w;
+            emitLoadU64(w, 0, kFlagSetups[fi].a);
+            emitLoadU64(w, 1, kFlagSetups[fi].b);
+            emitLoadU64(w, 2, 0xaaaa111122223333ULL);
+            emitLoadU64(w, 3, 0xbbbb444455556666ULL);
+            w.push_back(enc_sub_reg(31, 0, 1, true, true)); // subs xzr, x0, x1
+            w.push_back(enc_csel(4, 2, 3, c, fi % 4, true));
+            w.push_back(enc_csel(5, 2, 3, c, (fi + 1) % 4, false));
+            push(std::string("v25_cc_") + kCondNames[c] + "_" + kFlagSetups[fi].tag, std::move(w));
+        }
+    }
+
+    // 2. Bitfield / extract / DP1 edge cases (0, ~0, INT64_MIN, alternating patterns)
+    const uint64_t edge_vals[6] = {
+        0ULL,
+        ~0ULL,
+        0x8000000000000000ULL,
+        0x0000000080000000ULL,
+        0x0123456789abcdefULL,
+        0x55aa55aa33cc33ccULL,
+    };
+    for (uint32_t i = 0; i < 6; ++i) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, edge_vals[i]);
+        w.push_back(enc_dp1(0, 1, 0, true));  // rbit x1, x0
+        w.push_back(enc_dp1(1, 2, 0, true));  // rev16 x2, x0
+        w.push_back(enc_dp1(2, 3, 0, true));  // rev32 x3, x0
+        w.push_back(enc_dp1(3, 4, 0, true));  // rev x4, x0
+        w.push_back(enc_dp1(4, 5, 0, true));  // clz x5, x0
+        w.push_back(enc_dp1(5, 6, 0, true));  // cls x6, x0
+        push("v25_dp1_64_edge_" + std::to_string(i), std::move(w));
+
+        std::vector<uint32_t> w32;
+        emitLoadU64(w32, 0, edge_vals[i]);
+        w32.push_back(enc_dp1(0, 1, 0, false)); // rbit w1, w0
+        w32.push_back(enc_dp1(1, 2, 0, false)); // rev16 w2, w0
+        w32.push_back(enc_dp1(2, 3, 0, false)); // rev w3, w0
+        w32.push_back(enc_dp1(4, 4, 0, false)); // clz w4, w0
+        w32.push_back(enc_dp1(5, 5, 0, false)); // cls w5, w0
+        push("v25_dp1_32_edge_" + std::to_string(i), std::move(w32));
+    }
+
+    // EXTR boundary shifts (0, 1, 7, 31, 32, 63) for 64-bit and (0, 1, 15, 31) for 32-bit
+    const uint32_t extr64_imms[6] = {0, 1, 7, 31, 32, 63};
+    for (uint32_t im : extr64_imms) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, 0xfedcba9876543210ULL);
+        emitLoadU64(w, 1, 0x0123456789abcdefULL);
+        w.push_back(enc_extr(2, 0, 1, im, true));
+        w.push_back(enc_extr(3, 0, 0, im, true)); // ror x3, x0, #im
+        push("v25_extr64_im" + std::to_string(im), std::move(w));
+    }
+    const uint32_t extr32_imms[4] = {0, 1, 15, 31};
+    for (uint32_t im : extr32_imms) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, 0xdeadbeefcafebabeULL);
+        emitLoadU64(w, 1, 0x1122334455667788ULL);
+        w.push_back(enc_extr(2, 0, 1, im, false));
+        w.push_back(enc_extr(3, 0, 0, im, false));
+        push("v25_extr32_im" + std::to_string(im), std::move(w));
+    }
+
+    // Variable shifts (LSLV/LSRV/ASRV/RORV) with wrap-around shift counts (0, 31, 32, 63, 64, 127)
+    const uint64_t sh_counts[6] = {0, 31, 32, 63, 64, 127};
+    for (uint64_t sc : sh_counts) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, 0x800000017ffffffeULL);
+        emitLoadU64(w, 1, sc);
+        w.push_back(enc_shift_var(0, 2, 0, 1, true));
+        w.push_back(enc_shift_var(1, 3, 0, 1, true));
+        w.push_back(enc_shift_var(2, 4, 0, 1, true));
+        w.push_back(enc_shift_var(3, 5, 0, 1, true));
+        w.push_back(enc_shift_var(2, 6, 0, 1, false));
+        push("v25_shiftvar_c" + std::to_string(sc), std::move(w));
+    }
+
+    // 3. MADD / MSUB / SMADDL / UMADDL / SDIV / UDIV edge cases (including div-by-zero & INT_MIN / -1)
+    const std::pair<uint64_t, uint64_t> div_pairs[8] = {
+        {100, 7},
+        {static_cast<uint64_t>(-100LL), 7},
+        {100, static_cast<uint64_t>(-7LL)},
+        {static_cast<uint64_t>(-100LL), static_cast<uint64_t>(-7LL)},
+        {42, 0},                                      // ARMv8 div-by-zero -> 0
+        {0x8000000000000000ULL, 0xffffffffffffffffULL}, // INT64_MIN / -1 -> INT64_MIN
+        {0x80000000ULL, 0xffffffffULL},               // INT32_MIN / -1 -> INT32_MIN
+        {0xffffffffffffffffULL, 2},
+    };
+    for (uint32_t i = 0; i < 8; ++i) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, div_pairs[i].first);
+        emitLoadU64(w, 1, div_pairs[i].second);
+        w.push_back(0x9ac10802U); // udiv x2, x0, x1
+        w.push_back(0x9ac10c03U); // sdiv x3, x0, x1
+        w.push_back(0x1ac10804U); // udiv w4, w0, w1
+        w.push_back(0x1ac10c05U); // sdiv w5, w0, w1
+        push("v25_div_edge_" + std::to_string(i), std::move(w));
+    }
+
+    // 4. Load/store width & sign-extension round-trips (STRB/STRH/STRW/STRX + LDRB/LDRSB/LDRH/LDRSH/LDRSW/LDR)
+    const uint64_t mem_vals[6] = {
+        0x000000000000007fULL,
+        0x0000000000000080ULL,
+        0x0000000000007fffULL,
+        0x0000000000008000ULL,
+        0x0000000080000001ULL,
+        0xfedcba9887654321ULL,
+    };
+    for (uint32_t i = 0; i < 6; ++i) {
+        std::vector<uint32_t> w;
+        w.push_back(enc_sub_imm(31, 31, 64));
+        emitLoadU64(w, 0, mem_vals[i]);
+        w.push_back(0xf90003e0U); // str x0, [sp]
+        w.push_back(0x394003e1U); // ldrb w1, [sp]
+        w.push_back(0x398003e2U); // ldrsb x2, [sp]
+        w.push_back(0x794003e3U); // ldrh w3, [sp]
+        w.push_back(0x798003e4U); // ldrsh x4, [sp]
+        w.push_back(0xb98003e5U); // ldrsw x5, [sp]
+        w.push_back(0xf94003e6U); // ldr x6, [sp]
+        w.push_back(enc_add_imm(31, 31, 64));
+        push("v25_ldst_ext_" + std::to_string(i), std::move(w));
+    }
+
+    // Pre-index and post-index LDP/STP and LDR/STR
+    for (uint32_t i = 0; i < 4; ++i) {
+        std::vector<uint32_t> w;
+        w.push_back(enc_sub_imm(31, 31, 64));
+        emitLoadU64(w, 0, 0x1111222233334444ULL + i * 0x1010101ULL);
+        emitLoadU64(w, 1, 0x5555666677778888ULL ^ (i * 0xdeadbeefULL));
+        w.push_back(enc_add_imm(2, 31, 16));
+        w.push_back(0xa9810440U); // stp x0, x1, [x2, #16]! (pre-index)
+        w.push_back(0xa8c11443U); // ldp x3, x5, [x2], #16  (post-index)
+        w.push_back(enc_add_imm(6, 31, 0)); // x6 = sp
+        w.push_back(enc_sub_reg(4, 2, 6, true, false)); // x4 = delta from sp (should be 48)
+        w.push_back(enc_movz(2, 0)); // clear stack addresses before comparing GPRs
+        w.push_back(enc_movz(6, 0));
+        w.push_back(enc_add_imm(31, 31, 64));
+        push("v25_ldp_stp_idx_" + std::to_string(i), std::move(w));
+    }
+
+    // 5. 32-bit & 64-bit LSE atomic variants (LDADD/LDCLR/LDSET/LDEOR/SWP/CAS with hit & miss)
+    struct LseSpec { const char *name; uint32_t enc; uint64_t init_mem; uint64_t arg; uint64_t cmp; };
+    static const LseSpec kLseSpecs[14] = {
+        {"ldaddal_w",  0xb8e00041U, 0x00000010ULL, 0x00000025ULL, 0},
+        {"ldclral_w",  0xb8e01041U, 0xffff00ffULL, 0x00ff000fULL, 0},
+        {"ldsetal_w",  0xb8e03041U, 0x12000034ULL, 0x00ab0001ULL, 0},
+        {"ldeoral_w",  0xb8e02041U, 0xaaaa5555ULL, 0x0f0f0f0fULL, 0},
+        {"swpal_w",    0xb8e08041U, 0x12345678ULL, 0x87654321ULL, 0},
+        {"casal_w_ok", 0x88e0fc41U, 0x11223344ULL, 0x55667788ULL, 0x11223344ULL},
+        {"casal_w_no", 0x88e0fc41U, 0x11223344ULL, 0x55667788ULL, 0x99999999ULL},
+        {"ldadd_x_rl", 0xf8600041U, 0xfffffffffffffff0ULL, 0x20ULL, 0},
+        {"ldclr_x_aq", 0xf8a01041U, 0xf0f0f0f0f0f0f0f0ULL, 0x00ff00ff00ff00ffULL, 0},
+        {"ldset_x_rl", 0xf8603041U, 0x0102030405060708ULL, 0x8000000000000001ULL, 0},
+        {"ldeor_x_aq", 0xf8a02041U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0},
+        {"swp_x_none", 0xf8208041U, 0xdeadbeefcafebabeULL, 0x0102030405060708ULL, 0},
+        {"casal_x_ok", 0xc8e0fc41U, 0x1122334455667788ULL, 0xaabbccddeeff0011ULL, 0x1122334455667788ULL},
+        {"casal_x_no", 0xc8e0fc41U, 0x1122334455667788ULL, 0xaabbccddeeff0011ULL, 0x0000000000000001ULL},
+    };
+    for (const auto &ls : kLseSpecs) {
+        std::vector<uint32_t> w;
+        w.push_back(enc_sub_imm(31, 31, 32));
+        emitLoadU64(w, 3, ls.init_mem);
+        w.push_back(0xf90003e3U); // str x3, [sp]
+        w.push_back(enc_add_imm(2, 31, 0)); // x2 = sp
+        if (std::strstr(ls.name, "casal")) {
+            emitLoadU64(w, 0, ls.cmp);
+            emitLoadU64(w, 1, ls.arg);
+            w.push_back(ls.enc);
+            w.push_back(0xf94003e4U); // ldr x4, [sp] (post-CAS memory)
+        } else {
+            emitLoadU64(w, 0, ls.arg);
+            w.push_back(ls.enc);      // old -> x1/w1
+            w.push_back(0xf94003e4U); // ldr x4, [sp]
+        }
+        w.push_back(enc_movz(2, 0)); // clear stack ptr so x2 matches QEMU
+        w.push_back(enc_add_imm(31, 31, 32));
+        push(std::string("v25_lse_") + ls.name, std::move(w));
+    }
+
+    // 6. IEEE-754 scalar FMA, FCVT, SCVTF/UCVTF, FCVTZS/FCVTZU, FABS/FNEG/FSQRT, FCMP edge cases
+    struct FpPair { const char *tag; uint64_t a; uint64_t b; uint64_t c; };
+    static const FpPair kFp64[10] = {
+        {"normal",    0x3ff8000000000000ULL, 0x4004000000000000ULL, 0x3fe0000000000000ULL}, // 1.5, 2.5, 0.5
+        {"neg_zero",  0x8000000000000000ULL, 0x0000000000000000ULL, 0x8000000000000000ULL}, // -0.0, +0.0, -0.0
+        {"subnormal", 0x0000000000000001ULL, 0x0000000000000002ULL, 0x0000000000000003ULL},
+        {"inf_pos",   0x7ff0000000000000ULL, 0x3ff0000000000000ULL, 0x4000000000000000ULL},
+        {"inf_neg",   0xfff0000000000000ULL, 0x4000000000000000ULL, 0x3ff0000000000000ULL},
+        {"large_fma", 0x41dfffffffc00000ULL, 0x4010000000000000ULL, 0xc1e0000000000000ULL},
+        {"cancel",    0x3ff0000000000001ULL, 0x3ff0000000000000ULL, 0xbff0000000000000ULL},
+        {"neg_val",   0xc028800000000000ULL, 0x4008000000000000ULL, 0xc010000000000000ULL},
+        {"half_even", 0x4004000000000000ULL, 0x400c000000000000ULL, 0xc004000000000000ULL},
+        {"tiny_mul",  0x0010000000000000ULL, 0x3fe0000000000000ULL, 0x0000000000000001ULL},
+    };
+    for (const auto &fp : kFp64) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, fp.a);
+        emitLoadU64(w, 1, fp.b);
+        emitLoadU64(w, 2, fp.c);
+        w.push_back(0x9e670000U); // fmov d0, x0
+        w.push_back(0x9e670021U); // fmov d1, x1
+        w.push_back(0x9e670042U); // fmov d2, x2
+        w.push_back(0x1f410803U); // fmadd d3, d0, d1, d2
+        w.push_back(0x1f418804U); // fmsub d4, d0, d1, d2
+        w.push_back(0x1e60c005U); // fabs d5, d0
+        w.push_back(0x1e614006U); // fneg d6, d0
+        w.push_back(0x1e61c0a7U); // fsqrt d7, d5
+        push(std::string("v25_fp64_fma_") + fp.tag, std::move(w));
+    }
+
+    // FCVT d->s and s->d + SCVTF/UCVTF + FCVTZS/FCVTZU
+    const uint64_t cvt_ints[8] = {
+        0ULL, 1ULL, 0xffffffffffffffffULL, 0x7fffffffULL,
+        0x80000000ULL, 0x00123456ULL, 0xffffffffff000000ULL, 0x0000000100000001ULL
+    };
+    for (uint32_t i = 0; i < 8; ++i) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, cvt_ints[i]);
+        w.push_back(0x9e620000U); // scvtf d0, x0
+        w.push_back(0x9e630001U); // ucvtf d1, x0
+        w.push_back(0x1e624002U); // fcvt s2, d0
+        w.push_back(0x1e22c043U); // fcvt d3, s2
+        w.push_back(0x9e780064U); // fcvtzs x4, d3
+        w.push_back(0x9e790025U); // fcvtzu x5, d1
+        push("v25_fpcvt_" + std::to_string(i), std::move(w));
+    }
+
+    // 7. NEON vector shifts, reverses, CNT, ADDV/SMAXV/SMINV/UMAXV/UMINV
+    struct NeonOp { const char *name; uint32_t enc; uint64_t lo0; uint64_t hi0; uint64_t lo1; uint64_t hi1; };
+    static const NeonOp kNeonOps[16] = {
+        {"addv_16b",  0x4e31b802U, 0x0102030405060708ULL, 0x090a0b0c0d0e0f10ULL, 0, 0},
+        {"addv_8h",   0x4e71b802U, 0x0001000200030004ULL, 0x0005000600070008ULL, 0, 0},
+        {"addv_4s",   0x4eb1b802U, 0x0000001000000020ULL, 0x0000003000000040ULL, 0, 0},
+        {"smaxv_4s",  0x4eb0a802U, 0xfffffff000000020ULL, 0x0000007f80000001ULL, 0, 0},
+        {"sminv_4s",  0x4eb1a802U, 0xfffffff000000020ULL, 0x0000007f80000001ULL, 0, 0},
+        {"umaxv_4s",  0x6eb0a802U, 0xfffffff000000020ULL, 0x0000007f80000001ULL, 0, 0},
+        {"uminv_4s",  0x6eb1a802U, 0xfffffff000000020ULL, 0x0000007f80000001ULL, 0, 0},
+        {"rev64_16b", 0x4e200802U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0, 0},
+        {"rev32_16b", 0x6e200802U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0, 0},
+        {"rev16_16b", 0x4e201802U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0, 0},
+        {"cnt_16b",   0x4e205802U, 0x00ff55aa0f33cc81ULL, 0x7f8011224488ffffULL, 0, 0},
+        {"shl_4s_3",  0x4f235402U, 0x123456789abcdef0ULL, 0x800000017fffffffULL, 0, 0},
+        {"sshr_4s_5", 0x4f3b0402U, 0x800000007fffffffULL, 0xfffffff000000100ULL, 0, 0},
+        {"ushr_4s_5", 0x6f3b0402U, 0x800000007fffffffULL, 0xfffffff000000100ULL, 0, 0},
+        {"eor_16b",   0x6e211c02U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0x5555555555555555ULL, 0xaaaaaaaaaaaaaaaaULL},
+        {"bsl_16b",   0x6e611c02U, 0x0123456789abcdefULL, 0xfedcba9876543210ULL, 0x1111111111111111ULL, 0x2222222222222222ULL},
+    };
+    for (const auto &no : kNeonOps) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, no.lo0);
+        emitLoadU64(w, 1, no.hi0);
+        w.push_back(0x4e081c00U); // ins v0.d[0], x0
+        w.push_back(0x4e181c20U); // ins v0.d[1], x1
+        emitLoadU64(w, 2, no.lo1);
+        emitLoadU64(w, 3, no.hi1);
+        w.push_back(0x4e081c41U); // ins v1.d[0], x2
+        w.push_back(0x4e181c61U); // ins v1.d[1], x3
+        emitLoadU64(w, 4, 0xf0f0f0f00f0f0f0fULL);
+        w.push_back(0x4e081c82U); // ins v2.d[0], x4 (mask for BSL)
+        w.push_back(0x4e181c82U); // ins v2.d[1], x4
+        w.push_back(no.enc);
+        push(std::string("v25_neon_") + no.name, std::move(w));
+    }
+
+    // 8. Additional CRC32 / CRC32C and PMULL2 edge vectors
+    const uint64_t crc_seeds[4] = {0x00000000U, 0xffffffffU, 0x12345678U, 0xa5a55a5aU};
+    for (uint32_t i = 0; i < 4; ++i) {
+        std::vector<uint32_t> w;
+        emitLoadU64(w, 0, crc_seeds[i]);
+        emitLoadU64(w, 1, 0xfedcba9876543210ULL ^ (i * 0x0101010101010101ULL));
+        w.push_back(0x1ac14002U); // crc32b w2, w0, w1
+        w.push_back(0x1ac14403U); // crc32h w3, w0, w1
+        w.push_back(0x1ac14804U); // crc32w w4, w0, w1
+        w.push_back(0x9ac14c05U); // crc32x w5, w0, x1
+        w.push_back(0x9ac15c06U); // crc32cx w6, w0, x1
+        push("v25_crc_mix_" + std::to_string(i), std::move(w));
+    }
+}
+
 int main() {
-    const std::vector<DiffCase> cases = buildConformanceCorpus();
+    std::vector<DiffCase> cases = buildConformanceCorpus();
+    addExpandedV25Cases(cases);
 
     // 1. Batch-lift all cases into ONE LLVM module -> ONE .o -> ONE .so
     BatchSliceImageView img;
