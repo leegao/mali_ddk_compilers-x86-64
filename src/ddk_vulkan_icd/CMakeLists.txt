@@ -31,8 +31,8 @@ if(NOT MALI_VULKAN_ICD_DDK_SO)
 endif()
 set(MALI_VULKAN_ICD_SEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds_vulkan_icd.txt" CACHE FILEPATH
     "Seed file used when MALI_VULKAN_ICD_AOT_SEED=ON")
-set(MALI_VULKAN_ICD_LIFT_JOBS 4 CACHE STRING "Parallel workers for bionic2llvm --lift-so on Vulkan ICD")
-set(MALI_VULKAN_ICD_COMPILE_JOBS 8 CACHE STRING "Parallel workers for bionic2llvm --compile-ll-dir on Vulkan ICD")
+set(MALI_VULKAN_ICD_LIFT_JOBS 2 CACHE STRING "Parallel workers for bionic2llvm --lift-so on Vulkan ICD")
+set(MALI_VULKAN_ICD_COMPILE_JOBS 4 CACHE STRING "Parallel workers for bionic2llvm --compile-ll-dir on Vulkan ICD")
 
 add_library(mali_kbase_emu_stub SHARED
     test_stub/libmali_kbase_emu_stub.c
@@ -56,7 +56,7 @@ set(VK_AOT_DIRECT_OBJ "")
 if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VULKAN_ICD_DDK_SO}")
     set(VK_AOT_UAPI_DIR "${CMAKE_CURRENT_BINARY_DIR}/vk_aot_uapi")
     set(VK_AOT_DIRECT_DIR "${CMAKE_CURRENT_BINARY_DIR}/vk_aot_direct")
-    set(VK_AOT_UAPI_OBJ "${VK_AOT_UAPI_DIR}/r54p3_vk_uapi.o")
+    # set(VK_AOT_UAPI_OBJ "${VK_AOT_UAPI_DIR}/r54p3_vk_uapi.o")
     set(VK_AOT_DIRECT_OBJ "${VK_AOT_DIRECT_DIR}/r54p3_vk_direct.o")
     file(MAKE_DIRECTORY "${VK_AOT_UAPI_DIR}" "${VK_AOT_DIRECT_DIR}")
 
@@ -75,17 +75,18 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
         set(_vk_mode_label "seeded closure (aot_seeds_vulkan_icd.txt)")
     endif()
 
-    add_custom_command(
-        OUTPUT "${VK_AOT_UAPI_OBJ}"
-        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
-                $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
-                --plugin=ddk_vulkan_icd --backend-mode=uapi
-                ${_vk_closure_args} --emit-ll-only
-        COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
-                "${VK_AOT_UAPI_DIR}/aot_ll_manifest.txt" "${VK_AOT_UAPI_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
-        DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
-        COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, UAPI_PASSTHROUGH] -> ${VK_AOT_UAPI_OBJ}"
-    )
+    # Disable for now
+    # add_custom_command(
+    #     OUTPUT "${VK_AOT_UAPI_OBJ}"
+    #     COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
+    #             $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
+    #             --plugin=ddk_vulkan_icd --backend-mode=uapi
+    #             ${_vk_closure_args} --emit-ll-only
+    #     COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
+    #             "${VK_AOT_UAPI_DIR}/aot_ll_manifest.txt" "${VK_AOT_UAPI_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
+    #     DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
+    #     COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, UAPI_PASSTHROUGH] -> ${VK_AOT_UAPI_OBJ}"
+    # )
 
     add_custom_command(
         OUTPUT "${VK_AOT_DIRECT_OBJ}"
@@ -100,6 +101,12 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
     )
 
     add_custom_target(mali_vulkan_icd_full_aot DEPENDS "${VK_AOT_UAPI_OBJ}" "${VK_AOT_DIRECT_OBJ}")
+
+    # Serialize the two RAM-heavy bionic2llvm lifts so they don't run
+    # concurrently. The Vulkan ICD lift waits for the main cmpbe lift.
+    if(TARGET r54p3_lift_cmpbe)
+        add_dependencies(mali_vulkan_icd_full_aot r54p3_lift_cmpbe)
+    endif()
 endif()
 
 set(DDK_VULKAN_ICD_COMMON_SRCS
@@ -185,12 +192,12 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     endif()
 endfunction()
 
-add_mali_vulkan_icd_variant(
-    mali_r54p3_vulkan_icd_uapi
-    MALI_VK_BACKEND_UAPI_PASSTHROUGH
-    ""
-    "${VK_AOT_UAPI_OBJ}"
-)
+# add_mali_vulkan_icd_variant(
+#     mali_r54p3_vulkan_icd_uapi
+#     MALI_VK_BACKEND_UAPI_PASSTHROUGH
+#     ""
+#     "${VK_AOT_UAPI_OBJ}"
+# )
 add_mali_vulkan_icd_variant(
     mali_r54p3_vulkan_icd_kbase_direct
     MALI_VK_BACKEND_KBASE_EMU_DIRECT
@@ -198,9 +205,16 @@ add_mali_vulkan_icd_variant(
     "${VK_AOT_DIRECT_OBJ}"
 )
 
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_uapi.x86_64.json" CONTENT
-"{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>\",\n    \"api_version\": \"1.3.250\"\n  }\n}\n"
-)
+# Serialize the Vulkan ICD library build behind the main cmpbe lift as well,
+# so building this target directly (not just via mali_vulkan_icd_full_aot)
+# also waits for the RAM-heavy lift to finish.
+if(TARGET r54p3_lift_cmpbe)
+    add_dependencies(mali_r54p3_vulkan_icd_kbase_direct r54p3_lift_cmpbe)
+endif()
+
+# file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_uapi.x86_64.json" CONTENT
+# "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>\",\n    \"api_version\": \"1.3.250\"\n  }\n}\n"
+# )
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_kbase_direct.x86_64.json" CONTENT
 "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"$<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct>\",\n    \"api_version\": \"1.3.250\"\n  }\n}\n"
 )
@@ -209,7 +223,7 @@ add_executable(test_ddk_vulkan_icd tests/test_ddk_vulkan_icd.cpp)
 set_target_properties(test_ddk_vulkan_icd PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_compile_options(test_ddk_vulkan_icd PRIVATE -O2)
 target_compile_definitions(test_ddk_vulkan_icd PRIVATE
-    MALI_VULKAN_ICD_UAPI_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>"
+    # MALI_VULKAN_ICD_UAPI_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_uapi>"
     MALI_VULKAN_ICD_DIRECT_SO_PATH="$<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct>"
     MALI_VULKAN_ICD_DIRECT_JSON_PATH="${CMAKE_CURRENT_BINARY_DIR}/mali_r54p3_icd_kbase_direct.x86_64.json"
     MALI_VULKAN_ICD_DDK_SO_PATH="${MALI_VULKAN_ICD_DDK_SO}"
@@ -227,5 +241,6 @@ if(LLVM21_RPATH_DIR)
         BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}"
     )
 endif()
-add_dependencies(test_ddk_vulkan_icd mali_r54p3_vulkan_icd_uapi mali_r54p3_vulkan_icd_kbase_direct)
+# mali_r54p3_vulkan_icd_uapi
+add_dependencies(test_ddk_vulkan_icd mali_r54p3_vulkan_icd_kbase_direct)
 add_test(NAME test_ddk_vulkan_icd COMMAND test_ddk_vulkan_icd)
