@@ -1421,15 +1421,28 @@ extern "C" int mali_kbase_stub_rt_is_mali_fd(int fd) {
     return ok;
 }
 
+/* Writes the 128-byte AArch64 Bionic `struct stat` layout (NOT host x86-64 glibc 144-byte `struct stat`):
+ *   +16: uint32_t st_mode  = S_IFCHR | 0666
+ *   +20: uint32_t st_nlink = 1
+ *   +40: uint64_t st_rdev  = (10 << 8)
+ */
+static void write_aarch64_bionic_mali_stat(void *statbuf) {
+    uint8_t *st = static_cast<uint8_t *>(statbuf);
+    memset(st, 0, 128U);
+    uint32_t mode = static_cast<uint32_t>(S_IFCHR | 0666);
+    uint32_t nlink = 1U;
+    uint64_t rdev = (10ULL << 8);
+    memcpy(st + 16, &mode, sizeof(mode));
+    memcpy(st + 20, &nlink, sizeof(nlink));
+    memcpy(st + 40, &rdev, sizeof(rdev));
+}
+
 extern "C" int mali_kbase_stub_rt_fstat_mali(int fd, void *statbuf) {
     if (!statbuf || !mali_kbase_stub_rt_is_mali_fd(fd)) {
         errno = EBADF;
         return -1;
     }
-    struct stat *st = static_cast<struct stat *>(statbuf);
-    memset(st, 0, sizeof(*st));
-    st->st_mode = S_IFCHR | 0666;
-    st->st_rdev = 0x000A003CU;
+    write_aarch64_bionic_mali_stat(statbuf);
     return 0;
 }
 
@@ -1438,10 +1451,7 @@ extern "C" int mali_kbase_stub_rt_stat_mali(const char *path, void *statbuf) {
         errno = ENOENT;
         return -1;
     }
-    struct stat *st = static_cast<struct stat *>(statbuf);
-    memset(st, 0, sizeof(*st));
-    st->st_mode = S_IFCHR | 0666;
-    st->st_rdev = 0x000A003CU;
+    write_aarch64_bionic_mali_stat(statbuf);
     return 0;
 }
 

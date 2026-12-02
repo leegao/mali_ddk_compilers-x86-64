@@ -1922,9 +1922,24 @@ static void test_v41_csffw_metadata_and_backend_ops() {
 
     int mfd = ops->open_mali("/dev/mali0", O_RDWR, 0);
     VK_CHECK(mfd >= 0 && ops->is_mali_fd(mfd) == 1 && ops->is_mali_fd(-1) == 0);
-    struct stat sb{};
-    VK_CHECK(ops->fstat_mali(mfd, &sb) == 0 && S_ISCHR(sb.st_mode));
-    VK_CHECK(ops->stat_mali("/dev/mali0", &sb) == 0 && S_ISCHR(sb.st_mode));
+    // Verify exact 128-byte AArch64 Bionic struct stat layout (+16 st_mode, +20 st_nlink, +40 st_rdev)
+    // and ensure 16 trailing canary bytes are untouched (no 144-byte x86-64 struct stat overflow).
+    uint8_t aarch64_stat[128 + 16];
+    std::memset(aarch64_stat, 0xA5, sizeof(aarch64_stat));
+    VK_CHECK(ops->fstat_mali(mfd, aarch64_stat) == 0);
+    uint32_t st_mode = 0, st_nlink = 0;
+    uint64_t st_rdev = 0;
+    std::memcpy(&st_mode, aarch64_stat + 16, sizeof(st_mode));
+    std::memcpy(&st_nlink, aarch64_stat + 20, sizeof(st_nlink));
+    std::memcpy(&st_rdev, aarch64_stat + 40, sizeof(st_rdev));
+    VK_CHECK(S_ISCHR(st_mode) && st_nlink == 1U && st_rdev == (10ULL << 8));
+    for (size_t i = 128; i < sizeof(aarch64_stat); ++i) VK_CHECK(aarch64_stat[i] == 0xA5U);
+
+    std::memset(aarch64_stat, 0xA5, sizeof(aarch64_stat));
+    VK_CHECK(ops->stat_mali("/dev/mali0", aarch64_stat) == 0);
+    std::memcpy(&st_mode, aarch64_stat + 16, sizeof(st_mode));
+    VK_CHECK(S_ISCHR(st_mode));
+    for (size_t i = 128; i < sizeof(aarch64_stat); ++i) VK_CHECK(aarch64_stat[i] == 0xA5U);
     VK_CHECK(ops->access_mali("/dev/mali0", R_OK | W_OK) == 0);
     VK_CHECK(ops->access_mali("/nonexistent", R_OK) == -1);
     VK_CHECK(ops->close_mali(mfd) == 0);
