@@ -310,7 +310,7 @@ struct MaliAotGlobalRuntime {
             }
             if (ddk_prof.has_r54p3_icd_bss_init && mapper.base && mapper.image_size >= 0x03150000ULL) {
                 mali_bionic::MaliGpuDeviceProfile gpu_prof{};
-                gpu_prof.product_id = MALI_PROFILE_G615_CSF;
+                gpu_prof.product_id = 0xB883U;
                 int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
                 if (mfd >= 0) {
                     uint8_t tlv[2048]{};

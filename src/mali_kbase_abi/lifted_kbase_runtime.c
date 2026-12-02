@@ -10,6 +10,7 @@
  */
 #include "lifted_kbase_cpu.h"
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -42,7 +43,9 @@ static uint64_t ko_monotonic_ns(void) {
 }
 
 static uint32_t g_ko_env_debug_flags = 0;
-static bool g_ko_env_debug_checked = false;
+static pthread_once_t g_ko_debug_env_once = PTHREAD_ONCE_INIT;
+static pthread_once_t g_ko_images_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t g_ko_profile_mu = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_ko_profile_top_n = 0;
 
 #define LIFTED_KO_MAX_PROFILE_FUNCS 256U
@@ -72,9 +75,7 @@ static bool env_flag_on(const char *name) {
     return v && v[0] && strcmp(v, "0") != 0 && strcmp(v, "false") != 0;
 }
 
-static void ensure_ko_debug_env_initialized(void) {
-    if (g_ko_env_debug_checked) return;
-    g_ko_env_debug_checked = true;
+static void ensure_ko_debug_env_initialized_impl(void) {
     uint32_t flags = 0;
     const char *raw_mask = getenv("LIFTED_KO_DEBUG_FLAGS");
     if (!raw_mask || !raw_mask[0]) raw_mask = getenv("MALI_KO_DEBUG_FLAGS");
@@ -107,6 +108,10 @@ static void ensure_ko_debug_env_initialized(void) {
     g_ko_env_debug_flags = flags;
 }
 
+static void ensure_ko_debug_env_initialized(void) {
+    pthread_once(&g_ko_debug_env_once, ensure_ko_debug_env_initialized_impl);
+}
+
 void lifted_ko_set_debug_flags(LiftedKbaseCPU *cpu, uint32_t flags) {
     ensure_ko_debug_env_initialized();
     if (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) {
@@ -122,16 +127,21 @@ uint32_t lifted_ko_get_debug_flags(const LiftedKbaseCPU *cpu) {
 }
 
 void lifted_ko_reset_profile(void) {
+    pthread_mutex_lock(&g_ko_profile_mu);
     memset(g_ko_profile_table, 0, sizeof(g_ko_profile_table));
     g_ko_profile_count = 0;
+    pthread_mutex_unlock(&g_ko_profile_mu);
 }
 
 size_t lifted_ko_get_profile_entries(struct LiftedKoFnProfileEntry *out_entries, size_t max_entries) {
-    size_t n = (g_ko_profile_count < max_entries) ? g_ko_profile_count : max_entries;
+    pthread_mutex_lock(&g_ko_profile_mu);
+    size_t count = g_ko_profile_count;
+    size_t n = (count < max_entries) ? count : max_entries;
     if (out_entries && n > 0) {
         memcpy(out_entries, g_ko_profile_table, n * sizeof(struct LiftedKoFnProfileEntry));
     }
-    return g_ko_profile_count;
+    pthread_mutex_unlock(&g_ko_profile_mu);
+    return count;
 }
 
 static int cmp_ko_profile_desc(const void *a, const void *b) {
@@ -148,9 +158,13 @@ void lifted_ko_dump_profile(FILE *out) {
     if (!out) out = stderr;
     ensure_ko_debug_env_initialized();
     struct LiftedKoFnProfileEntry sorted[LIFTED_KO_MAX_PROFILE_FUNCS];
+    pthread_mutex_lock(&g_ko_profile_mu);
     size_t total = g_ko_profile_count < LIFTED_KO_MAX_PROFILE_FUNCS ? g_ko_profile_count : LIFTED_KO_MAX_PROFILE_FUNCS;
     if (total > 0) {
         memcpy(sorted, g_ko_profile_table, total * sizeof(struct LiftedKoFnProfileEntry));
+    }
+    pthread_mutex_unlock(&g_ko_profile_mu);
+    if (total > 0) {
         qsort(sorted, total, sizeof(struct LiftedKoFnProfileEntry), cmp_ko_profile_desc);
     }
     size_t show_n = total;
@@ -309,6 +323,7 @@ void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const cha
     }
 
     if (flags & LIFTED_KO_DEBUG_PROFILE_CALLS) {
+        pthread_mutex_lock(&g_ko_profile_mu);
         struct LiftedKoFnProfileEntry *target = NULL;
         for (size_t i = 0; i < g_ko_profile_count; ++i) {
             if (g_ko_profile_table[i].entry_pc == entry_pc &&
@@ -331,6 +346,7 @@ void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const cha
             target->total_exclusive_ns += excl_ns;
             if (elapsed_ns > target->max_ns) target->max_ns = elapsed_ns;
         }
+        pthread_mutex_unlock(&g_ko_profile_mu);
     }
 
     if (flags & LIFTED_KO_DEBUG_TRACE_CALLS) {
@@ -386,7 +402,7 @@ static void try_map_ko_image(struct MappedKoImage *img, const char *const *paths
     }
 }
 
-static void ensure_ko_images_mapped(void) {
+static void ensure_ko_images_mapped_impl(void) {
     static const char *const r44_paths[] = {
         "kernel/mali_kbase_mt6878_r44p1.ko",
         "kernel/mali_kbase_gs201_r47p0_csf_5_10_189.ko",
@@ -417,6 +433,10 @@ static void ensure_ko_images_mapped(void) {
     try_map_ko_image(&g_mapped_husky_r54p1, husky_paths, sizeof(husky_paths) / sizeof(husky_paths[0]));
     try_map_ko_image(&g_mapped_gs201_r47p0, gs201_paths, sizeof(gs201_paths) / sizeof(gs201_paths[0]));
     try_map_ko_image(&g_mapped_gs101_r47p0_jm, gs101_paths, sizeof(gs101_paths) / sizeof(gs101_paths[0]));
+}
+
+static void ensure_ko_images_mapped(void) {
+    pthread_once(&g_ko_images_once, ensure_ko_images_mapped_impl);
 }
 
 static const struct MappedKoImage *get_mapped_ko_by_id(uint32_t profile_id) {
@@ -570,6 +590,15 @@ int lifted_ko_heap_free(LiftedKbaseCPU *cpu, void *ptr) {
     memset(ptr, LIFTED_KO_POISON_FREE_BYTE, aligned_sz);
     cpu->ko.heap.free_count++;
     return 0;
+}
+
+bool lifted_ko_heap_reset_if_quiescent(LiftedKbaseCPU *cpu) {
+    if (!cpu) return false;
+    if (cpu->ko.heap.alloc_count == cpu->ko.heap.free_count && cpu->ko.heap.used > 0U) {
+        cpu->ko.heap.used = 0U;
+        return true;
+    }
+    return false;
 }
 
 bool lifted_ko_check_mem_access(LiftedKbaseCPU *cpu, const void *ptr, size_t sz, bool is_write) {

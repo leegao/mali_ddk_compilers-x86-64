@@ -42,7 +42,7 @@
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 
-#include "mali_csf_uapi_types.h"
+#include "mali_kbase_uapi.h"
 #include "valhall_spirv_lifter.h"
 #include "../mali_kbase_abi/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"

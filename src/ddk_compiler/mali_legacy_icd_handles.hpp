@@ -1,4 +1,24 @@
 #pragma once
+enum MaliGpuProfileId : uint32_t {
+    MALI_PROFILE_G76_JM   = 0x7212U,
+    MALI_PROFILE_G78_JM   = 0x9091U,
+    MALI_PROFILE_G615_CSF = 0xB883U,
+    MALI_PROFILE_G720_CSF = 0xC880U,
+    MALI_PROFILE_G925_CSF = 0xD880U,
+};
+
+struct MaliMfbdDescriptor {
+    uint32_t magic;
+    uint32_t width;
+    uint32_t height;
+    uint32_t sample_count;
+    uint32_t clear_color_rgba8;
+    float    clear_depth;
+    uint64_t color_rt0_gpu_va;
+    uint64_t depth_bo_gpu_va;
+    uint64_t tiler_heap_gpu_va;
+    uint64_t stats_bo_gpu_va;
+};
 
 // Quarantined legacy Vulkan ICD handle wrappers still referenced by
 // generated/mali_aot_forwarders_autogen.cpp and mali_compiler_runtime_core.cpp.

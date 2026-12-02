@@ -43,6 +43,15 @@ public:
         bool     dedicated; // true for >16 MiB single-block slabs (munmap on free)
     };
 
+    static GuestHeapAllocator& global() {
+        static GuestHeapAllocator* s_heap = []() {
+            auto* h = new GuestHeapAllocator();
+            (void)h->init(kDefaultBaseAddr, kDefaultSlabSize);
+            return h;
+        }();
+        return *s_heap;
+    }
+
     bool init(uint64_t preferred_base = kDefaultBaseAddr, size_t initial_slab_size = kDefaultSlabSize) {
         std::lock_guard<std::mutex> lk(mtx_);
         if (!slabs_.empty()) return true;

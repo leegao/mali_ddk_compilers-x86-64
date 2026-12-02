@@ -8,15 +8,16 @@ extern "C" {
 #endif
 
 /**
- * Canonical C ABI connecting lifted `ddk_vulkan_icd` to an external
- * `libmali_kbase_emu.{a,so}` backend (or a test-only CSF stub).
+ * Canonical C ABI connecting `mali_bionic_runtime`, `ddk_compiler`, and
+ * `ddk_vulkan_icd` to an external `libmali_kbase_emu.{a,so}` backend (or
+ * the in-repo test-only CSF stub).
  *
  * Build modes:
  *  - `MALI_VK_BACKEND_UAPI_PASSTHROUGH` (0): ICD emits standard POSIX/UAPI
  *    calls (`open`, `ioctl`, `mmap`, `munmap`, `poll`, `close`) expecting a
  *    client-specific runtime hook or `LD_PRELOAD` interposer.
  *  - `MALI_VK_BACKEND_KBASE_EMU_DIRECT` (1): ICD routes directly to the
- *    standardized `mali_kbase_backend_ops` vtable (defaulting to linked
+ *    standardized `MaliKbaseBackendOps` vtable (defaulting to linked
  *    `libmali_kbase_emu.{a,so}` symbols).
  */
 #define MALI_KBASE_BACKEND_ABI_VERSION 1U
@@ -38,8 +39,11 @@ typedef struct MaliKbaseBackendStats {
 } MaliKbaseBackendStats;
 
 /**
- * Function-pointer vtable implemented by an external `libmali_kbase_emu`
- * backend (or registered dynamically by a client host runtime).
+ * Single unified kbase/dmabuf/sync backend vtable consumed directly by
+ * `mali_bionic_runtime` (Bionic libc PLT dispatch) and `ddk_vulkan_icd`.
+ * Trailing optional hooks (`is_mali_fd`, `fstat_mali`, `stat_mali`,
+ * `access_mali`) may be NULL (defaulting to `fd >= 10000` and synthetic
+ * `/dev/mali0` char-device stat metadata).
  */
 typedef struct MaliKbaseBackendOps {
     uint32_t abi_version;
@@ -60,7 +64,19 @@ typedef struct MaliKbaseBackendOps {
 
     void (*get_stats)(MaliKbaseBackendStats *out_stats);
     void (*reset_stats)(void);
+
+    /* Optional Bionic libc syscall hooks (NULL -> bionic_runtime defaults). */
+    int (*is_mali_fd)(int fd);
+    int (*fstat_mali)(int fd, void *bionic_stat_buf);
+    int (*stat_mali)(const char *path, void *bionic_stat_buf);
+    int (*access_mali)(const char *path, int mode);
 } MaliKbaseBackendOps;
+
+/** Registers (or clears when NULL) the active Mali backend vtable in `mali_bionic_runtime`. */
+void mali_bionic_set_kbase_backend_ops(const MaliKbaseBackendOps *ops);
+
+/** Returns the currently registered Mali backend vtable in `mali_bionic_runtime`, or NULL. */
+const MaliKbaseBackendOps *mali_bionic_get_kbase_backend_ops(void);
 
 /** Direct C symbols exported by `libmali_kbase_emu.{a,so}` (or `libmali_kbase_emu_stub.so`). */
 int mali_kbase_backend_open(const char *path, int flags, unsigned int mode);

@@ -10,6 +10,10 @@ option(MALI_VULKAN_ICD_AOT_FULL
     "Lift the full 456-entrypoint Vulkan 1.3 closure via bionic2llvm --plugin=ddk_vulkan_icd into r54p3_vk_uapi.o and r54p3_vk_direct.o (no JIT)"
     OFF)
 
+option(MALI_VULKAN_ICD_ENABLE_TRACE
+    "Link mali_trace into Vulkan ICD so MALI_SO_DEBUG_FLAGS=8 exports Perfetto traces"
+    ON)
+
 option(MALI_VULKAN_ICD_AOT_SEED
     "Lift the compact panthor2kbase Vulkan ICD seed profile (aot_seeds_vulkan_icd.txt) into r54p3_vk_uapi.o and r54p3_vk_direct.o (fast CI/local with JIT fallback)"
     OFF)
@@ -48,7 +52,15 @@ target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/csf_emu"
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
+    "${CMAKE_SOURCE_DIR}/src/bionic_runtime/include"
 )
+if(TARGET lifted_kbase_abi)
+    target_link_libraries(mali_kbase_emu_stub PRIVATE lifted_kbase_abi)
+endif()
+if(DEFINED MALI_LIFTED_KO_TARGETS AND MALI_LIFTED_KO_TARGETS)
+    add_dependencies(mali_kbase_emu_stub lifted_ko_kernels)
+    target_compile_definitions(mali_kbase_emu_stub PRIVATE MALI_KBASE_STUB_HAS_LIFTED_KO=1)
+endif()
 
 set(VK_AOT_UAPI_OBJ "")
 set(VK_AOT_DIRECT_OBJ "")
@@ -178,6 +190,10 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
+    if(MALI_VULKAN_ICD_ENABLE_TRACE AND TARGET mali_trace)
+        target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_TRACE=1)
+        target_link_libraries(${target_name} PRIVATE mali_trace)
+    endif()
     target_link_libraries(${target_name} PRIVATE
         mali_bionic_runtime
         ${extra_link_libs}
@@ -236,6 +252,9 @@ target_link_libraries(test_ddk_vulkan_icd PRIVATE
     ${CMAKE_DL_LIBS}
     pthread
 )
+if(TARGET lifted_kbase_abi)
+    target_link_libraries(test_ddk_vulkan_icd PRIVATE lifted_kbase_abi)
+endif()
 if(LLVM21_RPATH_DIR)
     set_target_properties(test_ddk_vulkan_icd PROPERTIES
         BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}"

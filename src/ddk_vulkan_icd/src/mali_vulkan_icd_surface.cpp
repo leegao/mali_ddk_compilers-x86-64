@@ -1265,9 +1265,14 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
     return fn(&filtered, pAllocator, pInstance);
 }
 
-#if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
 std::once_flag g_auto_bootstrap_once;
 void ensureLiftedGuestAutoBootstrapped() {
+#if !(defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT)
+    const char *force_auto = std::getenv("MALI_VULKAN_ICD_AUTO_BOOTSTRAP");
+    if (!force_auto || force_auto[0] == '\0' || force_auto[0] == '0') {
+        return;
+    }
+#endif
     std::call_once(g_auto_bootstrap_once, []() {
         if (g_lifted_dispatch != nullptr) return;
         const char *ddk_path = std::getenv("MALI_VULKAN_ICD_DDK_SO");
@@ -1280,9 +1285,6 @@ void ensureLiftedGuestAutoBootstrapped() {
         }
     });
 }
-#else
-void ensureLiftedGuestAutoBootstrapped() {}
-#endif
 
 int32_t vk_icdNegotiateLoaderICDInterfaceVersion(uint32_t *pSupportedVersion) {
     ensureLiftedGuestAutoBootstrapped();
@@ -1528,6 +1530,10 @@ static void *const kForceLinkAotSoProfilerSyms[] = {
     reinterpret_cast<void *>(&g_aot_plt_table[0]),
     reinterpret_cast<void *>(&__mali_unhandled_plt_stub),
     reinterpret_cast<void *>(&aot_patch_plt_by_name),
+#if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
+    reinterpret_cast<void *>(&mali_trace_on_fn_enter),
+    reinterpret_cast<void *>(&mali_trace_on_fn_exit),
+#endif
 };
 
 } // extern "C"

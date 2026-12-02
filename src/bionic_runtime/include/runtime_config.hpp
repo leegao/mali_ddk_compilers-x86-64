@@ -47,6 +47,7 @@ struct RuntimeConfig {
 
     std::string driver_so_path;
     std::string libcpp_so_path;
+    std::string vk_trace_out;
 
     static bool envFlagOn(const char *name) {
         const char *v = std::getenv(name);
@@ -71,7 +72,7 @@ struct RuntimeConfig {
         cfg.icd_log = (icd && icd[0] && icd[0] != '0');
 
         if (const char *raw_mask = firstNonEmptyEnv("AOT_SO_DEBUG_FLAGS", "MALI_SO_DEBUG_FLAGS")) {
-            cfg.so_debug_flags |= static_cast<uint32_t>(std::strtoul(raw_mask, nullptr, 0)) & 0x7U;
+            cfg.so_debug_flags |= static_cast<uint32_t>(std::strtoul(raw_mask, nullptr, 0)) & 0xFU;
         }
         if (envFlagOn("AOT_SO_STACK_TRACE") || envFlagOn("AOT_SO_RECORD_STACKFRAMES") ||
             envFlagOn("MALI_SO_RECORD_STACKFRAMES") || envFlagOn("MALI_LIFTED_RECORD_STACKFRAMES")) {
@@ -145,6 +146,10 @@ struct RuntimeConfig {
         }
         if (const char *v = firstNonEmptyEnv("MALI_AOT_LIBCPP_SO")) {
             cfg.libcpp_so_path = v;
+        }
+        if (const char *v = firstNonEmptyEnv("MALI_VK_TRACE_OUT", "MALI_SO_TRACE_OUT")) {
+            cfg.vk_trace_out = v;
+            cfg.so_debug_flags |= 8U;
         }
 
         return cfg;

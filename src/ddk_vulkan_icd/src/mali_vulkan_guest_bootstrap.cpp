@@ -8,11 +8,20 @@
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "mali_ddk_r54p3_bss_seed.hpp"
 #include "mali_guest_image_mapper.hpp"
-#include "mali_bionic_kbase_hooks.h"
+#include "mali_kbase_backend_abi.h"
+#include "guest_heap_allocator.hpp"
+#include "aot_so_profiler.hpp"
 #include "plt_dispatch_registry.hpp"
 #include "runtime_config.hpp"
 #include "bionic_stub_dsl.hpp"
 #include "lifting/elf_callgraph.h"
+#if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
+#include "trace/trace_classifier.h"
+#include "trace/trace_emitters.h"
+#include "trace/trace_model.h"
+#include "trace/trace_recorder.h"
+#include <sys/stat.h>
+#endif
 
 #include <atomic>
 #include <cerrno>
@@ -58,33 +67,35 @@ __attribute__((weak)) void aot_unhandled_plt(AOTCPUState *cpu, uint64_t pc) {
 }
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_malloc(uint64_t size) {
-    void *p = std::calloc(1, size ? static_cast<size_t>(size) : 16U);
-    return reinterpret_cast<uint64_t>(p);
+    return GuestHeapAllocator::global().alloc(size ? static_cast<size_t>(size) : 16U, 16U);
 }
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_calloc(uint64_t n, uint64_t size) {
-    void *p = std::calloc(n ? static_cast<size_t>(n) : 1U, size ? static_cast<size_t>(size) : 1U);
-    return reinterpret_cast<uint64_t>(p);
+    return GuestHeapAllocator::global().calloc(n ? static_cast<size_t>(n) : 1U,
+                                               size ? static_cast<size_t>(size) : 1U);
 }
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_aligned_alloc(uint64_t size, uint64_t align) {
     size_t a = align < sizeof(void *) ? sizeof(void *) : static_cast<size_t>(align);
-    size_t s = size ? static_cast<size_t>(size) : 16U;
-    void *p = nullptr;
-    if (posix_memalign(&p, a, s) != 0) return 0;
-    if (p) std::memset(p, 0, s);
-    return reinterpret_cast<uint64_t>(p);
+    return GuestHeapAllocator::global().alloc(size ? static_cast<size_t>(size) : 16U, a);
 }
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
     if (ptr >= 0x400000000ULL && ptr < 0x600000000ULL) {
         return __mali_guest_malloc(size);
     }
+    if (ptr == 0 || GuestHeapAllocator::global().owns(ptr)) {
+        return GuestHeapAllocator::global().realloc(ptr, size ? static_cast<size_t>(size) : 16U);
+    }
     void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
     return reinterpret_cast<uint64_t>(p);
 }
 
 __attribute__((visibility("default"), weak)) void __mali_guest_free(uint64_t ptr) {
+    if (GuestHeapAllocator::global().owns(ptr)) {
+        GuestHeapAllocator::global().free(ptr);
+        return;
+    }
     if (ptr >= 0x10000ULL && (ptr < 0x400000000ULL || ptr >= 0x600000000ULL)) {
         std::free(reinterpret_cast<void *>(ptr));
     }
@@ -318,86 +329,52 @@ bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const mali_bion
     return mali_bionic::seedR54p3StaticBss(img_base, img_sz, gpu_prof, bss_off);
 }
 
-int vkKbaseIsMaliFd(int fd) { return fd >= 10000 ? 1 : 0; }
+#if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
+std::string g_vk_trace_out_dir;
+std::once_flag g_vk_trace_init_once;
+mali_trace::TraceClassifier g_vk_trace_classifier;
 
-int vkKbaseOpen(const char *path, int flags, unsigned int mode) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    if (!ops || !ops->open_mali) return -1;
-    int mfd = ops->open_mali(path, flags, mode);
-    if (pltTraceEnabled()) std::fprintf(stderr, "[vk_guest_mali] open('%s') -> fd=%d\n", path, mfd);
-    return mfd;
+void vkTraceFlushOnExit() {
+    auto &rec = mali_trace::TraceRecorder::instance();
+    if (!rec.is_active()) return;
+    rec.stop();
+    if (g_vk_trace_out_dir.empty()) return;
+    ::mkdir(g_vk_trace_out_dir.c_str(), 0755);
+    mali_trace::TraceRunMeta meta{};
+    meta.shader_path = "vk_icd";
+    meta.stage = "vulkan";
+    auto trace = mali_trace::TraceModelBuilder::build(rec, meta);
+    const std::string proto_bytes = mali_trace::emit_perfetto_protobuf(trace);
+    const std::string out_file = g_vk_trace_out_dir + "/trace.perfetto-trace";
+    std::ofstream ofs(out_file, std::ios::binary);
+    if (ofs) ofs.write(proto_bytes.data(), static_cast<std::streamsize>(proto_bytes.size()));
 }
 
-int vkKbaseClose(int fd) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->close_mali) ? ops->close_mali(fd) : ::close(fd);
+void maybeInitVkPerfettoTrace() {
+    const auto rcfg = mali_bionic::RuntimeConfig::fromEnvironment();
+    const bool want_trace = ((rcfg.so_debug_flags & AOT_SO_DEBUG_COMPILER_TRACE) != 0U) ||
+                            !rcfg.vk_trace_out.empty();
+    if (!want_trace) return;
+    std::call_once(g_vk_trace_init_once, [&]() {
+        g_vk_trace_out_dir = rcfg.vk_trace_out.empty() ? "/tmp/mali_vk_trace" : rcfg.vk_trace_out;
+        mali_trace::TraceConfig tcfg{};
+        tcfg.enabled = true;
+        tcfg.out_dir = g_vk_trace_out_dir;
+        tcfg.view_perfetto = true;
+        g_vk_trace_classifier.initialize({}, tcfg.include_regex);
+        mali_trace::TraceRecorder::instance().start(tcfg, &g_vk_trace_classifier, {});
+        aot_so_set_debug_flags(aot_so_get_debug_flags() | AOT_SO_DEBUG_COMPILER_TRACE);
+        std::atexit(vkTraceFlushOnExit);
+    });
 }
+#else
+void vkTraceFlushOnExit() {}
+void maybeInitVkPerfettoTrace() {}
+#endif
 
-int vkKbaseIoctl(int fd, unsigned long req, void *arg) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    if (!ops || !ops->ioctl_mali) return -1;
-    int rc = ops->ioctl_mali(fd, req, arg);
-    if (pltTraceEnabled()) std::fprintf(stderr, "[vk_guest_mali] ioctl(fd=%d, req=0x%lx) -> %d\n", fd, req, rc);
-    return rc;
+extern "C" void mali_vulkan_icd_flush_trace(void) {
+    vkTraceFlushOnExit();
 }
-
-void *vkKbaseMmap(void *addr, size_t len, int prot, int flags, int fd, int64_t off) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->mmap_mali) ? ops->mmap_mali(addr, len, prot, flags, fd, off) : MAP_FAILED;
-}
-
-int vkKbaseMunmap(void *addr, size_t len) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->munmap_mali) ? ops->munmap_mali(addr, len) : ::munmap(addr, len);
-}
-
-int vkKbasePoll(void *fds, unsigned long nfds, int timeout_ms) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->poll_mali) ? ops->poll_mali(fds, nfds, timeout_ms) : 0;
-}
-
-int64_t vkKbaseRead(int fd, void *buf, size_t count) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->read_mali) ? ops->read_mali(fd, buf, count) : 0;
-}
-
-uint64_t vkKbaseDmabufCreate(void) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->dmabuf_create_allocator) ? ops->dmabuf_create_allocator() : 0xD8A80001ULL;
-}
-
-int vkKbaseDmabufAlloc(uint64_t allocator, const char *heap, size_t len, unsigned int fd_flags, uint64_t heap_flags) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->dmabuf_alloc) ? ops->dmabuf_alloc(allocator, heap, len, fd_flags, heap_flags) : -1;
-}
-
-int vkKbaseSyncWait(int fd, int timeout_ms) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->sync_wait) ? ops->sync_wait(fd, timeout_ms) : 0;
-}
-
-int vkKbaseSyncMerge(const char *name, int fd1, int fd2) {
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    return (ops && ops->sync_merge) ? ops->sync_merge(name, fd1, fd2) : ::dup(fd1);
-}
-
-const MaliBionicKbaseHooks kVkKbaseHooks = {
-    vkKbaseIsMaliFd,
-    vkKbaseOpen,
-    vkKbaseClose,
-    vkKbaseIoctl,
-    vkKbaseMmap,
-    vkKbaseMunmap,
-    vkKbasePoll,
-    vkKbaseRead,
-    nullptr,
-    nullptr,
-    nullptr,
-    vkKbaseDmabufCreate,
-    vkKbaseDmabufAlloc,
-    vkKbaseSyncWait,
-    vkKbaseSyncMerge,
-};
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
 void dispatchLibcppPltSlot(size_t idx, AOTCPUState *cpu) {
@@ -485,6 +462,7 @@ int64_t mali_vulkan_icd_invoke_guest_fn(MaliVulkanLiftedGuestFn fn,
 int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
                                       MaliVulkanGuestBootstrapResult *out_res) {
     std::lock_guard<std::mutex> lk(g_bootstrap_mu);
+    maybeInitVkPerfettoTrace();
     if (g_bootstrap_done) {
         if (out_res) *out_res = g_cached_result;
         return g_cached_result.ok ? 0 : -1;
@@ -634,7 +612,8 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     configureVkJitSession(ddk_so_path);
     g_self_dl_handle = mali_bionic::JitFallbackSession::global().ensureSelfGlobal();
     mali_bionic_set_guest_dispatcher(&vkGuestEntryDispatcher);
-    mali_bionic_set_kbase_hooks(&kVkKbaseHooks);
+    mali_bionic_set_kbase_backend_ops(mali_vulkan_icd_active_backend_ops());
+    maybeInitVkPerfettoTrace();
 
     // Run lifted libc++_shared.so and libGLES_mali.so .init_array constructors under shared SIGSEGV guard.
     {

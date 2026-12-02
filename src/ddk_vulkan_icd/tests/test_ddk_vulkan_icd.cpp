@@ -29,6 +29,9 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
 #include "mali_kbase_backend_abi.h"
+#include "guest_heap_allocator.hpp"
+#include "lifted_kbase_cpu.h"
+#include <sys/stat.h>
 #include "mali_vulkan_icd_surface.h"
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_guest_bootstrap.h"
@@ -1595,6 +1598,194 @@ static void test_v38_phase_u4_bootstrap_and_plt_registry() {
     std::printf("[PASS] test_v38_phase_u4_bootstrap_and_plt_registry\n");
 }
 
+
+extern "C" void mali_kbase_stub_get_ko_abi_stats(uint32_t *out_abi_version,
+                                                 uint64_t *out_validations,
+                                                 uint64_t *out_rejections,
+                                                 uint64_t *out_heap_resets,
+                                                 uint32_t *out_has_lifted_ko);
+
+static void test_v39_phase_u5_unified_kbase_heap_and_trace() {
+    // Verify MaliKbaseBackendOps is directly registered without a MaliBionicKbaseHooks bridge.
+    const MaliKbaseBackendOps *ops = mali_kbase_backend_default_ops();
+    VK_CHECK(ops != nullptr);
+    mali_bionic_set_kbase_backend_ops(ops);
+    VK_CHECK(mali_bionic_get_kbase_backend_ops() == ops);
+
+    // Verify shared GuestHeapAllocator (0x800000000) is usable across compiler and ICD.
+    auto &heap = GuestHeapAllocator::global();
+    uint64_t p1 = heap.alloc(256, 64);
+    VK_CHECK(p1 != 0ULL);
+    VK_CHECK((p1 & 63U) == 0U);
+    VK_CHECK(heap.owns(p1));
+    heap.free(p1);
+
+    // Verify RuntimeConfig parses MALI_SO_DEBUG_FLAGS=8 (AOT_SO_DEBUG_COMPILER_TRACE) and MALI_VK_TRACE_OUT.
+    std::string trace_dir = "/tmp/mali_vk_u5_trace_test";
+    setenv("MALI_SO_DEBUG_FLAGS", "8", 1);
+    setenv("MALI_VK_TRACE_OUT", trace_dir.c_str(), 1);
+    auto cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+    VK_CHECK((cfg.so_debug_flags & 8U) == 8U);
+    VK_CHECK(cfg.vk_trace_out == trace_dir);
+
+    // Verify loading ICD with MALI_SO_DEBUG_FLAGS=8 exports a non-empty Perfetto trace file.
+    void *so = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(so != nullptr);
+    using GuestMallocFn = void *(*)(size_t);
+    using GuestFreeFn = void (*)(void *);
+    auto gmalloc = reinterpret_cast<GuestMallocFn>(dlsym(so, "__mali_guest_malloc"));
+    auto gfree = reinterpret_cast<GuestFreeFn>(dlsym(so, "__mali_guest_free"));
+    if (gmalloc && gfree) {
+        void *gp = gmalloc(128);
+        VK_CHECK(gp != nullptr);
+        gfree(gp);
+    }
+    using NegotiateFn = VkResult (*)(uint32_t *);
+    auto negotiate = reinterpret_cast<NegotiateFn>(dlsym(so, "vk_icdNegotiateLoaderICDInterfaceVersion"));
+    VK_CHECK(negotiate != nullptr);
+    uint32_t ver = 5;
+    VK_CHECK(negotiate(&ver) == VK_SUCCESS);
+
+    using InitGuestFn = int (*)(const char *, MaliVulkanGuestBootstrapResult *);
+    using FlushTraceFn = void (*)(void);
+    auto init_guest = reinterpret_cast<InitGuestFn>(dlsym(so, "mali_vulkan_icd_init_lifted_guest"));
+    auto flush_trace = reinterpret_cast<FlushTraceFn>(dlsym(so, "mali_vulkan_icd_flush_trace"));
+    VK_CHECK(init_guest != nullptr && flush_trace != nullptr);
+    MaliVulkanGuestBootstrapResult bres{};
+    VK_CHECK(init_guest(MALI_VULKAN_ICD_DDK_SO_PATH, &bres) == 0 && bres.ok);
+    flush_trace();
+
+    using GetProcFn = void *(*)(void *, const char *);
+    auto gipa = reinterpret_cast<GetProcFn>(dlsym(so, "vk_icdGetInstanceProcAddr"));
+    VK_CHECK(gipa != nullptr);
+    VK_CHECK(gipa(nullptr, "vkCreateInstance") != nullptr);
+    dlclose(so);
+
+    unsetenv("MALI_SO_DEBUG_FLAGS");
+    unsetenv("MALI_VK_TRACE_OUT");
+
+    std::string trace_file = trace_dir + "/trace.perfetto-trace";
+    struct stat st{};
+    VK_CHECK(stat(trace_file.c_str(), &st) == 0 && st.st_size > 0);
+
+    std::printf("[PASS] test_v39_phase_u5_unified_kbase_heap_and_trace\n");
+}
+
+static void test_v39_lifted_kbase_tier1_validators() {
+    // 1. Verify LiftedKbaseCPU ABI version and quiescent heap reset.
+    VK_CHECK(lifted_kbase_cpu_abi_version() == LIFTED_KBASE_CPU_ABI_VERSION);
+    LiftedKbaseCPU *cpu = static_cast<LiftedKbaseCPU *>(std::calloc(1, sizeof(LiftedKbaseCPU)));
+    VK_CHECK(cpu != nullptr);
+    lifted_kbase_cpu_init(cpu, nullptr, nullptr);
+
+    void *b1 = lifted_ko_heap_alloc(cpu, 64);
+    void *b2 = lifted_ko_heap_alloc(cpu, 128);
+    VK_CHECK(b1 != nullptr && b2 != nullptr);
+    VK_CHECK(cpu->ko.heap.used > 0U);
+    VK_CHECK(!lifted_ko_heap_reset_if_quiescent(cpu));
+    VK_CHECK(lifted_ko_heap_free(cpu, b1) == 0);
+    VK_CHECK(!lifted_ko_heap_reset_if_quiescent(cpu));
+    VK_CHECK(lifted_ko_heap_free(cpu, b2) == 0);
+    VK_CHECK(lifted_ko_heap_reset_if_quiescent(cpu));
+    VK_CHECK(cpu->ko.heap.used == 0U);
+    VK_CHECK(!lifted_ko_heap_reset_if_quiescent(cpu));
+    std::free(cpu);
+
+    // 2. Verify thread-safe concurrent profiling across 4 worker threads.
+    lifted_ko_reset_profile();
+    std::vector<std::thread> workers;
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([t]() {
+            LiftedKbaseCPU *tcpu = static_cast<LiftedKbaseCPU *>(std::calloc(1, sizeof(LiftedKbaseCPU)));
+            lifted_kbase_cpu_init(tcpu, nullptr, nullptr);
+            lifted_ko_set_debug_flags(tcpu, LIFTED_KO_DEBUG_PROFILE_CALLS);
+            for (int i = 0; i < 50; ++i) {
+                lifted_ko_trace_fn_enter(tcpu, KO_PROFILE_HUSKY_R54P1, "mt_probe_fn", 0x2000ULL + static_cast<uint64_t>(t));
+                lifted_ko_trace_fn_exit(tcpu, KO_PROFILE_HUSKY_R54P1, "mt_probe_fn", 0x2000ULL + static_cast<uint64_t>(t), 0);
+            }
+            std::free(tcpu);
+        });
+    }
+    for (auto &w : workers) w.join();
+    struct LiftedKoFnProfileEntry entries[16];
+    size_t n_entries = lifted_ko_get_profile_entries(entries, 16);
+    VK_CHECK(n_entries == 4U);
+    for (size_t i = 0; i < n_entries; ++i) {
+        VK_CHECK(entries[i].call_count == 50ULL);
+    }
+    lifted_ko_reset_profile();
+
+    // 3. Verify Tier 1 stub validators under MALI_KBASE_STUB_USE_LIFTED_KO=1.
+    mali_kbase_backend_reset_stats();
+    setenv("MALI_KBASE_STUB_USE_LIFTED_KO", "1", 1);
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 0);
+
+    // Valid GET_GPUPROPS exercises stub_tier1_parse_gpu_id.
+    struct kbase_ioctl_get_gpuprops gp{};
+    int gp_sz = mali_kbase_backend_ioctl(fd, KBASE_IOCTL_GET_GPUPROPS, &gp);
+    VK_CHECK(gp_sz > 0);
+
+    // Valid MEM_ALLOC_EX succeeds.
+    union kbase_ioctl_mem_alloc_ex ma_ok{};
+    ma_ok.in.va_pages = 4;
+    ma_ok.in.commit_pages = 4;
+    ma_ok.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_GPU_RD;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_ok) == 0);
+    VK_CHECK(ma_ok.out.gpu_va != 0ULL);
+
+    // Negative 1: commit_pages > va_pages -> -1 / EINVAL.
+    union kbase_ioctl_mem_alloc_ex ma_bad_sz{};
+    ma_bad_sz.in.va_pages = 2;
+    ma_bad_sz.in.commit_pages = 8;
+    ma_bad_sz.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_GPU_RD;
+    errno = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_bad_sz) == -1);
+    VK_CHECK(errno == EINVAL);
+
+    // Negative 2: conflicting BASE_MEM_COHERENT_SYSTEM | BASE_MEM_COHERENT_LOCAL -> -1 / EINVAL.
+    union kbase_ioctl_mem_alloc_ex ma_bad_coh{};
+    ma_bad_coh.in.va_pages = 4;
+    ma_bad_coh.in.commit_pages = 4;
+    ma_bad_coh.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_COHERENT_SYSTEM | BASE_MEM_COHERENT_LOCAL;
+    errno = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_bad_coh) == -1);
+    VK_CHECK(errno == EINVAL);
+
+    // Negative 3: BASE_MEM_GROW_ON_GPF with extension == 0 -> -1 / EINVAL.
+    union kbase_ioctl_mem_alloc_ex ma_bad_gpf{};
+    ma_bad_gpf.in.va_pages = 4;
+    ma_bad_gpf.in.commit_pages = 1;
+    ma_bad_gpf.in.extension = 0;
+    ma_bad_gpf.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_GROW_ON_GPF;
+    errno = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_bad_gpf) == -1);
+    VK_CHECK(errno == EINVAL);
+
+    // Negative 4: reserved upper flag bit (1ULL << 40) -> -1 / EINVAL.
+    union kbase_ioctl_mem_alloc_ex ma_bad_res{};
+    ma_bad_res.in.va_pages = 4;
+    ma_bad_res.in.commit_pages = 4;
+    ma_bad_res.in.flags = BASE_MEM_PROT_CPU_RD | (1ULL << 40);
+    errno = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_bad_res) == -1);
+    VK_CHECK(errno == EINVAL);
+
+    uint32_t abi_ver = 0, has_ko = 0;
+    uint64_t validations = 0, rejections = 0, heap_resets = 0;
+    mali_kbase_stub_get_ko_abi_stats(&abi_ver, &validations, &rejections, &heap_resets, &has_ko);
+    VK_CHECK(abi_ver == LIFTED_KBASE_CPU_ABI_VERSION);
+    VK_CHECK(validations == 6ULL);
+    VK_CHECK(rejections == 4ULL);
+
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+    unsetenv("MALI_KBASE_STUB_USE_LIFTED_KO");
+
+    std::printf("[PASS] test_v39_lifted_kbase_tier1_validators (abi=%u validations=%llu rejections=%llu has_ko=%u)\n",
+                abi_ver, static_cast<unsigned long long>(validations),
+                static_cast<unsigned long long>(rejections), has_ko);
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1627,5 +1818,7 @@ int main() {
     test_v37_unified_crash_handler_and_config();
     test_v38_jit_fallback_session_unification();
     test_v38_phase_u4_bootstrap_and_plt_registry();
+    test_v39_phase_u5_unified_kbase_heap_and_trace();
+    test_v39_lifted_kbase_tier1_validators();
     return 0;
 }

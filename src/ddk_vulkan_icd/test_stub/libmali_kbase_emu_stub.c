@@ -9,6 +9,7 @@
 #include "mali_kbase_backend_abi.h"
 #include "mali_kbase_uapi.h"
 #include "lifted_csffw.h"
+#include "lifted_kbase_cpu.h"
 #include <poll.h>
 #include <pthread.h>
 
@@ -65,6 +66,7 @@ typedef struct StubContext {
     StubMapping mappings[STUB_MAX_MAPPINGS];
     uint32_t mapping_count;
     int event_pipe[2];
+    LiftedKbaseCPU *ko_cpu;
 } StubContext;
 
 static StubContext g_ctxs[STUB_MAX_FDS];
@@ -78,6 +80,106 @@ static atomic_uint_fast64_t g_csf_queues = 0;
 static atomic_uint_fast64_t g_csf_groups = 0;
 static atomic_uint_fast64_t g_csf_kicks = 0;
 static atomic_uint_fast64_t g_csf_non_empty_kicks = 0;
+static atomic_uint_fast64_t g_ko_tier1_validations = 0;
+static atomic_uint_fast64_t g_ko_tier1_rejections = 0;
+static atomic_uint_fast64_t g_ko_heap_resets = 0;
+
+/* Weakly referenced lifted .ko Tier 1 leaf validators (resolved when kernel/*.ko objects are linked). */
+extern void lifted_ko_kbase_check_alloc_flags(LiftedKbaseCPU *cpu) __attribute__((weak));
+extern void lifted_ko_kbase_check_alloc_sizes(LiftedKbaseCPU *cpu) __attribute__((weak));
+extern void lifted_ko_kbase_gpuprops_parse_gpu_id(LiftedKbaseCPU *cpu) __attribute__((weak));
+
+static bool stub_use_lifted_ko(void) {
+    const char *v = getenv("MALI_KBASE_STUB_USE_LIFTED_KO");
+    return v && v[0] != '\0' && strcmp(v, "0") != 0 && strcmp(v, "false") != 0;
+}
+
+static void stub_kbase_shim_hook(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee) {
+    (void)cpu;
+    const char *trace = getenv("MALI_KBASE_STUB_TRACE");
+    if (trace && trace[0] != '\0' && trace[0] != '0') {
+        fprintf(stderr, "[kbase_emu_stub] lifted_ko shim %s::%s\n",
+                ko_profile ? ko_profile : "ko", callee ? callee : "<unknown>");
+    }
+}
+
+/* Tier 1 leaf validator for KBASE_IOCTL_MEM_ALLOC_EX (flags + sizes).
+ * Invokes lifted .ko functions when linked, otherwise enforces identical kbase rules
+ * while exercising the per-context LiftedKbaseCPU trace/profiler and heap lifecycle. */
+static int stub_tier1_validate_mem_alloc_ex(StubContext *ctx, union kbase_ioctl_mem_alloc_ex *ma) {
+    if (!ctx || !ctx->ko_cpu || !ma) return 0;
+    LiftedKbaseCPU *cpu = ctx->ko_cpu;
+    uint64_t flags = ma->in.flags;
+    uint64_t va_pages = ma->in.va_pages;
+    uint64_t commit_pages = ma->in.commit_pages;
+    uint64_t extension = ma->in.extension;
+
+    atomic_fetch_add(&g_ko_tier1_validations, 1);
+
+    if (lifted_ko_kbase_check_alloc_flags) {
+        cpu->cpu.x[0] = flags;
+        lifted_ko_kbase_check_alloc_flags(cpu);
+        if ((int64_t)cpu->cpu.x[0] == 0) {
+            atomic_fetch_add(&g_ko_tier1_rejections, 1);
+            errno = EINVAL;
+            return -1;
+        }
+    } else {
+        lifted_ko_trace_fn_enter(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_check_alloc_flags", 0x1000ULL);
+        bool ok = true;
+        if (flags == 0ULL) ok = false;
+        if ((flags & ~0x3FFFFFFFULL) != 0ULL) ok = false;
+        if ((flags & BASE_MEM_COHERENT_SYSTEM) && (flags & BASE_MEM_COHERENT_LOCAL)) ok = false;
+        if ((flags & BASE_MEM_GROW_ON_GPF) && extension == 0ULL) ok = false;
+        if (ok && (flags & BASE_MEM_CSF_EVENT)) {
+            ma->in.flags |= (BASE_MEM_SAME_VA | BASE_MEM_CACHED_CPU | BASE_MEM_COHERENT_SYSTEM);
+        }
+        lifted_ko_trace_fn_exit(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_check_alloc_flags", 0x1000ULL, ok ? 1 : 0);
+        if (!ok) {
+            atomic_fetch_add(&g_ko_tier1_rejections, 1);
+            errno = EINVAL;
+            return -1;
+        }
+    }
+
+    if (lifted_ko_kbase_check_alloc_sizes) {
+        cpu->cpu.x[0] = 0;
+        cpu->cpu.x[1] = extension;
+        cpu->cpu.x[2] = va_pages;
+        cpu->cpu.x[3] = commit_pages;
+        lifted_ko_kbase_check_alloc_sizes(cpu);
+        if ((int64_t)cpu->cpu.x[0] != 0) {
+            atomic_fetch_add(&g_ko_tier1_rejections, 1);
+            errno = EINVAL;
+            return -1;
+        }
+    } else {
+        lifted_ko_trace_fn_enter(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_check_alloc_sizes", 0x1100ULL);
+        bool ok = (va_pages > 0ULL) && (commit_pages <= va_pages);
+        lifted_ko_trace_fn_exit(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_check_alloc_sizes", 0x1100ULL, ok ? 0 : -EINVAL);
+        if (!ok) {
+            atomic_fetch_add(&g_ko_tier1_rejections, 1);
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static void stub_tier1_parse_gpu_id(StubContext *ctx, uint32_t raw_gpu_id) {
+    if (!ctx || !ctx->ko_cpu) return;
+    LiftedKbaseCPU *cpu = ctx->ko_cpu;
+    atomic_fetch_add(&g_ko_tier1_validations, 1);
+    if (lifted_ko_kbase_gpuprops_parse_gpu_id) {
+        cpu->cpu.x[0] = (uint64_t)(uintptr_t)&cpu->ko.dummy_global_page[0];
+        cpu->cpu.x[1] = raw_gpu_id;
+        lifted_ko_kbase_gpuprops_parse_gpu_id(cpu);
+    } else {
+        lifted_ko_trace_fn_enter(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_gpuprops_parse_gpu_id", 0x1200ULL);
+        uint32_t arch_major = (raw_gpu_id >> 28) & 0xFU;
+        lifted_ko_trace_fn_exit(cpu, KO_PROFILE_HUSKY_R54P1, "kbase_gpuprops_parse_gpu_id", 0x1200ULL, (int64_t)arch_major);
+    }
+}
 static atomic_uint_fast64_t g_last_csf_ring_nonzero_bytes = 0;
 static atomic_uint_fast64_t g_csf_nonzero_words = 0;
 static atomic_uint_fast64_t g_csf_move48_ops = 0;
@@ -435,6 +537,10 @@ int mali_kbase_backend_open(const char *path, int flags, unsigned int mode) {
                 g_ctxs[i].event_pipe[0] = -1;
                 g_ctxs[i].event_pipe[1] = -1;
             }
+            g_ctxs[i].ko_cpu = (LiftedKbaseCPU *)calloc(1, sizeof(LiftedKbaseCPU));
+            if (g_ctxs[i].ko_cpu) {
+                lifted_kbase_cpu_init(g_ctxs[i].ko_cpu, &g_ctxs[i], stub_kbase_shim_hook);
+            }
 
             if (stub_trace_enabled()) {
                 fprintf(stderr, "[kbase_emu_stub] open(\"%s\") -> fd=%d\n", path, STUB_FD_BASE + i);
@@ -465,6 +571,7 @@ int mali_kbase_backend_close(int fd) {
     ctx->mapping_count = 0;
     if (ctx->event_pipe[0] >= 0) { close(ctx->event_pipe[0]); ctx->event_pipe[0] = -1; }
     if (ctx->event_pipe[1] >= 0) { close(ctx->event_pipe[1]); ctx->event_pipe[1] = -1; }
+    if (ctx->ko_cpu) { free(ctx->ko_cpu); ctx->ko_cpu = NULL; }
     ctx->in_use = false;
     pthread_mutex_unlock(&g_stub_mu);
     if (stub_trace_enabled()) {
@@ -478,6 +585,10 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
 int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
     pthread_mutex_lock(&g_stub_mu);
     int rc = mali_kbase_backend_ioctl_locked(fd, req, arg);
+    StubContext *ctx = lookup_ctx(fd);
+    if (ctx && ctx->ko_cpu && lifted_ko_heap_reset_if_quiescent(ctx->ko_cpu)) {
+        atomic_fetch_add(&g_ko_heap_resets, 1);
+    }
     pthread_mutex_unlock(&g_stub_mu);
     return rc;
 }
@@ -510,6 +621,9 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
         return 0;
     }
     if (req == KBASE_IOCTL_GET_GPUPROPS || req == 0xc0108003UL) {
+        if (stub_use_lifted_ko()) {
+            stub_tier1_parse_gpu_id(ctx, 0xB8A20001U);
+        }
         struct kbase_ioctl_get_gpuprops *gp = (struct kbase_ioctl_get_gpuprops *)arg;
         size_t needed = serialize_stub_gpuprops(NULL, 0);
         if (gp->size == 0 || gp->buffer == 0) {
@@ -530,6 +644,11 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
     }
     if (req == KBASE_IOCTL_MEM_ALLOC_EX) {
         union kbase_ioctl_mem_alloc_ex *ma = (union kbase_ioctl_mem_alloc_ex *)arg;
+        if (stub_use_lifted_ko()) {
+            if (stub_tier1_validate_mem_alloc_ex(ctx, ma) != 0) {
+                return -1;
+            }
+        }
         uint64_t pages = ma->in.va_pages ? ma->in.va_pages : 1ULL;
         if (pages > 16384ULL) pages = 16384ULL;
         size_t sz = (size_t)(pages * 4096ULL);
@@ -1047,6 +1166,9 @@ void mali_kbase_backend_reset_stats(void) {
     atomic_store(&g_csf_groups, 0);
     atomic_store(&g_csf_kicks, 0);
     atomic_store(&g_csf_non_empty_kicks, 0);
+    atomic_store(&g_ko_tier1_validations, 0);
+    atomic_store(&g_ko_tier1_rejections, 0);
+    atomic_store(&g_ko_heap_resets, 0);
     atomic_store(&g_last_csf_ring_nonzero_bytes, 0);
     atomic_store(&g_csf_nonzero_words, 0);
     atomic_store(&g_csf_move48_ops, 0);
@@ -1127,4 +1249,18 @@ void mali_kbase_stub_get_csf_graphics_stats(uint64_t *out_run_idvs_ops,
     if (out_run_compute_indirect_ops) *out_run_compute_indirect_ops = atomic_load(&g_csf_run_compute_indirect_ops);
     if (out_events_pushed) *out_events_pushed = atomic_load(&g_csf_events_pushed);
     if (out_events_read) *out_events_read = atomic_load(&g_csf_events_read);
+}
+
+void mali_kbase_stub_get_ko_abi_stats(uint32_t *out_abi_version,
+                                      uint64_t *out_validations,
+                                      uint64_t *out_rejections,
+                                      uint64_t *out_heap_resets,
+                                      uint32_t *out_has_lifted_ko) {
+    if (out_abi_version) *out_abi_version = lifted_kbase_cpu_abi_version();
+    if (out_validations) *out_validations = atomic_load(&g_ko_tier1_validations);
+    if (out_rejections) *out_rejections = atomic_load(&g_ko_tier1_rejections);
+    if (out_heap_resets) *out_heap_resets = atomic_load(&g_ko_heap_resets);
+    if (out_has_lifted_ko) {
+        *out_has_lifted_ko = (lifted_ko_kbase_check_alloc_flags != NULL) ? 1U : 0U;
+    }
 }

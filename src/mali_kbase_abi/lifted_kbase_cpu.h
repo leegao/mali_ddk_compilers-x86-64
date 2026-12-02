@@ -219,6 +219,7 @@ size_t lifted_ko_get_profile_entries(struct LiftedKoFnProfileEntry *out_entries,
 void lifted_ko_dump_profile(FILE *out);
 void *lifted_ko_heap_alloc(LiftedKbaseCPU *cpu, size_t sz);
 int lifted_ko_heap_free(LiftedKbaseCPU *cpu, void *ptr);
+bool lifted_ko_heap_reset_if_quiescent(LiftedKbaseCPU *cpu);
 bool lifted_ko_check_mem_access(LiftedKbaseCPU *cpu, const void *ptr, size_t sz, bool is_write);
 void lifted_ko_print_stacktrace(LiftedKbaseCPU *cpu, const char *reason, const struct LiftedKoHeapBlockHdr *hdr);
 const void *lifted_ko_rodata_ptr(LiftedKbaseCPU *cpu, const char *ko_profile, uint32_t rodata_offset, const void *fallback_slice);

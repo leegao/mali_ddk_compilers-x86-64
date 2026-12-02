@@ -1,5 +1,5 @@
 #include "mali_icd_internal.h"
-#include "mali_bionic_kbase_hooks.h"
+#include "mali_bionic_runtime_abi.h"
 
 #include <cstdarg>
 #include <cstdio>

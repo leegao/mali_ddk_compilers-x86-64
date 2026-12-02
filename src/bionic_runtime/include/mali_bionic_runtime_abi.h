@@ -171,6 +171,12 @@ void mali_bionic_cxa_guard_abort(uint64_t guard_va);
  */
 int mali_bionic_dispatch_libcxx_sync_plt(const char *symbol_name, AOTCPUState *cpu);
 
+/** Formats an AAPCS64 va_list into dst (up to maxlen bytes, NUL-terminated). */
+size_t mali_bionic_format_aapcs64_vsnprintf(char *dst,
+                                            size_t maxlen,
+                                            const char *fmt,
+                                            const void *aapcs64_va_list);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,5 +1,5 @@
 #include "mali_bionic_runtime_abi.h"
-#include "mali_bionic_kbase_hooks.h"
+#include "mali_kbase_backend_abi.h"
 #include "bionic_stub_dsl.hpp"
 
 #include <algorithm>
@@ -58,13 +58,13 @@ namespace {
 
 constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
 
-std::atomic<const MaliBionicKbaseHooks *> g_kbase_hooks{nullptr};
+std::atomic<const MaliKbaseBackendOps *> g_kbase_hooks{nullptr};
 
 bool isValidGuestPtr(uint64_t addr) {
     return addr >= 0x10000ULL && addr < 0x0000800000000000ULL;
 }
 
-bool isMaliFd(const MaliBionicKbaseHooks *hooks, int fd) {
+bool isMaliFd(const MaliKbaseBackendOps *hooks, int fd) {
     if (hooks && hooks->is_mali_fd) return hooks->is_mali_fd(fd) != 0;
     return fd >= 10000;
 }
@@ -418,7 +418,7 @@ void stub_open_impl(AOTCPUState *cpu, bool is_openat) {
     const char *path = reinterpret_cast<const char *>(is_openat ? cpu->x[1] : cpu->x[0]);
     int flags = static_cast<int>(is_openat ? cpu->x[2] : cpu->x[1]);
     unsigned int mode = static_cast<unsigned int>(is_openat ? cpu->x[3] : cpu->x[2]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path)) && std::strstr(path, "mali") != nullptr) {
         if (hooks && hooks->open_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->open_mali(path, flags, mode)));
@@ -436,7 +436,7 @@ void stub_openat(AOTCPUState *cpu) { stub_open_impl(cpu, true); }
 
 void stub_close(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd) && hooks && hooks->close_mali) {
         cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->close_mali(fd)));
         return;
@@ -447,7 +447,7 @@ void stub_ioctl(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
     unsigned long req = static_cast<unsigned long>(cpu->x[1]);
     void *arg = reinterpret_cast<void *>(cpu->x[2]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd) && hooks && hooks->ioctl_mali) {
         cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->ioctl_mali(fd, req, arg)));
         return;
@@ -461,7 +461,7 @@ void stub_mmap(AOTCPUState *cpu) {
     int flags = static_cast<int>(cpu->x[3]);
     int fd = static_cast<int>(cpu->x[4]);
     int64_t off = static_cast<int64_t>(cpu->x[5]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd) && hooks && hooks->mmap_mali) {
         cpu->x[0] = reinterpret_cast<uint64_t>(hooks->mmap_mali(addr, len, prot, flags, fd, off));
         return;
@@ -471,7 +471,7 @@ void stub_mmap(AOTCPUState *cpu) {
 void stub_munmap(AOTCPUState *cpu) {
     void *addr = reinterpret_cast<void *>(cpu->x[0]);
     size_t len = static_cast<size_t>(cpu->x[1]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (hooks && hooks->munmap_mali) {
         cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->munmap_mali(addr, len)));
         return;
@@ -482,7 +482,7 @@ void stub_read(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
     void *buf = reinterpret_cast<void *>(cpu->x[1]);
     size_t cnt = static_cast<size_t>(cpu->x[2]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd) && hooks && hooks->read_mali) {
         int64_t r = isValidGuestPtr(cpu->x[1]) ? hooks->read_mali(fd, buf, cnt) : -1;
         cpu->x[0] = static_cast<uint64_t>(r);
@@ -495,7 +495,7 @@ void stub_write(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
     const void *buf = reinterpret_cast<const void *>(cpu->x[1]);
     size_t cnt = static_cast<size_t>(cpu->x[2]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     ssize_t r = (isValidGuestPtr(cpu->x[1]) && fd >= 0 && !isMaliFd(hooks, fd)) ? ::write(fd, buf, cnt) : static_cast<ssize_t>(cnt);
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
@@ -509,7 +509,7 @@ void stub_poll_impl(AOTCPUState *cpu, bool is_ppoll) {
         const auto *ts = reinterpret_cast<const struct timespec *>(cpu->x[2]);
         timeout_ms = static_cast<int>(ts->tv_sec * 1000 + ts->tv_nsec / 1000000);
     }
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (fds && isValidGuestPtr(cpu->x[0]) && nfds > 0 && nfds <= 64) {
         bool has_mali_fd = false;
         for (nfds_t i = 0; i < nfds; ++i) {
@@ -539,13 +539,13 @@ void stub_ppoll(AOTCPUState *cpu) { stub_poll_impl(cpu, true); }
 
 void stub_fcntl(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd)) { cpu->x[0] = 0; return; }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(::fcntl(fd, static_cast<int>(cpu->x[1]), cpu->x[2])));
 }
 void stub_lseek(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     off_t r = isMaliFd(hooks, fd) ? static_cast<off_t>(-1) : ::lseek(fd, static_cast<off_t>(cpu->x[1]), static_cast<int>(cpu->x[2]));
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
@@ -558,7 +558,7 @@ void stub_readlink(AOTCPUState *cpu) {
 void stub_fstat(AOTCPUState *cpu) {
     int fd = static_cast<int>(cpu->x[0]);
     uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (isMaliFd(hooks, fd) && st && isValidGuestPtr(cpu->x[1])) {
         if (hooks && hooks->fstat_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->fstat_mali(fd, st)));
@@ -573,7 +573,7 @@ void stub_fstat(AOTCPUState *cpu) {
 void stub_stat(AOTCPUState *cpu) {
     const char *p = reinterpret_cast<const char *>(cpu->x[0]);
     uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (p && isValidGuestPtr(cpu->x[0]) && std::strstr(p, "mali") != nullptr && st && isValidGuestPtr(cpu->x[1])) {
         if (hooks && hooks->stat_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->stat_mali(p, st)));
@@ -587,7 +587,7 @@ void stub_stat(AOTCPUState *cpu) {
 }
 void stub_access(AOTCPUState *cpu) {
     const char *path = reinterpret_cast<const char *>(cpu->x[0]);
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (path && isValidGuestPtr(cpu->x[0]) && std::strstr(path, "mali") != nullptr) {
         if (hooks && hooks->access_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->access_mali(path, static_cast<int>(cpu->x[1]))));
@@ -613,11 +613,11 @@ void stub_gettimeofday(AOTCPUState *cpu) {
     cpu->x[0] = isValidGuestPtr(cpu->x[0]) ? static_cast<uint64_t>(::gettimeofday(tv, nullptr)) : 0ULL;
 }
 void stub_dmabuf_create(AOTCPUState *cpu) {
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
-    cpu->x[0] = (hooks && hooks->dmabuf_create) ? hooks->dmabuf_create() : 0xD8A80001ULL;
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    cpu->x[0] = (hooks && hooks->dmabuf_create_allocator) ? hooks->dmabuf_create_allocator() : 0xD8A80001ULL;
 }
 void stub_dmabuf_alloc(AOTCPUState *cpu) {
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     if (hooks && hooks->dmabuf_alloc) {
         cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->dmabuf_alloc(
             cpu->x[0], reinterpret_cast<const char *>(cpu->x[1]), static_cast<size_t>(cpu->x[2]),
@@ -627,12 +627,12 @@ void stub_dmabuf_alloc(AOTCPUState *cpu) {
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
 }
 void stub_sync_wait(AOTCPUState *cpu) {
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     int r = (hooks && hooks->sync_wait) ? hooks->sync_wait(static_cast<int>(cpu->x[0]), static_cast<int>(cpu->x[1])) : 0;
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 void stub_sync_merge(AOTCPUState *cpu) {
-    const MaliBionicKbaseHooks *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
     int r = (hooks && hooks->sync_merge)
         ? hooks->sync_merge(reinterpret_cast<const char *>(cpu->x[0]), static_cast<int>(cpu->x[1]), static_cast<int>(cpu->x[2]))
         : ::dup(static_cast<int>(cpu->x[1]));
@@ -879,11 +879,11 @@ void registerUnifiedLibcStubsInto(BionicStubRegistry &reg) {
 
 extern "C" {
 
-void mali_bionic_set_kbase_hooks(const MaliBionicKbaseHooks *hooks) {
+void mali_bionic_set_kbase_backend_ops(const MaliKbaseBackendOps *hooks) {
     g_kbase_hooks.store(hooks, std::memory_order_release);
 }
 
-const MaliBionicKbaseHooks *mali_bionic_get_kbase_hooks(void) {
+const MaliKbaseBackendOps *mali_bionic_get_kbase_backend_ops(void) {
     return g_kbase_hooks.load(std::memory_order_acquire);
 }
 

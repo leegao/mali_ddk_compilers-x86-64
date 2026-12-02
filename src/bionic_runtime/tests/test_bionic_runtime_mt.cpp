@@ -14,7 +14,7 @@
 
 #include "bionic_stub_dsl.hpp"
 #include "mali_bionic_runtime_abi.h"
-#include "mali_bionic_kbase_hooks.h"
+#include "mali_kbase_backend_abi.h"
 #include "aot_debug_line.hpp"
 
 namespace {
