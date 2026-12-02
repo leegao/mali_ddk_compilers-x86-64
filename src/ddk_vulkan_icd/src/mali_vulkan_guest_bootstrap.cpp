@@ -2,17 +2,21 @@
 #include "mali_vulkan_guest_bootstrap.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
+#include "crash_diagnostics.hpp"
+#include "guest_image_bootstrap.hpp"
+#include "jit_fallback_session.hpp"
+#include "mali_aapcs64_auto_thunks.hpp"
 #include "mali_ddk_r54p3_bss_seed.hpp"
 #include "mali_guest_image_mapper.hpp"
 #include "mali_bionic_kbase_hooks.h"
+#include "plt_dispatch_registry.hpp"
+#include "runtime_config.hpp"
 #include "bionic_stub_dsl.hpp"
 #include "lifting/elf_callgraph.h"
 
 #include <atomic>
 #include <cerrno>
 #include <cinttypes>
-#include <csignal>
-#include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,13 +25,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
-#include <sys/ioctl.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
-#include <poll.h>
-#include <semaphore.h>
-#include <sys/eventfd.h>
-#include <sys/time.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -49,9 +47,6 @@ void libcpp_run_dt_init_array(AOTCPUState *cpu);
 #endif
 
 extern "C" {
-typedef void (*MaliVkPltFn)(AOTCPUState *cpu);
-extern MaliVkPltFn g_aot_plt_table[1024];
-
 const MaliKbaseBackendOps *mali_vulkan_icd_active_backend_ops(void);
 
 __attribute__((weak)) uint64_t aot_get_init_array_count(void) { return 0ULL; }
@@ -108,7 +103,7 @@ __attribute__((visibility("default"), weak)) void __mali_cxa_guard_abort(uint64_
 }
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-MaliVkPltFn g_libcpp_plt_table[LIBCPP_PLT_TABLE_COUNT > 0 ? LIBCPP_PLT_TABLE_COUNT : 1] = {};
+MaliAotPltFn g_libcpp_plt_table[LIBCPP_PLT_TABLE_COUNT > 0 ? LIBCPP_PLT_TABLE_COUNT : 1] = {};
 #endif
 }
 
@@ -116,16 +111,7 @@ namespace {
 
 constexpr uint64_t kGuestImageBase = 0x400000000ULL;
 constexpr uint64_t kLibcppImageBase = 0x500000000ULL;
-constexpr uint64_t kSynthPltVaBase = 0x600000000ULL;
 constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
-constexpr uint64_t kTlsDataBaseOffset = 0x100ULL;
-const char *g_guest_progname = "mali_vk_client";
-const char *g_aidl_allocator_desc = "android.hardware.graphics.allocator.IAllocator";
-constexpr size_t kBootstrapStackSize = 1024U * 1024U;
-constexpr size_t kBootstrapTlsSize = 65536U;
-constexpr uint64_t kTlsCanaryMagic = 0x544c5343414e4152ULL;
-constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
-constexpr size_t kMaxPltSlots = 1024U;
 constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
@@ -151,7 +137,7 @@ constexpr size_t kLibcppPltCount = LIBCPP_PLT_TABLE_COUNT;
 struct LibcppFuncExportDesc {
     const char *sym;
     uint64_t rva;
-    MaliVkPltFn fn;
+    MaliAotPltFn fn;
 };
 const LibcppFuncExportDesc kLibcppFuncExports[] = {
 #define LIBCPP_FUNC_EXPORT(sym, rva, fn) {sym, rva, &fn},
@@ -176,252 +162,48 @@ void *g_self_dl_handle = RTLD_DEFAULT;
 
 MaliVulkanGuestBootstrapResult g_cached_result{};
 std::unordered_map<std::string, MaliVulkanLiftedGuestFn> g_bound_guest_fns;
-std::unordered_map<std::string, MaliVkPltFn> g_libcpp_func_exports;
-std::unordered_map<std::string, uint64_t> g_libcpp_data_rvas;
-std::unordered_map<std::string, uint64_t> g_libcpp_func_rvas;
-std::string g_plt_slot_names[kMaxPltSlots];
-std::atomic<uint64_t> g_unhandled_plt_hits{0};
 std::atomic<uint64_t> g_unlifted_guest_hits{0};
 std::mutex g_unhandled_log_mu;
-std::unordered_set<std::string> g_unhandled_logged;
 std::unordered_set<uint64_t> g_unlifted_va_logged;
-std::mutex g_va_cache_mu;
-std::unordered_map<uint64_t, MaliVulkanLiftedGuestFn> g_resolved_va_cache;
 std::string g_detected_ddk_release;
 
-struct MaliDdkBssLayout {
-    const char *release_prefix;
-    uint64_t min_image_size;
-    uint64_t fmt_rodata_src;
-    uint64_t fmt_dst_scratch;
-    uint64_t fmt_table_bytes;
-    uint64_t fmt_max_bw_off;
-    uint64_t fmt_max_bh_off;
-    uint64_t fmt_max_layers_off;
-    uint64_t fmt_table_ptr_off;
-    uint64_t gpu_count_off;
-    uint64_t gpu_tbl_ptr_off;
-    uint64_t gpu_ready_flag_off;
-    uint64_t gpu_entry_ptr_off;
-    uint64_t ddebug_magic_off;
-    uint64_t ddebug_cfg_ptr1_off;
-    uint64_t ddebug_cfg_ptr2_off;
-    uint64_t gpu_entry_alias_off;
-    uint64_t kbase_page_shift_off;
-};
-
-constexpr MaliDdkBssLayout kKnownDdkBssLayouts[] = {
-    {
-        "r54p3-",
-        0x03150000ULL,
-        0x003ff0e0ULL,
-        0x03fd0000ULL,
-        0x3b48ULL,
-        0x0314158cULL,
-        0x03141590ULL,
-        0x03141594ULL,
-        0x031462a0ULL,
-        0x0314d170ULL,
-        0x0314d178ULL,
-        0x0314d180ULL,
-        0x0314d190ULL,
-        0x0314d1c0ULL,
-        0x0314d1c8ULL,
-        0x0314d1f0ULL,
-        0x0314d9d0ULL,
-        0x0313b940ULL,
-    },
-};
-
-std::string detectMaliDdkRelease(const std::vector<uint8_t> &elf_bytes) {
-    const uint8_t *d = elf_bytes.data();
-    const size_t n = elf_bytes.size();
-    for (size_t i = 0; i + 12 < n; ++i) {
-        if (d[i] == 'r' &&
-            d[i + 1] >= '3' && d[i + 1] <= '6' &&
-            d[i + 2] >= '0' && d[i + 2] <= '9' &&
-            d[i + 3] == 'p' &&
-            d[i + 4] >= '0' && d[i + 4] <= '9' &&
-            d[i + 5] == '-') {
-            if (i > 0 && d[i - 1] != 0 && d[i - 1] != ' ' && d[i - 1] != ':') continue;
-            size_t end = i + 6;
-            while (end < n && end < i + 24 &&
-                   ((d[end] >= '0' && d[end] <= '9') ||
-                    (d[end] >= 'a' && d[end] <= 'z') ||
-                    (d[end] >= 'A' && d[end] <= 'Z'))) {
-                end++;
-            }
-            if (end >= i + 10) {
-                return std::string(reinterpret_cast<const char *>(d + i), end - i);
-            }
-        }
-    }
-    return std::string();
-}
-
-const MaliDdkBssLayout *lookupDdkBssLayout(const std::string &release) {
-    for (const auto &layout : kKnownDdkBssLayouts) {
-        if (release.rfind(layout.release_prefix, 0) == 0) {
-            return &layout;
-        }
-    }
-    return nullptr;
-}
-uint64_t g_host_stack_chk_guard = kTlsCanaryMagic;
-
-sigjmp_buf g_ia_jmp_buf;
-volatile sig_atomic_t g_ia_guard_active = 0;
-
-void initArraySigsegvHandler(int /*sig*/) {
-    if (g_ia_guard_active) {
-        siglongjmp(g_ia_jmp_buf, 1);
-    }
-    std::signal(SIGSEGV, SIG_DFL);
-    std::raise(SIGSEGV);
-}
-
 bool pltTraceEnabled() {
-    const char *e1 = std::getenv("MALI_KBASE_STUB_TRACE");
-    const char *e2 = std::getenv("MALI_BIONIC_STUB_TRACE");
-    return (e1 && e1[0] == '1') || (e2 && e2[0] == '1');
+    return mali_bionic::RuntimeConfig::fromEnvironment().stub_trace;
 }
-
-
-#ifndef MALI_AOT_NO_JIT
-typedef int (*PFN_mali_jit_init_session_ex)(
-    const char *so_path,
-    const char *cache_dir,
-    const char *const *plt_slot_names,
-    size_t plt_slot_count,
-    const char *plt_table_name);
-typedef int (*PFN_mali_jit_compile_subgraph)(
-    uint64_t root_rva,
-    int max_batch_funcs,
-    int max_depth,
-    int (*query_rva_status)(uint64_t rva, void *user),
-    void (*on_compiled)(uint64_t rva, void *fn_ptr, const char *fn_name, uint32_t fn_size, void *user),
-    void *user);
-
-std::mutex g_vk_jit_mu;
-bool g_vk_jit_tried = false;
-bool g_vk_jit_ready = false;
-void *g_vk_jit_dl = nullptr;
-PFN_mali_jit_init_session_ex g_vk_jit_init_ex = nullptr;
-PFN_mali_jit_compile_subgraph g_vk_jit_compile = nullptr;
-std::unordered_set<uint64_t> g_vk_jit_compiled_rvas;
-std::unordered_set<uint64_t> g_vk_jit_failed_rvas;
-std::atomic<uint64_t> g_vk_jit_funcs_compiled{0};
-std::string g_vk_jit_so_path;
 
 void vkJitDumpSeedsOnExit() {
-    const char *dump_path = std::getenv("MALI_AOT_DUMP_SEEDS");
-    if (!dump_path || !dump_path[0]) return;
-    std::lock_guard<std::mutex> lk(g_vk_jit_mu);
-    if (g_vk_jit_compiled_rvas.empty()) return;
-    std::ofstream out(dump_path, std::ios::app);
-    if (!out) return;
-    for (uint64_t rva : g_vk_jit_compiled_rvas) {
-        char line[32];
-        std::snprintf(line, sizeof(line), "0x%08" PRIx64 "\n", rva);
-        out << line;
-    }
+    mali_bionic::JitFallbackSession::global().dumpSeedsIfRequested();
 }
 
-bool vkJitEnsureInitializedLocked() {
-    if (g_vk_jit_ready) return true;
-    if (g_vk_jit_tried) return false;
-    g_vk_jit_tried = true;
-
-    const char *no_jit = std::getenv("MALI_AOT_NO_JIT");
-    if (no_jit && std::strcmp(no_jit, "1") == 0) return false;
-
-    // Promote our own DSO to RTLD_GLOBAL so JIT batch .so files resolve g_aot_plt_table
-    // and lifted aot_sub_* symbols when loaded by Khronos libvulkan.so.1.
-    Dl_info self_dli{};
-    if (dladdr(reinterpret_cast<void *>(&mali_vk_dispatch_indirect_target), &self_dli) && self_dli.dli_fname) {
-        (void)dlopen(self_dli.dli_fname, RTLD_NOW | RTLD_GLOBAL | RTLD_NOLOAD);
-    }
-
-    std::vector<std::string> cands;
-    if (const char *env_jit = std::getenv("MALI_JIT_LIB"); env_jit && env_jit[0]) {
-        cands.emplace_back(env_jit);
-    }
-#ifdef MALI_VULKAN_ICD_JIT_LIB_PATH
-    cands.emplace_back(MALI_VULKAN_ICD_JIT_LIB_PATH);
-#endif
-    cands.emplace_back("libmali_jit.so");
-    cands.emplace_back("./build/libmali_jit.so");
-    cands.emplace_back("../libmali_jit.so");
-    cands.emplace_back("../../libmali_jit.so");
-
-    for (const auto &c : cands) {
-        g_vk_jit_dl = dlopen(c.c_str(), RTLD_LAZY | RTLD_LOCAL);
-        if (g_vk_jit_dl) break;
-    }
-    if (!g_vk_jit_dl) return false;
-
-    g_vk_jit_init_ex = reinterpret_cast<PFN_mali_jit_init_session_ex>(
-        dlsym(g_vk_jit_dl, "mali_jit_init_session_ex"));
-    g_vk_jit_compile = reinterpret_cast<PFN_mali_jit_compile_subgraph>(
-        dlsym(g_vk_jit_dl, "mali_jit_compile_subgraph"));
-    if (!g_vk_jit_init_ex || !g_vk_jit_compile) return false;
-
-    std::string so_path = g_vk_jit_so_path;
-    if (so_path.empty()) {
-        if (const char *e = std::getenv("MALI_DDK_LIB"); e && e[0]) so_path = e;
-    }
+void configureVkJitSession(const char *ddk_so_path) {
+    static std::once_flag s_atexit_once;
+    std::call_once(s_atexit_once, []() { std::atexit(vkJitDumpSeedsOnExit); });
+    mali_bionic::JitSessionConfig cfg{};
+    cfg.image_base = kGuestImageBase;
+    cfg.image_span = 0x10000000ULL;
+    if (ddk_so_path && ddk_so_path[0]) {
+        cfg.so_path = ddk_so_path;
+    } else {
+        cfg.so_path = mali_bionic::RuntimeConfig::fromEnvironment().driver_so_path;
 #ifdef MALI_VULKAN_ICD_DDK_SO_DEFAULT
-    if (so_path.empty()) so_path = MALI_VULKAN_ICD_DDK_SO_DEFAULT;
+        if (cfg.so_path.empty()) cfg.so_path = MALI_VULKAN_ICD_DDK_SO_DEFAULT;
 #endif
-    if (so_path.empty()) so_path = "ddk/libGLES_mali.so";
-
-    const char *cache_dir = std::getenv("MALI_VK_ICD_JIT_CACHE");
-    if (!cache_dir || !cache_dir[0]) cache_dir = std::getenv("MALI_AOT_JIT_CACHE");
-    if (!cache_dir || !cache_dir[0]) cache_dir = ".mali_vk_icd_jit_cache";
-
-    int rc = g_vk_jit_init_ex(so_path.c_str(), cache_dir,
-                              kGeneratedPltNames, kGeneratedPltCount,
-                              "g_aot_plt_table");
-    if (rc != 0) return false;
-
-    std::atexit(vkJitDumpSeedsOnExit);
-    g_vk_jit_ready = true;
-    return true;
-}
-
-int vkJitQueryRvaStatus(uint64_t rva, void * /*user*/) {
-    if (g_vk_jit_compiled_rvas.count(rva)) return 1;
-    char sym[40];
-    std::snprintf(sym, sizeof(sym), "aot_sub_%08" PRIx64, rva);
-    void *fn = dlsym(g_self_dl_handle, sym);
-    if (!fn && g_self_dl_handle != RTLD_DEFAULT) fn = dlsym(RTLD_DEFAULT, sym);
-    return fn ? 2 : 0;
-}
-
-void vkJitOnCompiled(uint64_t rva, void *fn_ptr, const char * /*fn_name*/, uint32_t /*fn_size*/, void * /*user*/) {
-    if (!fn_ptr) return;
-    g_vk_jit_compiled_rvas.insert(rva);
-    g_vk_jit_funcs_compiled.fetch_add(1, std::memory_order_relaxed);
-    std::lock_guard<std::mutex> lk(g_va_cache_mu);
-    g_resolved_va_cache[kGuestImageBase + rva] = reinterpret_cast<MaliVulkanLiftedGuestFn>(fn_ptr);
-}
-
-MaliVulkanLiftedGuestFn tryJitCompileGuestRva(uint64_t rva) {
-    std::lock_guard<std::mutex> lk(g_vk_jit_mu);
-    if (g_vk_jit_failed_rvas.count(rva)) return nullptr;
-    if (!vkJitEnsureInitializedLocked()) return nullptr;
-    int compiled = g_vk_jit_compile(rva, 64, 3, &vkJitQueryRvaStatus, &vkJitOnCompiled, nullptr);
-    if (compiled > 0) {
-        std::lock_guard<std::mutex> clk(g_va_cache_mu);
-        auto it = g_resolved_va_cache.find(kGuestImageBase + rva);
-        if (it != g_resolved_va_cache.end() && it->second) {
-            return it->second;
-        }
     }
-    g_vk_jit_failed_rvas.insert(rva);
-    return nullptr;
-}
+    cfg.default_cache_dir = ".mali_vk_icd_jit_cache";
+#ifdef MALI_VULKAN_ICD_JIT_LIB_PATH
+    cfg.compiled_jit_lib_hint = MALI_VULKAN_ICD_JIT_LIB_PATH;
 #endif
+    cfg.plt_slot_names = kGeneratedPltNames;
+    cfg.plt_slot_count = kGeneratedPltCount;
+    cfg.plt_table_name = "g_aot_plt_table";
+#ifdef MALI_AOT_NO_JIT
+    cfg.disable_jit_compile_time = true;
+#endif
+    cfg.self_symbol_addr = reinterpret_cast<const void *>(&mali_vk_dispatch_indirect_target);
+    cfg.default_batch_max = 64;
+    cfg.default_batch_depth = 3;
+    mali_bionic::JitFallbackSession::global().configure(cfg);
+}
 
 bool tryDispatchGuestVa(AOTCPUState *cpu, uint64_t entry_va) {
     if (!cpu) return false;
@@ -430,134 +212,55 @@ bool tryDispatchGuestVa(AOTCPUState *cpu, uint64_t entry_va) {
         cpu->x[0] = *reinterpret_cast<const uint64_t *>(tls_slot + 8ULL);
         return true;
     }
-    if (entry_va >= kSynthPltVaBase && entry_va < kSynthPltVaBase + kMaxPltSlots * 4ULL &&
-        ((entry_va - kSynthPltVaBase) & 3ULL) == 0ULL) {
-        size_t idx = static_cast<size_t>((entry_va - kSynthPltVaBase) / 4ULL);
-        if (g_aot_plt_table[idx]) {
-            g_aot_plt_table[idx](cpu);
-            return true;
-        }
-    }
-    char sym[40];
-    if (entry_va >= kLibcppImageBase && entry_va < kLibcppImageBase + 0x10000000ULL) {
-        uint64_t rva = entry_va - kLibcppImageBase;
-        std::snprintf(sym, sizeof(sym), "libcpp_sub_%08" PRIx64, rva);
-    } else if (entry_va >= kGuestImageBase && entry_va < kGuestImageBase + 0x10000000ULL) {
-        uint64_t rva = entry_va - kGuestImageBase;
-        std::snprintf(sym, sizeof(sym), "aot_sub_%08" PRIx64, rva);
-    } else {
-        return false;
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_va_cache_mu);
-        auto it = g_resolved_va_cache.find(entry_va);
-        if (it != g_resolved_va_cache.end()) {
-            if (!it->second) return false;
-            it->second(cpu);
-            return true;
-        }
-    }
-    void *fn = dlsym(g_self_dl_handle, sym);
-    if (!fn && g_self_dl_handle != RTLD_DEFAULT) fn = dlsym(RTLD_DEFAULT, sym);
-    auto typed_fn = reinterpret_cast<MaliVulkanLiftedGuestFn>(fn);
-#ifndef MALI_AOT_NO_JIT
-    if (!typed_fn && entry_va >= kGuestImageBase && entry_va < kGuestImageBase + 0x10000000ULL) {
-        typed_fn = tryJitCompileGuestRva(entry_va - kGuestImageBase);
-    }
-#endif
-    {
-        std::lock_guard<std::mutex> lk(g_va_cache_mu);
-        g_resolved_va_cache[entry_va] = typed_fn;
-    }
-    if (typed_fn) {
-        typed_fn(cpu);
+    if (mali_bionic::PltDispatchRegistry::global().tryDispatchSynthPltVa(cpu, entry_va)) {
         return true;
+    }
+    if (entry_va >= kGuestImageBase && entry_va < kGuestImageBase + 0x10000000ULL) {
+        return mali_aot_dispatch_indirect(cpu, entry_va) != 0;
+    }
+    if (entry_va >= kLibcppImageBase && entry_va < kLibcppImageBase + 0x10000000ULL) {
+        auto &sess = mali_bionic::JitFallbackSession::global();
+        if (auto fn = sess.lookupFast(entry_va)) {
+            fn(cpu);
+            return true;
+        }
+        if (auto fn = sess.lookupLibcppSymbol(entry_va - kLibcppImageBase)) {
+            sess.insertFast(entry_va, fn);
+            fn(cpu);
+            return true;
+        }
+        return false;
     }
     return false;
 }
 
 void vkGuestEntryDispatcher(AOTCPUState *cpu, uint64_t entry_va) {
-    if (cpu && (cpu->sp == 0 || cpu->tpidr_el0 == 0)) {
-        struct ThreadFallbackGuestMem {
-            uint8_t *stack = nullptr;
-            uint8_t *tls = nullptr;
-            ~ThreadFallbackGuestMem() {
-                if (stack && stack != MAP_FAILED) ::munmap(stack, kBootstrapStackSize);
-                if (tls && tls != MAP_FAILED) ::munmap(tls, kBootstrapTlsSize);
-            }
-            void ensure() {
-                if (!stack) {
-                    stack = static_cast<uint8_t *>(
-                        ::mmap(nullptr, kBootstrapStackSize, PROT_READ | PROT_WRITE,
-                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-                }
-                if (!tls) {
-                    tls = static_cast<uint8_t *>(
-                        ::mmap(nullptr, kBootstrapTlsSize, PROT_READ | PROT_WRITE,
-                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-                    if (tls && tls != MAP_FAILED) {
-                        std::memset(tls, 0, kBootstrapTlsSize);
-                        uint64_t canary = kTlsCanaryMagic;
-                        std::memcpy(tls + 0x28, &canary, sizeof(canary));
-                    }
-                }
-            }
-        };
-        thread_local ThreadFallbackGuestMem t_mem;
-        t_mem.ensure();
-        if (cpu->sp == 0 && t_mem.stack && t_mem.stack != MAP_FAILED) {
-            cpu->sp = reinterpret_cast<uint64_t>(t_mem.stack + kBootstrapStackSize - 64U);
-        }
-        if (cpu->tpidr_el0 == 0 && t_mem.tls && t_mem.tls != MAP_FAILED) {
-            cpu->tpidr_el0 = reinterpret_cast<uint64_t>(t_mem.tls);
-        }
-        if (cpu->x[30] == 0) {
-            cpu->x[30] = kSentinelLr;
-        }
+    if (cpu && (cpu->sp == 0 || cpu->tpidr_el0 == 0 || cpu->x[30] == 0)) {
+        mali_bionic::GuestThreadContext::current().ensureCpuDefaults(cpu);
     }
     (void)tryDispatchGuestVa(cpu, entry_va);
 }
 
-void registerLibcppAlias(const char *sym, uint64_t rva, MaliVkPltFn fn, bool is_func) {
-    std::string s(sym);
-    if (is_func && fn) {
-        g_libcpp_func_exports[s] = fn;
-        g_libcpp_func_rvas[s] = rva;
-    } else {
-        g_libcpp_data_rvas[s] = rva;
-    }
-    size_t pos = s.find("St6__ndk1");
-    if (pos != std::string::npos) {
-        std::string alias = s;
-        alias.replace(pos, 9, "St3__1");
-        if (is_func && fn) {
-            g_libcpp_func_exports[alias] = fn;
-            g_libcpp_func_rvas[alias] = rva;
-        } else {
-            g_libcpp_data_rvas[alias] = rva;
-        }
-    }
-}
-
 uint32_t populateLibcppExportTables() {
-    g_libcpp_func_exports.clear();
-    g_libcpp_data_rvas.clear();
-    g_libcpp_func_rvas.clear();
+    auto &reg = mali_bionic::PltDispatchRegistry::global();
+    reg.clearLibcppExports();
+    uint32_t count = 0;
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
     for (const auto &e : kLibcppFuncExports) {
-        registerLibcppAlias(e.sym, e.rva, e.fn, true);
+        reg.registerLibcppExport(e.sym, e.rva, e.fn, true);
+        count++;
     }
     for (const auto &e : kLibcppDataExports) {
-        registerLibcppAlias(e.sym, e.rva, nullptr, false);
+        reg.registerLibcppExport(e.sym, e.rva, nullptr, false);
     }
 #endif
-    return static_cast<uint32_t>(g_libcpp_func_exports.size());
+    return count;
 }
 
 std::string resolveLibcppPath(const char *ddk_so_path) {
-    const char *env_path = std::getenv("MALI_AOT_LIBCPP_SO");
-    if (env_path && env_path[0] && ::access(env_path, R_OK) == 0) {
-        return std::string(env_path);
+    const std::string env_path = mali_bionic::RuntimeConfig::fromEnvironment().libcpp_so_path;
+    if (!env_path.empty() && ::access(env_path.c_str(), R_OK) == 0) {
+        return env_path;
     }
     if (ddk_so_path && ddk_so_path[0]) {
         std::string ddk_str(ddk_so_path);
@@ -573,154 +276,7 @@ std::string resolveLibcppPath(const char *ddk_so_path) {
     return std::string();
 }
 
-void *mapGuestElfImage(uint64_t target_base, const std::vector<uint8_t> &elf_bytes, size_t min_map_size = 0) {
-    return MaliIcdImageMapper::mapLinearImage(target_base, elf_bytes, min_map_size);
-}
-
-
-uint32_t applyTlsDescRelocations(void *mapped, size_t img_sz, const std::vector<uint8_t> &raw_elf) {
-    if (!mapped || raw_elf.size() < 64) return 0;
-    const uint8_t *e = raw_elf.data();
-    uint64_t shoff = 0;
-    uint16_t shentsize = 0, shnum = 0;
-    std::memcpy(&shoff, e + 40, 8);
-    std::memcpy(&shentsize, e + 58, 2);
-    std::memcpy(&shnum, e + 60, 2);
-    if (!shoff || !shentsize || !shnum || shoff + static_cast<uint64_t>(shentsize) * shnum > raw_elf.size()) {
-        return 0;
-    }
-    auto readSLEB = [](const uint8_t *buf, size_t len, size_t &pos) -> int64_t {
-        int64_t res = 0;
-        int shift = 0;
-        uint8_t b = 0;
-        while (pos < len) {
-            b = buf[pos++];
-            res |= static_cast<int64_t>(b & 0x7FU) << shift;
-            shift += 7;
-            if ((b & 0x80U) == 0) break;
-        }
-        if (shift < 64 && (b & 0x40U)) res |= (~0LL << shift);
-        return res;
-    };
-    uint32_t applied = 0;
-    uint8_t *base = static_cast<uint8_t *>(mapped);
-    for (uint16_t i = 0; i < shnum; ++i) {
-        const uint8_t *sh = e + shoff + static_cast<size_t>(i) * shentsize;
-        uint32_t sh_type = 0;
-        uint64_t sh_offset = 0, sh_size = 0;
-        std::memcpy(&sh_type, sh + 4, 4);
-        std::memcpy(&sh_offset, sh + 24, 8);
-        std::memcpy(&sh_size, sh + 32, 8);
-        if (sh_offset + sh_size > raw_elf.size()) continue;
-        if (sh_type == 4U /* SHT_RELA */) {
-            for (size_t p = sh_offset; p + 24 <= sh_offset + sh_size; p += 24) {
-                uint64_t r_offset = 0, r_info = 0;
-                int64_t r_addend = 0;
-                std::memcpy(&r_offset, e + p, 8);
-                std::memcpy(&r_info, e + p + 8, 8);
-                std::memcpy(&r_addend, e + p + 16, 8);
-                uint32_t r_type = static_cast<uint32_t>(r_info & 0xFFFFFFFFU);
-                if (r_type == 1031U /* R_AARCH64_TLSDESC */ && r_offset + 16 <= img_sz) {
-                    auto *slot = reinterpret_cast<uint64_t *>(base + r_offset);
-                    slot[0] = kHleTlsdescMagic;
-                    slot[1] = kTlsDataBaseOffset + static_cast<uint64_t>(r_addend);
-                    applied++;
-                }
-            }
-        } else if (sh_type == 0x60000002U /* SHT_ANDROID_RELA */ && sh_size > 4 &&
-                   std::memcmp(e + sh_offset, "APS2", 4) == 0) {
-            const uint8_t *aps2 = e + sh_offset;
-            size_t pos = 4;
-            int64_t total = readSLEB(aps2, sh_size, pos);
-            int64_t cur_off = readSLEB(aps2, sh_size, pos);
-            int64_t cur_addend = 0;
-            int64_t done = 0;
-            while (done < total && pos < sh_size) {
-                int64_t gsize = readSLEB(aps2, sh_size, pos);
-                int64_t gflags = readSLEB(aps2, sh_size, pos);
-                int64_t goff_delta = (gflags & 2) ? readSLEB(aps2, sh_size, pos) : 0;
-                int64_t ginfo = (gflags & 1) ? readSLEB(aps2, sh_size, pos) : 0;
-                if ((gflags & 8) && (gflags & 4)) cur_addend += readSLEB(aps2, sh_size, pos);
-                if (!(gflags & 8)) cur_addend = 0;
-                for (int64_t g = 0; g < gsize && done < total; ++g, ++done) {
-                    cur_off += (gflags & 2) ? goff_delta : readSLEB(aps2, sh_size, pos);
-                    uint64_t r_info = (gflags & 1) ? static_cast<uint64_t>(ginfo)
-                                                   : static_cast<uint64_t>(readSLEB(aps2, sh_size, pos));
-                    if ((gflags & 8) && !(gflags & 4)) cur_addend += readSLEB(aps2, sh_size, pos);
-                    uint32_t r_type = static_cast<uint32_t>(r_info & 0xFFFFFFFFU);
-                    if (r_type == 1031U && cur_off >= 0 && static_cast<uint64_t>(cur_off) + 16 <= img_sz) {
-                        auto *slot = reinterpret_cast<uint64_t *>(base + static_cast<uint64_t>(cur_off));
-                        slot[0] = kHleTlsdescMagic;
-                        slot[1] = kTlsDataBaseOffset + static_cast<uint64_t>(cur_addend);
-                        applied++;
-                    }
-                }
-            }
-        }
-    }
-    return applied;
-}
-
-uint32_t rebaseRelativeDataSlots(void *mapped, size_t img_sz, uint64_t base_va,
-                                 const std::set<uint64_t> &slots) {
-    uint8_t *bytes = static_cast<uint8_t *>(mapped);
-    uint32_t rebased = 0;
-    for (uint64_t slot : slots) {
-        if (slot + 8 > img_sz) continue;
-        uint64_t val = 0;
-        std::memcpy(&val, bytes + slot, sizeof(val));
-        if (val != 0 && val < base_va) {
-            val += base_va;
-            std::memcpy(bytes + slot, &val, sizeof(val));
-            rebased++;
-        }
-    }
-    return rebased;
-}
-
-void seedMaliFormatTable(uint8_t *img_base, size_t img_sz, size_t map_sz, const MaliDdkBssLayout *layout) {
-    if (!img_base || !layout) return;
-    const size_t kFormatTableBytes = static_cast<size_t>(layout->fmt_table_bytes);
-    constexpr size_t kFormatStride = 56ULL;
-    const size_t kFormatCount = kFormatTableBytes / kFormatStride;
-    if (img_sz < layout->fmt_rodata_src + kFormatTableBytes || map_sz < layout->fmt_dst_scratch + kFormatTableBytes) {
-        return;
-    }
-    uint8_t *cfg_blob = img_base + layout->fmt_dst_scratch;
-    std::memcpy(cfg_blob, img_base + layout->fmt_rodata_src, kFormatTableBytes);
-    uint32_t max_bw = *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bw_off);
-    if (max_bw == 0U) {
-        max_bw = 8192U;
-        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bw_off) = max_bw;
-    }
-    if (*reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bh_off) == 0U) {
-        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_bh_off) = 4096U;
-    }
-    if (*reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_layers_off) == 0U) {
-        *reinterpret_cast<uint32_t *>(img_base + layout->fmt_max_layers_off) = 16U;
-    }
-    for (size_t idx = 0; idx < kFormatCount; ++idx) {
-        int8_t *sc_byte = reinterpret_cast<int8_t *>(cfg_blob + idx * kFormatStride + 32);
-        if (*sc_byte < 0) {
-            uint32_t bpp = static_cast<uint8_t>(*sc_byte) & 0x7FU;
-            uint32_t mask = (max_bw >= (bpp << 9)) ? 5U : 1U;
-            if (max_bw >= (bpp << 10)) mask |= 0x08U;
-            if (max_bw >= (bpp << 11)) mask |= 0x10U;
-            *reinterpret_cast<uint8_t *>(sc_byte) = static_cast<uint8_t>(mask);
-        }
-    }
-    cfg_blob[704] = static_cast<uint8_t>(cfg_blob[704] | 0x0FU);
-    cfg_blob[7368] = static_cast<uint8_t>(cfg_blob[7368] | 0x0FU);
-    *reinterpret_cast<uint64_t *>(img_base + layout->fmt_table_ptr_off) = reinterpret_cast<uint64_t>(cfg_blob);
-}
-
-/**
- * Seeds the static Mali r54p3 BSS device discovery and ddebug tables at
- * offsets `0x0314d170..0x0314d9d0` (mirroring `mali_icd_internal.h:1311-1402`)
- * so `vkCreateInstance` and `vulkan::physical_device::initialize` observe a
- * valid Valhall CSF device entry.
- */
-bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const MaliDdkBssLayout *layout) {
+bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const mali_bionic::MaliDdkBssLayout *layout) {
     uint64_t ps_addr = aot_get_kbase_page_shift_addr();
     if (ps_addr == 0 && layout && layout->kbase_page_shift_off != 0) {
         ps_addr = kGuestImageBase + layout->kbase_page_shift_off;
@@ -843,63 +399,17 @@ const MaliBionicKbaseHooks kVkKbaseHooks = {
     vkKbaseSyncMerge,
 };
 
-void logUnhandledPlt(const char *tag, size_t idx, const std::string &sym, AOTCPUState *cpu) {
-    g_unhandled_plt_hits.fetch_add(1, std::memory_order_relaxed);
-    if (pltTraceEnabled()) {
-        bool first = false;
-        {
-            std::lock_guard<std::mutex> lk(g_unhandled_log_mu);
-            std::string key = std::string(tag) + ":" + (sym.empty() ? ("slot_" + std::to_string(idx)) : sym);
-            first = g_unhandled_logged.insert(key).second;
-        }
-        if (first) {
-            std::fprintf(stderr,
-                         "[%s] unhandled slot=%zu sym='%s' x0=0x%" PRIx64 " lr=0x%" PRIx64 "\n",
-                         tag, idx, sym.empty() ? "<unnamed>" : sym.c_str(),
-                         cpu ? cpu->x[0] : 0ULL, cpu ? cpu->x[30] : 0ULL);
-        }
-    }
-    if (cpu) cpu->x[0] = 0;
-}
-
-void dispatchVkPltSlot(size_t idx, AOTCPUState *cpu) {
-    const std::string &sym = (idx < kMaxPltSlots) ? g_plt_slot_names[idx] : std::string();
-    if (!sym.empty()) {
-        if (mali_bionic_dispatch_plt_symbol(sym.c_str(), cpu)) return;
-        auto it = g_libcpp_func_exports.find(sym);
-        if (it != g_libcpp_func_exports.end() && it->second) {
-            it->second(cpu);
-            return;
-        }
-        if (mali_bionic_dispatch_libcxx_sync_plt(sym.c_str(), cpu)) {
-            return;
-        }
-    }
-    logUnhandledPlt("vk_guest_plt", idx, sym, cpu);
-}
-
-template <size_t Idx>
-void vkPltTrampoline(AOTCPUState *cpu) {
-    dispatchVkPltSlot(Idx, cpu);
-}
-
-template <size_t... Is>
-void installPltTrampolinesImpl(std::index_sequence<Is...>) {
-    ((g_aot_plt_table[Is] = &vkPltTrampoline<Is>), ...);
-}
-
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
 void dispatchLibcppPltSlot(size_t idx, AOTCPUState *cpu) {
     const std::string sym = (idx < kLibcppPltCount && kLibcppPltNames[idx]) ? std::string(kLibcppPltNames[idx]) : std::string();
     if (!sym.empty()) {
         if (mali_bionic_dispatch_plt_symbol(sym.c_str(), cpu)) return;
-        auto it = g_libcpp_func_exports.find(sym);
-        if (it != g_libcpp_func_exports.end() && it->second) {
-            it->second(cpu);
+        if (auto fn = mali_bionic::PltDispatchRegistry::global().lookupLibcppFunc(sym)) {
+            fn(cpu);
             return;
         }
     }
-    logUnhandledPlt("libcpp_plt", idx, sym, cpu);
+    mali_bionic::PltDispatchRegistry::global().reportUnhandledPlt("libcpp_plt", idx, sym, cpu);
 }
 
 template <size_t Idx>
@@ -912,17 +422,6 @@ void installLibcppPltTrampolinesImpl(std::index_sequence<Is...>) {
     ((g_libcpp_plt_table[Is] = &libcppPltTrampoline<Is>), ...);
 }
 #endif
-
-void *resolveHostGlobDatSymbol(const std::string &sym) {
-    if (sym == "__stack_chk_guard") return &g_host_stack_chk_guard;
-    if (sym == "__progname") return &g_guest_progname;
-    if (sym == "_ZN4aidl7android8hardware8graphics9allocator10IAllocator10descriptorE") return &g_aidl_allocator_desc;
-    if (sym == "stdin") return &stdin;
-    if (sym == "stdout") return &stdout;
-    if (sym == "stderr") return &stderr;
-    if (sym == "environ") return &environ;
-    return nullptr;
-}
 
 std::string hex8(uint64_t v) {
     char buf[16];
@@ -963,8 +462,11 @@ void mali_vk_dispatch_indirect_target(AOTCPUState *cpu, uint64_t pc) {
 }
 
 __attribute__((visibility("default")))
-void mali_jit_on_enter(AOTCPUState * /*cpu*/, uint64_t rva) {
+void mali_jit_on_enter(AOTCPUState *cpu, uint64_t rva) {
 #ifndef MALI_AOT_NO_JIT
+    mali_bionic::JitFallbackSession::global().recordEnter(cpu, rva);
+#else
+    (void)cpu;
     (void)rva;
 #endif
 }
@@ -976,48 +478,8 @@ void mali_jit_dispatch(AOTCPUState *cpu, uint64_t target_va) {
 int64_t mali_vulkan_icd_invoke_guest_fn(MaliVulkanLiftedGuestFn fn,
                                         uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
                                         uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
-    if (!fn) return 0;
-    struct LocalGuestStack {
-        uint8_t *stack = nullptr;
-        uint8_t *tls = nullptr;
-        LocalGuestStack() {
-            stack = static_cast<uint8_t *>(
-                ::mmap(nullptr, kBootstrapStackSize, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-            tls = static_cast<uint8_t *>(
-                ::mmap(nullptr, kBootstrapTlsSize, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-            if (tls && tls != MAP_FAILED) {
-                std::memset(tls, 0, kBootstrapTlsSize);
-                uint64_t canary = kTlsCanaryMagic;
-                std::memcpy(tls + 0x28, &canary, sizeof(canary));
-            }
-        }
-        ~LocalGuestStack() {
-            if (stack && stack != MAP_FAILED) ::munmap(stack, kBootstrapStackSize);
-            if (tls && tls != MAP_FAILED) ::munmap(tls, kBootstrapTlsSize);
-        }
-    };
-    thread_local LocalGuestStack t_stack;
-
-    AOTCPUState cpu{};
-    cpu.x[0] = a0;
-    cpu.x[1] = a1;
-    cpu.x[2] = a2;
-    cpu.x[3] = a3;
-    cpu.x[4] = a4;
-    cpu.x[5] = a5;
-    cpu.x[6] = a6;
-    cpu.x[7] = a7;
-    cpu.x[30] = kSentinelLr;
-    if (t_stack.stack && t_stack.stack != MAP_FAILED) {
-        cpu.sp = reinterpret_cast<uint64_t>(t_stack.stack + kBootstrapStackSize - 64U);
-    }
-    if (t_stack.tls && t_stack.tls != MAP_FAILED) {
-        cpu.tpidr_el0 = reinterpret_cast<uint64_t>(t_stack.tls);
-    }
-    fn(&cpu);
-    return static_cast<int64_t>(cpu.x[0]);
+    return mali_bionic::GuestThreadContext::current().invokeAapcs64Raw12(
+        fn, a0, a1, a2, a3, a4, a5, a6, a7);
 }
 
 int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
@@ -1040,7 +502,18 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
         return -1;
     }
 
-    // Populate lifted libc++_shared.so export tables (St6__ndk1 + St3__1 aliases).
+    // Verify GNU Build-ID if MALI_AOT_EXPECTED_BUILD_ID is requested.
+    std::string actual_bid;
+    std::string bid_err;
+    const char *expected_bid = std::getenv("MALI_AOT_EXPECTED_BUILD_ID");
+    if (!mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
+            ddk_so_path, expected_bid, false, &actual_bid, &bid_err)) {
+        std::fprintf(stderr, "%s\n", bid_err.c_str());
+        if (out_res) *out_res = res;
+        return -1;
+    }
+
+    auto &plt_reg = mali_bionic::PltDispatchRegistry::global();
     res.libcpp_exports_bound = populateLibcppExportTables();
 
     // Map sibling libc++_shared.so at 0x500000000 if present on disk.
@@ -1049,14 +522,15 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     if (!libcpp_path.empty()) {
         mali_bionic::ELF64LoaderAndCallGraphPass libcpp_loader;
         if (libcpp_loader.loadAndPrepareOnly(libcpp_path.c_str(), kLibcppImageBase, false)) {
-            void *libcpp_mapped = mapGuestElfImage(kLibcppImageBase, libcpp_loader.elf);
+            void *libcpp_mapped = MaliIcdImageMapper::mapLinearImage(kLibcppImageBase, libcpp_loader.elf);
             if (libcpp_mapped) {
-                rebaseRelativeDataSlots(libcpp_mapped, libcpp_loader.elf.size(), kLibcppImageBase,
-                                        libcpp_loader.relocated_data_slots);
+                mali_bionic::GuestImageBootstrap::rebaseRelativeDataSlots(
+                    libcpp_mapped, libcpp_loader.elf.size(), kLibcppImageBase,
+                    libcpp_loader.relocated_data_slots);
                 for (const auto &gd : libcpp_loader.glob_dat_relocs) {
                     if (gd.r_offset + 8 > libcpp_loader.elf.size()) continue;
                     uint64_t val = 0;
-                    if (void *host_sym = resolveHostGlobDatSymbol(gd.sym_name)) {
+                    if (void *host_sym = mali_bionic::PltDispatchRegistry::resolveHostGlobDatSymbol(gd.sym_name)) {
                         val = reinterpret_cast<uint64_t>(host_sym);
                     } else {
                         auto it = libcpp_loader.addr_by_name.find(gd.sym_name);
@@ -1089,7 +563,7 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
 
     const size_t img_sz = loader.elf.size();
     const size_t map_sz = (img_sz > 0x04000000ULL) ? img_sz : 0x04000000ULL;
-    void *mapped = mapGuestElfImage(kGuestImageBase, loader.elf, map_sz);
+    void *mapped = MaliIcdImageMapper::mapLinearImage(kGuestImageBase, loader.elf, map_sz);
     if (!mapped) {
         if (out_res) *out_res = res;
         return -1;
@@ -1097,166 +571,112 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
 
     res.image_base = kGuestImageBase;
     res.image_size = img_sz;
-    res.relative_relocs_applied = rebaseRelativeDataSlots(mapped, img_sz, kGuestImageBase,
-                                                          loader.relocated_data_slots);
+    res.relative_relocs_applied = mali_bionic::GuestImageBootstrap::rebaseRelativeDataSlots(
+        mapped, img_sz, kGuestImageBase, loader.relocated_data_slots);
+
+    // Install shared PLT dispatch trampolines and bind slot names before GLOB_DAT resolution.
+    plt_reg.installDefaultTrampolines();
+#if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
+    installLibcppPltTrampolinesImpl(std::make_index_sequence<kLibcppPltCount>{});
+#endif
+    if (kGeneratedPltCount > 0) {
+        res.plt_slots_bound = static_cast<uint32_t>(plt_reg.bindSlotNames(kGeneratedPltNames, kGeneratedPltCount));
+        res.plt_slots_total = static_cast<uint32_t>(kGeneratedPltCount);
+    } else {
+        std::vector<const char *> syms;
+        syms.reserve(loader.plt_map.size());
+        for (const auto &kv : loader.plt_map) syms.push_back(kv.second.c_str());
+        res.plt_slots_bound = static_cast<uint32_t>(plt_reg.bindSlotNames(syms.data(), syms.size()));
+        res.plt_slots_total = static_cast<uint32_t>(syms.size());
+    }
 
     // Apply R_AARCH64_GLOB_DAT relocations into the mapped libGLES_mali.so image.
     uint32_t glob_applied = 0;
     for (const auto &gd : loader.glob_dat_relocs) {
         if (gd.r_offset + 8 > img_sz) continue;
         uint64_t val = 0;
-        if (void *host_sym = resolveHostGlobDatSymbol(gd.sym_name)) {
+        if (void *host_sym = mali_bionic::PltDispatchRegistry::resolveHostGlobDatSymbol(gd.sym_name)) {
             val = reinterpret_cast<uint64_t>(host_sym);
         } else if (auto it = loader.addr_by_name.find(gd.sym_name); it != loader.addr_by_name.end()) {
             val = kGuestImageBase + it->second;
         } else if (res.libcpp_mapped) {
-            if (auto dit = g_libcpp_data_rvas.find(gd.sym_name); dit != g_libcpp_data_rvas.end()) {
-                val = kLibcppImageBase + dit->second;
-            } else if (auto fit = g_libcpp_func_rvas.find(gd.sym_name); fit != g_libcpp_func_rvas.end()) {
-                val = kLibcppImageBase + fit->second;
+            if (uint64_t drva = plt_reg.lookupLibcppDataRva(gd.sym_name)) {
+                val = kLibcppImageBase + drva;
+            } else if (uint64_t frva = plt_reg.lookupLibcppFuncRva(gd.sym_name)) {
+                val = kLibcppImageBase + frva;
             } else if (auto eit = libcpp_elf_syms.find(gd.sym_name); eit != libcpp_elf_syms.end()) {
                 val = kLibcppImageBase + eit->second;
-            } else if (kGeneratedPltCount > 0) {
-                for (size_t pi = 0; pi < kGeneratedPltCount && pi < kMaxPltSlots; ++pi) {
-                    if (kGeneratedPltNames[pi] && gd.sym_name == kGeneratedPltNames[pi]) {
-                        val = kSynthPltVaBase + static_cast<uint64_t>(pi) * 4ULL;
-                        break;
-                    }
-                }
+            } else if (int64_t pidx = plt_reg.lookupPltIndex(gd.sym_name); pidx >= 0) {
+                val = mali_bionic::kSynthPltVaBase + static_cast<uint64_t>(pidx) * 4ULL;
             }
         }
         std::memcpy(static_cast<uint8_t *>(mapped) + gd.r_offset, &val, sizeof(val));
         glob_applied++;
     }
     res.glob_dat_relocs_applied = glob_applied;
+
     {
         std::ifstream raw_in(ddk_so_path, std::ios::binary);
         if (raw_in) {
             std::vector<uint8_t> raw_elf((std::istreambuf_iterator<char>(raw_in)),
                                          std::istreambuf_iterator<char>());
-            (void)applyTlsDescRelocations(mapped, img_sz, raw_elf);
+            (void)mali_bionic::GuestImageBootstrap::applyTlsDescRelocations(mapped, img_sz, raw_elf);
         }
     }
 
     // Seed static BSS device discovery and ddebug tables before .init_array.
-    g_detected_ddk_release = detectMaliDdkRelease(loader.elf);
-    const MaliDdkBssLayout *ddk_layout = lookupDdkBssLayout(g_detected_ddk_release);
+    g_detected_ddk_release = mali_bionic::GuestImageBootstrap::detectMaliDdkRelease(loader.elf);
+    const mali_bionic::MaliDdkBssLayout *ddk_layout =
+        mali_bionic::GuestImageBootstrap::lookupDdkBssLayout(g_detected_ddk_release);
     res.bss_seeded = seedMaliStaticBssPointers(static_cast<uint8_t *>(mapped), map_sz, ddk_layout) ? 1U : 0U;
 
-    // Install PLT dispatch trampolines for libGLES_mali.so and libc++_shared.so.
-    installPltTrampolinesImpl(std::make_index_sequence<kMaxPltSlots>{});
-#if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-    installLibcppPltTrampolinesImpl(std::make_index_sequence<kLibcppPltCount>{});
-#endif
-    size_t plt_bound = 0;
-    if (kGeneratedPltCount > 0) {
-        const size_t limit = (kGeneratedPltCount < kMaxPltSlots) ? kGeneratedPltCount : kMaxPltSlots;
-        for (size_t i = 0; i < limit; ++i) {
-            if (kGeneratedPltNames[i]) {
-                g_plt_slot_names[i] = kGeneratedPltNames[i];
-                plt_bound++;
-            }
-        }
-        res.plt_slots_total = static_cast<uint32_t>(kGeneratedPltCount);
-    } else {
-        std::vector<std::string> syms;
-        for (const auto &kv : loader.plt_map) syms.push_back(kv.second);
-        const size_t limit = (syms.size() < kMaxPltSlots) ? syms.size() : kMaxPltSlots;
-        for (size_t i = 0; i < limit; ++i) {
-            g_plt_slot_names[i] = syms[i];
-            plt_bound++;
-        }
-        res.plt_slots_total = static_cast<uint32_t>(syms.size());
-    }
-    res.plt_slots_bound = static_cast<uint32_t>(plt_bound);
-
     // Resolve own shared library handle and register guest dispatcher for pthread_once/pthread_create.
-    g_self_dl_handle = RTLD_DEFAULT;
-    {
-        Dl_info self_info{};
-        if (dladdr(reinterpret_cast<const void *>(&mali_vulkan_icd_init_lifted_guest), &self_info) != 0 &&
-            self_info.dli_fname) {
-            if (void *h = dlopen(self_info.dli_fname, RTLD_LAZY | RTLD_NOLOAD)) {
-                g_self_dl_handle = h;
-            }
-        }
-    }
+    configureVkJitSession(ddk_so_path);
+    g_self_dl_handle = mali_bionic::JitFallbackSession::global().ensureSelfGlobal();
     mali_bionic_set_guest_dispatcher(&vkGuestEntryDispatcher);
     mali_bionic_set_kbase_hooks(&kVkKbaseHooks);
-#ifndef MALI_AOT_NO_JIT
-    if (ddk_so_path && ddk_so_path[0]) g_vk_jit_so_path = ddk_so_path;
-#endif
 
-    // Run lifted libc++_shared.so and libGLES_mali.so .init_array constructors under SIGSEGV guard.
-    uint64_t ia_count = aot_get_init_array_count();
-    res.init_array_total = static_cast<uint32_t>(ia_count);
-    if (ia_count > 0 || res.libcpp_mapped) {
-        struct sigaction sa_new{}, sa_old{};
-        sa_new.sa_handler = &initArraySigsegvHandler;
-        sa_new.sa_flags = SA_NODEFER;
-        sigemptyset(&sa_new.sa_mask);
-        sigaction(SIGSEGV, &sa_new, &sa_old);
-
-        uint8_t *ia_stack = static_cast<uint8_t *>(
-            ::mmap(nullptr, kBootstrapStackSize, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        uint8_t *ia_tls = static_cast<uint8_t *>(
-            ::mmap(nullptr, kBootstrapTlsSize, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        if (ia_tls && ia_tls != MAP_FAILED) {
-            std::memset(ia_tls, 0, kBootstrapTlsSize);
-            uint64_t canary = kTlsCanaryMagic;
-            std::memcpy(ia_tls + 0x28, &canary, sizeof(canary));
-        }
-
+    // Run lifted libc++_shared.so and libGLES_mali.so .init_array constructors under shared SIGSEGV guard.
+    {
+        AOTCPUState ia_cpu{};
+        mali_bionic::GuestThreadContext::current().ensureCpuDefaults(&ia_cpu);
+        mali_bionic::InitArrayRunConfig ia_cfg{};
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-        if (res.libcpp_mapped) {
-            AOTCPUState lcpu{};
-            lcpu.x[30] = kSentinelLr;
-            if (ia_stack && ia_stack != MAP_FAILED) {
-                lcpu.sp = reinterpret_cast<uint64_t>(ia_stack + kBootstrapStackSize - 64U);
-            }
-            if (ia_tls && ia_tls != MAP_FAILED) {
-                lcpu.tpidr_el0 = reinterpret_cast<uint64_t>(ia_tls);
-            }
-            g_ia_guard_active = 1;
-            if (sigsetjmp(g_ia_jmp_buf, 1) == 0) {
-                libcpp_run_dt_init_array(&lcpu);
-            }
-            g_ia_guard_active = 0;
-        }
+        ia_cfg.run_libcpp = (res.libcpp_mapped != 0);
+        ia_cfg.run_libcpp_fn = [](AOTCPUState *c) { libcpp_run_dt_init_array(c); };
 #endif
-
-        volatile uint32_t ia_ok = 0;
-        volatile uint32_t ia_skip = 0;
-        for (volatile uint64_t i = 0; i < ia_count; ) {
-            AOTCPUState cpu{};
-            cpu.x[30] = kSentinelLr;
-            if (ia_stack && ia_stack != MAP_FAILED) {
-                cpu.sp = reinterpret_cast<uint64_t>(ia_stack + kBootstrapStackSize - 64U);
-            }
-            if (ia_tls && ia_tls != MAP_FAILED) {
-                cpu.tpidr_el0 = reinterpret_cast<uint64_t>(ia_tls);
-            }
-            g_ia_guard_active = 1;
-            if (sigsetjmp(g_ia_jmp_buf, 1) == 0) {
-                aot_run_dt_init_array_entry(&cpu, i);
-                g_ia_guard_active = 0;
-                uint32_t ok = ia_ok; ia_ok = ok + 1;
-            } else {
-                g_ia_guard_active = 0;
-                uint32_t s = ia_skip; ia_skip = s + 1;
-            }
-            uint64_t nxt = i + 1; i = nxt;
-        }
-        res.init_array_succeeded = ia_ok;
-        res.init_array_skipped = ia_skip;
-
-        if (ia_stack && ia_stack != MAP_FAILED) ::munmap(ia_stack, kBootstrapStackSize);
-        if (ia_tls && ia_tls != MAP_FAILED) ::munmap(ia_tls, kBootstrapTlsSize);
-        sigaction(SIGSEGV, &sa_old, nullptr);
+        ia_cfg.run_driver = true;
+        ia_cfg.driver_entry_count = aot_get_init_array_count();
+        ia_cfg.run_driver_entry_fn = [](AOTCPUState *c, uint64_t idx) { aot_run_dt_init_array_entry(c, idx); };
+        ia_cfg.reset_stack_fn = [](AOTCPUState &c) {
+            c = AOTCPUState{};
+            mali_bionic::GuestThreadContext::current().ensureCpuDefaults(&c);
+        };
+        ia_cfg.log_tag = "MALI_VK_ICD";
+        const auto ia_res = mali_bionic::GuestImageBootstrap::runGuardedInitArray(ia_cpu, ia_cfg);
+        res.init_array_total = ia_res.total;
+        res.init_array_succeeded = ia_res.succeeded;
+        res.init_array_skipped = ia_res.skipped;
     }
-    seedMaliFormatTable(static_cast<uint8_t *>(mapped), img_sz, map_sz, ddk_layout);
+
+    mali_bionic::GuestImageBootstrap::seedR54p3FormatTable(
+        static_cast<uint8_t *>(mapped), img_sz, map_sz, ddk_layout);
+    {
+        MaliBionicCrashContext cctx{};
+        std::snprintf(cctx.ddk_tag, sizeof(cctx.ddk_tag), "%s",
+                      g_detected_ddk_release.empty() ? "vulkan_icd" : g_detected_ddk_release.c_str());
+        std::snprintf(cctx.so_path, sizeof(cctx.so_path), "%s", ddk_so_path);
+        std::snprintf(cctx.build_id, sizeof(cctx.build_id), "%s",
+                      actual_bid.empty() ? "<none>" : actual_bid.c_str());
+        std::snprintf(cctx.expected_build_id, sizeof(cctx.expected_build_id), "%s",
+                      (expected_bid && expected_bid[0]) ? expected_bid : "<any>");
+        cctx.image_base = kGuestImageBase;
+        cctx.libcpp_base = kLibcppImageBase;
+        cctx.image_mapped = 1;
+        cctx.libcpp_mapped = res.libcpp_mapped ? 1 : 0;
+        mali_bionic_set_crash_context(&cctx);
+        mali_bionic_install_crash_handler();
+    }
 
     void *self_handle = g_self_dl_handle;
     res.vk_entrypoints_discovered = static_cast<uint32_t>(loader.vk_dispatch_entries.size());
@@ -1297,7 +717,7 @@ MaliVulkanLiftedGuestFn mali_vulkan_icd_get_guest_entrypoint_fn(const char *vk_n
 }
 
 uint64_t mali_vulkan_icd_get_unhandled_plt_hits(void) {
-    return g_unhandled_plt_hits.load(std::memory_order_relaxed);
+    return mali_bionic::PltDispatchRegistry::global().unhandledHits();
 }
 
 uint64_t mali_vulkan_icd_get_unlifted_guest_hits(void) {

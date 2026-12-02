@@ -1,31 +1,131 @@
 #pragma once
-// Function-Signature & Arity Template-Metaprogrammed SysV x86-64 <-> AAPCS64 ABI
-// Provides both:
-//   1. `Aapcs64FnTraits<FnSig>` / `Aapcs64Invoker<FnSig>` / `callAapcs64AutoThunk<FnSig>`:
-//      Introspects a Vulkan C function prototype `Ret(Args...)` or function
-//      pointer type `Ret(*)(Args...)` (`PFN_vk*`) at compile time to extract
-//      `ReturnType`, `kArity = sizeof...(Args)`, and `kSpillsToStack = (kArity > 8)`.
-//   2. `callAapcs64AutoThunk<N, Ret>(...)`:
-//      Explicitly templated on argument count `N = sizeof...(Args)` with
-//      compile-time arity verification (`static_assert(sizeof...(Args) == N)`).
+// Unified SysV x86-64 <-> AAPCS64 ABI call helpers and per-thread guest
+// stack/TLS context shared by `ddk_compiler` and `ddk_vulkan_icd`.
 //
-// Zero runtime loop / dead branch overhead:
-//   - Only the exact `N = sizeof...(Args)` arguments are marshaled via a fold
-//     expression over `std::index_sequence_for<Args...>`.
-//   - `if constexpr (Idx < 8)` writes directly to `cpu.x[Idx]`.
-//   - Stack spill code `[cpu.sp + 8 * (Idx - 8)]` is ONLY emitted by the C++
-//     compiler for functions with `N > 8` (such as `cmpbe_v2_compile_multiple_shaders`).
-//   - Void return (`std::is_void_v<Ret>`) emits zero return-value unmarshaling.
-//   - RAII `Aapcs64StackFrameGuard` saves/restores `x19..x30` and `sp` and
-//     guarantees `cpu.x[29] == cpu.sp` before every lifted call.
+// Provides:
+//   1. `mali_bionic::GuestThreadContext`: thread-local 1 MiB guest stack +
+//      64 KiB TPIDR_EL0 block (with Bionic LP64 stack canary at +0x28), plus
+//      `invokeAapcs64Raw12()` for Vulkan 1.3 commands with up to 12 args.
+//   2. `mali_aapcs64::Aapcs64FnTraits<FnSig>` / `Aapcs64Invoker<FnSig>` /
+//      `callAapcs64AutoThunk<FnSig>` and `callAapcs64AutoThunk<N, Ret>`:
+//      compile-time signature/arity-specialized AAPCS64 marshaling with zero
+//      runtime loops or dead stack-spill branches.
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <sys/mman.h>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
+#include "aot_cpu_state.h"
+
 struct AArch64CpuState;
+
+namespace mali_bionic {
+
+constexpr size_t kGuestThreadStackSize = 1024U * 1024U; // 1 MiB per host thread
+constexpr size_t kGuestThreadTlsSize = 65536U;
+constexpr uint64_t kGuestSentinelLr = 0xdeadbeefcafebabeULL;
+constexpr uint64_t kGuestTlsCanaryMagic = 0x544c5343414e4152ULL;
+
+/**
+ * Per-thread guest execution context (1 MiB stack + 64 KiB TPIDR_EL0 TLS block).
+ * Lazily allocated once per host thread and unmapped cleanly on thread exit.
+ */
+struct GuestThreadContext {
+    uint8_t *stack_base = nullptr;
+    uint8_t *tls_base = nullptr;
+    bool initialized = false;
+
+    void ensureInitialized() {
+        if (initialized) return;
+        stack_base = static_cast<uint8_t *>(
+            ::mmap(nullptr, kGuestThreadStackSize, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        tls_base = static_cast<uint8_t *>(
+            ::mmap(nullptr, kGuestThreadTlsSize, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (tls_base && tls_base != MAP_FAILED) {
+            std::memset(tls_base, 0, kGuestThreadTlsSize);
+            // Bionic LP64 stack protector canary lives at TPIDR_EL0 + 0x28.
+            uint64_t canary = kGuestTlsCanaryMagic;
+            std::memcpy(tls_base + 0x28, &canary, sizeof(canary));
+        }
+        initialized = true;
+    }
+
+    ~GuestThreadContext() {
+        if (stack_base && stack_base != MAP_FAILED) {
+            ::munmap(stack_base, kGuestThreadStackSize);
+            stack_base = nullptr;
+        }
+        if (tls_base && tls_base != MAP_FAILED) {
+            ::munmap(tls_base, kGuestThreadTlsSize);
+            tls_base = nullptr;
+        }
+    }
+
+    /** Ensures `cpu->sp`, `cpu->tpidr_el0`, and `cpu->x[30]` are populated. */
+    void ensureCpuDefaults(AOTCPUState *cpu) {
+        if (!cpu) return;
+        ensureInitialized();
+        if (cpu->sp == 0 && stack_base && stack_base != MAP_FAILED) {
+            cpu->sp = reinterpret_cast<uint64_t>(stack_base + kGuestThreadStackSize - 64U);
+        }
+        if (cpu->tpidr_el0 == 0 && tls_base && tls_base != MAP_FAILED) {
+            cpu->tpidr_el0 = reinterpret_cast<uint64_t>(tls_base);
+        }
+        if (cpu->x[30] == 0) {
+            cpu->x[30] = kGuestSentinelLr;
+        }
+    }
+
+    /**
+     * Invokes a lifted AAPCS64 guest function with up to 12 integer/pointer
+     * arguments (x0..x7 in registers, a8..a11 spilled to a 16-byte-aligned
+     * frame at SP) using this thread's guest stack and TPIDR_EL0 block.
+     */
+    int64_t invokeAapcs64Raw12(void (*fn)(AOTCPUState *),
+                               uint64_t a0 = 0, uint64_t a1 = 0, uint64_t a2 = 0, uint64_t a3 = 0,
+                               uint64_t a4 = 0, uint64_t a5 = 0, uint64_t a6 = 0, uint64_t a7 = 0,
+                               uint64_t a8 = 0, uint64_t a9 = 0, uint64_t a10 = 0, uint64_t a11 = 0) {
+        if (!fn) return 0;
+        ensureInitialized();
+        AOTCPUState cpu{};
+        cpu.x[0] = a0;
+        cpu.x[1] = a1;
+        cpu.x[2] = a2;
+        cpu.x[3] = a3;
+        cpu.x[4] = a4;
+        cpu.x[5] = a5;
+        cpu.x[6] = a6;
+        cpu.x[7] = a7;
+        cpu.x[30] = kGuestSentinelLr;
+        if (stack_base && stack_base != MAP_FAILED) {
+            uint8_t *sp_ptr = stack_base + kGuestThreadStackSize - 96U;
+            auto *stack_args = reinterpret_cast<uint64_t *>(sp_ptr);
+            stack_args[0] = a8;
+            stack_args[1] = a9;
+            stack_args[2] = a10;
+            stack_args[3] = a11;
+            cpu.sp = reinterpret_cast<uint64_t>(sp_ptr);
+        }
+        if (tls_base && tls_base != MAP_FAILED) {
+            cpu.tpidr_el0 = reinterpret_cast<uint64_t>(tls_base);
+        }
+        fn(&cpu);
+        return static_cast<int64_t>(cpu.x[0]);
+    }
+
+    static GuestThreadContext &current() {
+        thread_local GuestThreadContext t_ctx;
+        return t_ctx;
+    }
+};
+
+} // namespace mali_bionic
 
 namespace mali_aapcs64 {
 
@@ -93,10 +193,6 @@ struct Aapcs64StackFrameGuard {
     }
 };
 
-// Compile-time single-argument marshaler specialized on argument index `Idx`:
-// - When `Idx < 8`, emits a single direct register write `cpu.x[Idx] = ...` with
-//   ZERO stack-spill code generated.
-// - When `Idx >= 8`, emits a single 8-byte store to `[cpu.sp + 8 * (Idx - 8)]`.
 template <std::size_t Idx, typename CpuStateT, typename ArgT>
 inline void marshalSingleArgAt(CpuStateT &cpu, ArgT arg) noexcept {
     if constexpr (Idx < 8) {
@@ -118,7 +214,6 @@ inline void marshalArgPack(CpuStateT &cpu, std::index_sequence<Is...> seq, Args.
     marshalArgPackN<sizeof...(Args)>(cpu, seq, args...);
 }
 
-// Compile-time Function-Type Traits (`Ret(Args...)` and `Ret(*)(Args...)`)
 template <typename FnSig>
 struct Aapcs64FnTraits;
 
@@ -134,11 +229,9 @@ struct Aapcs64FnTraits<Ret(Args...)> {
 template <typename Ret, typename... Args>
 struct Aapcs64FnTraits<Ret (*)(Args...)> : Aapcs64FnTraits<Ret(Args...)> {};
 
-// Primary template for function-pointer / function-signature introspection
 template <typename FnSig>
 struct Aapcs64Invoker;
 
-// Specialization for `Ret(Args...)`
 template <typename Ret, typename... Args>
 struct Aapcs64Invoker<Ret(Args...)> : Aapcs64FnTraits<Ret(Args...)> {
     using Traits = Aapcs64FnTraits<Ret(Args...)>;
@@ -161,11 +254,9 @@ struct Aapcs64Invoker<Ret(Args...)> : Aapcs64FnTraits<Ret(Args...)> {
     }
 };
 
-// Specialization for function pointer types `Ret(*)(Args...)`
 template <typename Ret, typename... Args>
 struct Aapcs64Invoker<Ret (*)(Args...)> : Aapcs64Invoker<Ret(Args...)> {};
 
-// 1. Explicit arity-templated `callAapcs64AutoThunk<N, Ret>(...)`
 template <std::size_t N, typename Ret = uint64_t, typename CpuStateT, typename... Args>
 inline Ret callAapcs64AutoThunk(CpuStateT &cpu,
                                 uint8_t *stack_base,
@@ -177,7 +268,6 @@ inline Ret callAapcs64AutoThunk(CpuStateT &cpu,
         aot_fn, cpu, stack_base, stack_size, static_cast<uintptr_t>(cpu.tpidr_el0), args...);
 }
 
-// 2. Function-pointer / signature-type-templated `callAapcs64AutoThunk<FnSig>(...)`
 template <typename FnSig, typename CpuStateT, typename... CallArgs>
 inline typename Aapcs64FnTraits<FnSig>::ReturnType
 callAapcs64AutoThunk(CpuStateT &cpu,
@@ -191,7 +281,6 @@ callAapcs64AutoThunk(CpuStateT &cpu,
         aot_fn, cpu, stack_base, stack_size, static_cast<uintptr_t>(cpu.tpidr_el0), args...);
 }
 
-// 3. Deduced invoker from explicit return type `Ret` and argument pack `Args...`
 template <typename Ret, typename CpuStateT, typename... Args>
 inline Ret invokeLiftedAapcs64(void (*aot_fn)(CpuStateT *),
                                CpuStateT &cpu,
@@ -211,7 +300,6 @@ inline Ret invokeLiftedAapcs64(CpuStateT &cpu,
     return callAapcs64AutoThunk<sizeof...(Args), Ret>(cpu, stack_base, stack_size, aot_fn, args...);
 }
 
-// 4. Invoker specialized directly on a Vulkan PFN_* function pointer type `FnPtrT`
 template <typename FnPtrT, typename CpuStateT, typename... CallArgs>
 inline auto invokeLiftedByFnType(CpuStateT &cpu,
                                  uint8_t *stack_base,

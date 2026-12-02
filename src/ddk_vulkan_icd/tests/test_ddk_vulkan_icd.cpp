@@ -21,6 +21,9 @@
 
 #include "ddk_vulkan_icd_plugin.h"
 #include "mali_icd_sidecar.hpp"
+#include "runtime_config.hpp"
+#include "guest_image_bootstrap.hpp"
+#include "plt_dispatch_registry.hpp"
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -1445,6 +1448,153 @@ static void test_v36_icd_so_profiler_parity() {
     std::printf("[PASS] test_v36_icd_so_profiler_parity\n");
 }
 
+
+static void test_v37_unified_crash_handler_and_config() {
+    std::printf("Running test_v37_unified_crash_handler_and_config...\n");
+
+    // 1. Verify unified RuntimeConfig parses both canonical and legacy alias env vars.
+    {
+        setenv("MALI_AOT_NO_JIT", "1", 1);
+        setenv("MALI_JIT_LIB", "/tmp/fake_legacy_jit.so", 1);
+        setenv("MALI_VK_ICD_JIT_CACHE", "/tmp/fake_legacy_cache", 1);
+        setenv("MALI_VK_TRACE_CALLS", "1", 1);
+        unsetenv("MALI_AOT_DISABLE_JIT");
+        unsetenv("MALI_AOT_JIT_LIB");
+        unsetenv("MALI_AOT_JIT_CACHE");
+        auto cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+        VK_CHECK(cfg.disable_jit == true);
+        VK_CHECK(cfg.jit_lib_path == "/tmp/fake_legacy_jit.so");
+        VK_CHECK(cfg.jit_cache_dir == "/tmp/fake_legacy_cache");
+        VK_CHECK(cfg.vk_trace_calls == true);
+        unsetenv("MALI_AOT_NO_JIT");
+        unsetenv("MALI_JIT_LIB");
+        unsetenv("MALI_VK_ICD_JIT_CACHE");
+        unsetenv("MALI_VK_TRACE_CALLS");
+    }
+
+    // 2. Fork a child, load the Vulkan ICD, install unified crash handler via guest bootstrap,
+    //    push a guest call frame, and trigger an intentional SIGSEGV to verify guest stacktrace output.
+#ifdef MALI_VULKAN_ICD_DDK_SO_PATH
+    int pipefd[2];
+    VK_CHECK(pipe(pipefd) == 0);
+    pid_t pid = fork();
+    VK_CHECK(pid >= 0);
+    if (pid == 0) {
+        close(pipefd[0]);
+        dup2(pipefd[1], STDERR_FILENO);
+        close(pipefd[1]);
+        unsetenv("MALI_AOT_NO_CRASH_HANDLER");
+        void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+        if (!h) _exit(2);
+        auto init_guest = reinterpret_cast<PFN_InitLiftedGuest>(dlsym(h, "mali_vulkan_icd_init_lifted_guest"));
+        auto set_flags = reinterpret_cast<void (*)(uint32_t)>(dlsym(h, "aot_so_set_debug_flags"));
+        auto fn_enter = reinterpret_cast<void (*)(void *, uint64_t, const char *)>(dlsym(h, "aot_so_trace_fn_enter"));
+        if (!init_guest || !set_flags || !fn_enter) _exit(3);
+        MaliVulkanGuestBootstrapResult bres{};
+        if (init_guest(MALI_VULKAN_ICD_DDK_SO_PATH, &bres) != 0) _exit(4);
+        set_flags(1U); // RECORD_STACKFRAMES
+        uint64_t fake_cpu[34]{};
+        fake_cpu[30] = 0x400976b10ULL;
+        fn_enter(fake_cpu, 0x400976b00ULL, "sub_00976b00");
+        // Intentional low-address fault to exercise unified crash handler.
+        volatile int *bad_ptr = reinterpret_cast<volatile int *>(0x10ULL);
+        *bad_ptr = 42;
+        _exit(5);
+    }
+    close(pipefd[1]);
+    std::string captured;
+    char buf[1024];
+    ssize_t nread = 0;
+    while ((nread = read(pipefd[0], buf, sizeof(buf))) > 0) {
+        captured.append(buf, static_cast<size_t>(nread));
+    }
+    close(pipefd[0]);
+    int status = 0;
+    VK_CHECK(waitpid(pid, &status, 0) == pid);
+    VK_CHECK(WIFEXITED(status) && WEXITSTATUS(status) == (128 + SIGSEGV));
+    VK_CHECK(captured.find("CRASH sig=11 (SIGSEGV)") != std::string::npos);
+    VK_CHECK(captured.find("[DIAG] Low-address fault") != std::string::npos);
+    VK_CHECK(captured.find("mali_vulkan_instrument_frame_end") != std::string::npos);
+#endif
+    std::printf("[PASS] test_v37_unified_crash_handler_and_config\n");
+}
+
+
+static void test_v38_jit_fallback_session_unification() {
+    std::printf("Running test_v38_jit_fallback_session_unification...\n");
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(h != nullptr);
+    auto dispatch_ind = reinterpret_cast<int (*)(AOTCPUState *, uint64_t)>(dlsym(h, "mali_aot_dispatch_indirect"));
+    auto jit_on_enter = reinterpret_cast<void (*)(AOTCPUState *, uint64_t)>(dlsym(h, "mali_jit_on_enter"));
+    VK_CHECK(dispatch_ind != nullptr && jit_on_enter != nullptr);
+
+    // Out-of-range VA must return 0 cleanly without crashing.
+    AOTCPUState cpu{};
+    VK_CHECK(dispatch_ind(&cpu, 0x12345678ULL) == 0);
+
+    // With MALI_AOT_DISABLE_JIT=1, an unlifted guest VA returns 0 cleanly.
+    setenv("MALI_AOT_DISABLE_JIT", "1", 1);
+    VK_CHECK(dispatch_ind(&cpu, 0x400001234ULL) == 0);
+    unsetenv("MALI_AOT_DISABLE_JIT");
+
+    // Verify mali_jit_on_enter records without crashing.
+    cpu.x[30] = 0x400976b10ULL;
+    jit_on_enter(&cpu, 0x976b00ULL);
+    dlclose(h);
+    std::printf("[PASS] test_v38_jit_fallback_session_unification\n");
+}
+
+
+static void test_v38_phase_u4_bootstrap_and_plt_registry() {
+    std::printf("Running test_v38_phase_u4_bootstrap_and_plt_registry...\n");
+
+    // 1. Verify single canonical g_aot_plt_table and aot_patch_plt_by_name are exported by ICD DSO.
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(h != nullptr);
+    auto plt_tbl = dlsym(h, "g_aot_plt_table");
+    auto patch_plt = dlsym(h, "aot_patch_plt_by_name");
+    auto unhandled_stub = dlsym(h, "__mali_unhandled_plt_stub");
+    VK_CHECK(plt_tbl != nullptr && patch_plt != nullptr && unhandled_stub != nullptr);
+    dlclose(h);
+
+    // 2. Verify GuestImageBootstrap::verifyGuestBuildId enforces Build-ID unless overridden.
+#ifdef MALI_VULKAN_ICD_DDK_SO_PATH
+    std::string actual_bid, err_msg;
+    VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
+        MALI_VULKAN_ICD_DDK_SO_PATH, "6eda07", false, &actual_bid, &err_msg));
+    VK_CHECK(!actual_bid.empty());
+    VK_CHECK(!mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
+        MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
+    VK_CHECK(err_msg.find("Build-ID mismatch") != std::string::npos);
+    setenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH", "1", 1);
+    VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
+        MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
+    unsetenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
+#endif
+
+    // 3. Verify GuestImageBootstrap::runGuardedInitArray honors SKIP_INIT_ARRAY and INIT_ARRAY_LIMIT.
+    {
+        AOTCPUState cpu{};
+        uint32_t ran_count = 0;
+        mali_bionic::InitArrayRunConfig cfg{};
+        cfg.run_driver = true;
+        cfg.driver_entry_count = 5;
+        cfg.run_driver_entry_fn = [&](AOTCPUState *, uint64_t) { ran_count++; };
+
+        setenv("MALI_AOT_SKIP_INIT_ARRAY", "1", 1);
+        auto r_skip = mali_bionic::GuestImageBootstrap::runGuardedInitArray(cpu, cfg);
+        unsetenv("MALI_AOT_SKIP_INIT_ARRAY");
+        VK_CHECK(r_skip.skipped_by_env && ran_count == 0U && r_skip.succeeded == 0U);
+
+        setenv("MALI_AOT_INIT_ARRAY_LIMIT", "2", 1);
+        auto r_lim = mali_bionic::GuestImageBootstrap::runGuardedInitArray(cpu, cfg);
+        unsetenv("MALI_AOT_INIT_ARRAY_LIMIT");
+        VK_CHECK(!r_lim.skipped_by_env && r_lim.total == 2U && r_lim.succeeded == 2U && ran_count == 2U);
+    }
+
+    std::printf("[PASS] test_v38_phase_u4_bootstrap_and_plt_registry\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1474,5 +1624,8 @@ int main() {
     test_v35_csffw_multiqueue_sync_resume();
     test_v36_csf_ring_wraparound();
     test_v36_icd_so_profiler_parity();
+    test_v37_unified_crash_handler_and_config();
+    test_v38_jit_fallback_session_unification();
+    test_v38_phase_u4_bootstrap_and_plt_registry();
     return 0;
 }

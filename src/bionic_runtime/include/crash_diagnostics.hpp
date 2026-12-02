@@ -125,3 +125,35 @@ inline void format_fault_diagnosis(int sig,
 }
 
 } // namespace mali_oracle
+
+extern "C" {
+
+/**
+ * Snapshot of guest-image metadata read by the unified signal handler in
+ * `mali_bionic_runtime`. Uses fixed-size inline buffers so the signal handler
+ * never touches heap memory or locks on crash.
+ */
+struct MaliBionicCrashContext {
+    char ddk_tag[64];
+    char so_path[256];
+    char build_id[64];
+    char expected_build_id[64];
+    uint64_t image_base;
+    uint64_t libcpp_base;
+    int image_mapped;
+    int libcpp_mapped;
+};
+
+/** Updates the global crash-context snapshot read on SIGSEGV/SIGBUS/SIGILL/SIGFPE. */
+__attribute__((visibility("default")))
+void mali_bionic_set_crash_context(const MaliBionicCrashContext* ctx);
+
+/**
+ * Installs the unified crash diagnostics handler for SIGSEGV, SIGBUS, SIGILL,
+ * and SIGFPE unless `MALI_AOT_NO_CRASH_HANDLER=1` is set. Safe to call
+ * multiple times (idempotent). Returns 1 if installed, 0 if disabled by env.
+ */
+__attribute__((visibility("default")))
+int mali_bionic_install_crash_handler(void);
+
+} // extern "C"

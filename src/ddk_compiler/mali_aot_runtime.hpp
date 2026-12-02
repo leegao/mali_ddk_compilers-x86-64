@@ -1,5 +1,7 @@
 #pragma once
 #include "mali_ddk_r54p3_bss_seed.hpp"
+#include "crash_diagnostics.hpp"
+#include "guest_image_bootstrap.hpp"
 
 // Extracted from mali_icd_internal.h: Guest thread context, stack guard, and global AOT runtime.
 
@@ -333,52 +335,17 @@ struct MaliAotGlobalRuntime {
             std::memcpy(template_mbs2, blobs[0].first, template_mbs2_len);
         }
 
-        // 0. Execute lifted Bionic DT_INIT_ARRAY (.init_array) constructors
-        const char* skip_ia = getenv("MALI_AOT_SKIP_INIT_ARRAY");
-        if (libcpp_mapped && (!skip_ia || skip_ia[0] == '0')) {
-            libcpp_run_dt_init_array(&cpu);
-        }
-        if (mapped_ok && (!skip_ia || skip_ia[0] == '0')) {
-            static sigjmp_buf s_ia_jmp;
-            g_mali_ia_sigsegv_guard = 0;
-            struct sigaction sa_new{}, sa_old{};
-            sa_new.sa_handler = [](int) {
-                if (g_mali_ia_sigsegv_guard) siglongjmp(s_ia_jmp, 1);
-            };
-            sigemptyset(&sa_new.sa_mask);
-            sigaction(SIGSEGV, &sa_new, &sa_old);
-
-            volatile uint64_t ia_count = aot_get_init_array_count();
-            const char* lim_env = getenv("MALI_AOT_INIT_ARRAY_LIMIT");
-            if (lim_env && lim_env[0]) {
-                uint64_t lim = std::strtoull(lim_env, nullptr, 10);
-                if (lim < ia_count) ia_count = lim;
-            }
-            const bool trace_ia = (getenv("MALI_AOT_TRACE_INIT_ARRAY") != nullptr);
-            volatile uint64_t ia_ok = 0, ia_skipped = 0;
-            for (volatile uint64_t i = 0; i < ia_count; ++i) {
-                resetGuestStackLocked();
-                volatile uint32_t saved_so_depth = aot_so_get_stack_depth();
-                g_mali_ia_sigsegv_guard = 1;
-                if (sigsetjmp(s_ia_jmp, 1) == 0) {
-                    aot_run_dt_init_array_entry(&cpu, i);
-                    g_mali_ia_sigsegv_guard = 0;
-                    ia_ok++;
-                } else {
-                    g_mali_ia_sigsegv_guard = 0;
-                    aot_so_unwind_to_depth(saved_so_depth);
-                    ia_skipped++;
-                    if (trace_ia) {
-                        std::fprintf(stderr, "[MALI_AOT_ICD] DT_INIT_ARRAY[%llu/%llu] skipped (unresolved Android GOT/TLS)\n",
-                                     (unsigned long long)i, (unsigned long long)ia_count);
-                    }
-                }
-            }
-            sigaction(SIGSEGV, &sa_old, nullptr);
-            if (trace_ia || getenv("MALI_AOT_ICD_LOG")) {
-                std::fprintf(stderr, "[MALI_AOT_ICD] DT_INIT_ARRAY complete: %llu/%llu succeeded, %llu skipped\n",
-                             (unsigned long long)ia_ok, (unsigned long long)ia_count, (unsigned long long)ia_skipped);
-            }
+        // 0. Execute lifted Bionic DT_INIT_ARRAY (.init_array) constructors via shared GuestImageBootstrap
+        {
+            mali_bionic::InitArrayRunConfig ia_cfg{};
+            ia_cfg.run_libcpp = libcpp_mapped;
+            ia_cfg.run_driver = mapped_ok;
+            ia_cfg.driver_entry_count = aot_get_init_array_count();
+            ia_cfg.run_libcpp_fn = [](AOTCPUState* c) { libcpp_run_dt_init_array(c); };
+            ia_cfg.run_driver_entry_fn = [](AOTCPUState* c, uint64_t idx) { aot_run_dt_init_array_entry(c, idx); };
+            ia_cfg.reset_stack_fn = [this](AOTCPUState&) { resetGuestStackLocked(); };
+            ia_cfg.log_tag = "MALI_AOT_ICD";
+            (void)mali_bionic::GuestImageBootstrap::runGuardedInitArray(cpu, ia_cfg);
         }
 
         // 1. Open Android Vulkan HAL ("vk0") via AOT-translated vk_hal_open (when ELF image is mapped)
@@ -413,43 +380,30 @@ struct MaliAotGlobalRuntime {
             aot_mali_gpu_props_get(&cpu);
         }
 
-        // 3b. Initialize libGLES_mali.so .bss global format table at IMAGE_BASE + 0x31462a0
-        // (matching 0x1b7aec0: copy 0x3b48 bytes = 271 formats * 56B from .rodata + 0x3ff0e0,
-        //  resolve negative sample-count bytes, and publish table pointer at 0x031462a0).
+        // 3b. Initialize libGLES_mali.so .bss global format table via shared GuestImageBootstrap
         if (mapper.base && mali_oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
-            uint8_t* cfg_blob = mapper.base + 0x03fd0000ULL;
-            constexpr size_t kFormatTableBytes = 0x3b48ULL;
-            constexpr size_t kFormatStride = 56ULL;
-            constexpr size_t kFormatCount = kFormatTableBytes / kFormatStride;
-            if (!mapper.so_path_loaded.empty() && mapper.image_size >= 0x003ff0e0ULL + kFormatTableBytes) {
-                std::memcpy(cfg_blob, mapper.base + 0x003ff0e0ULL, kFormatTableBytes);
-                uint32_t max_bw = *reinterpret_cast<uint32_t*>(mapper.base + 0x0314158cULL);
-                if (max_bw == 0U) {
-                    max_bw = 8192U;
-                    *reinterpret_cast<uint32_t*>(mapper.base + 0x0314158cULL) = max_bw;
-                }
-                if (*reinterpret_cast<uint32_t*>(mapper.base + 0x03141590ULL) == 0U) {
-                    *reinterpret_cast<uint32_t*>(mapper.base + 0x03141590ULL) = 4096U;
-                }
-                if (*reinterpret_cast<uint32_t*>(mapper.base + 0x03141594ULL) == 0U) {
-                    *reinterpret_cast<uint32_t*>(mapper.base + 0x03141594ULL) = 16U;
-                }
-                for (size_t idx = 0; idx < kFormatCount; ++idx) {
-                    int8_t* sc_byte = reinterpret_cast<int8_t*>(cfg_blob + idx * kFormatStride + 32);
-                    if (*sc_byte < 0) {
-                        uint32_t bpp = static_cast<uint8_t>(*sc_byte) & 0x7FU;
-                        uint32_t mask = (max_bw >= (bpp << 9)) ? 5U : 1U;
-                        if (max_bw >= (bpp << 10)) mask |= 0x08U;
-                        if (max_bw >= (bpp << 11)) mask |= 0x10U;
-                        *reinterpret_cast<uint8_t*>(sc_byte) = static_cast<uint8_t>(mask);
-                    }
-                }
-            }
-            // Ensure 1x|2x|4x|8x MSAA bits (0x0F) on formats #12 (cfg_blob[704]) and #131 (cfg_blob[7368])
-            // tested by vkEnumerateDeviceExtensionProperties @ 0x977140 and vkGetPhysicalDeviceProperties @ 0x9778cc.
-            cfg_blob[704]  = static_cast<uint8_t>(cfg_blob[704] | 0x0FU);
-            cfg_blob[7368] = static_cast<uint8_t>(cfg_blob[7368] | 0x0FU);
-            *reinterpret_cast<uint64_t*>(mapper.base + 0x031462a0ULL) = reinterpret_cast<uint64_t>(cfg_blob);
+            const auto* layout = mali_bionic::GuestImageBootstrap::lookupDdkBssLayout("r54p3-");
+            mali_bionic::GuestImageBootstrap::seedR54p3FormatTable(
+                mapper.base,
+                mapper.so_path_loaded.empty() ? 0U : mapper.image_size,
+                mapper.image_size,
+                layout);
+        }
+
+        {
+            MaliBionicCrashContext cctx{};
+            std::snprintf(cctx.ddk_tag, sizeof(cctx.ddk_tag), "%s", ddk_prof.ddk_tag ? ddk_prof.ddk_tag : "<none>");
+            std::snprintf(cctx.so_path, sizeof(cctx.so_path), "%s",
+                          mapper.so_path_loaded.empty() ? "<unmapped>" : mapper.so_path_loaded.c_str());
+            std::snprintf(cctx.build_id, sizeof(cctx.build_id), "%s",
+                          mapper.build_id_hex.empty() ? "<none>" : mapper.build_id_hex.c_str());
+            std::snprintf(cctx.expected_build_id, sizeof(cctx.expected_build_id), "%s",
+                          ddk_prof.build_id_short ? ddk_prof.build_id_short : "<any>");
+            cctx.image_base = IMAGE_BASE;
+            cctx.libcpp_base = LIBCPP_IMAGE_BASE;
+            cctx.image_mapped = (mapper.base != nullptr) ? 1 : 0;
+            cctx.libcpp_mapped = (libcpp_mapper.base != nullptr) ? 1 : 0;
+            mali_bionic_set_crash_context(&cctx);
         }
 
         // Mark initialized = true BEFORE probing Host Vulkan so any re-entrant loader probe

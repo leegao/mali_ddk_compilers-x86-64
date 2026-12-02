@@ -5,6 +5,9 @@
 #include <vector>
 #include "mali_bionic_runtime_abi.h"
 #include "aot_so_profiler.hpp"
+#include "crash_diagnostics.hpp"
+#include "jit_fallback_session.hpp"
+#include "plt_dispatch_registry.hpp"
 #include "mali_kbase_uapi.h"
 #include "lifting/elf_callgraph.h"
 
@@ -1505,18 +1508,7 @@ int mali_kbase_uapi_hook_sync_merge(const char *name, int fd1, int fd2) {
     return fd1;
 }
 
-// Weak AOT runtime bridge symbols so `r54p3_vk_uapi.o` and `r54p3_vk_direct.o`
-// link cleanly into `libmali_r54p3_vulkan_icd_{uapi,kbase_direct}.so` with
-// zero unresolved symbols even without the standalone compiler runtime.
-typedef void (*MaliVkPltFn)(AOTCPUState *cpu);
-
-__attribute__((visibility("default"), weak))
-MaliVkPltFn g_aot_plt_table[1024] = {};
-
-__attribute__((visibility("default"), weak))
-uint64_t __mali_unhandled_plt_stub(AOTCPUState * /*cpu*/) {
-    return 0;
-}
+// Canonical `g_aot_plt_table` and `__mali_unhandled_plt_stub` are linked from `mali_bionic_runtime`.
 
 // Force-link the shared `aot_so_profiler` runtime from `libmali_bionic_runtime.a`
 // into the ICD DSO so dynamically loaded JIT slices and AOT objects resolve the
@@ -1529,6 +1521,13 @@ static void *const kForceLinkAotSoProfilerSyms[] = {
     reinterpret_cast<void *>(&aot_so_warn_jt_miss),
     reinterpret_cast<void *>(&aot_so_get_debug_flags),
     reinterpret_cast<void *>(&g_aot_so_trace_bb_target),
+    reinterpret_cast<void *>(&aot_so_dump_stacktrace),
+    reinterpret_cast<void *>(&mali_bionic_set_crash_context),
+    reinterpret_cast<void *>(&mali_bionic_install_crash_handler),
+    reinterpret_cast<void *>(&mali_aot_dispatch_indirect),
+    reinterpret_cast<void *>(&g_aot_plt_table[0]),
+    reinterpret_cast<void *>(&__mali_unhandled_plt_stub),
+    reinterpret_cast<void *>(&aot_patch_plt_by_name),
 };
 
 } // extern "C"

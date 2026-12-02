@@ -1,56 +1,17 @@
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_icd_surface.h"
+#include "mali_aapcs64_auto_thunks.hpp"
+#include "runtime_config.hpp"
 
 #include <atomic>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
-#include <sys/mman.h>
 #include <unordered_map>
 #include <utility>
 
 namespace {
-
-constexpr size_t kGuestStackSize = 1024U * 1024U; // 1 MiB per host thread
-constexpr size_t kGuestTlsSize = 65536U;
-constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
-constexpr uint64_t kTlsCanaryMagic = 0x544c5343414e4152ULL;
-
-struct ThreadGuestContext {
-    uint8_t *stack_base = nullptr;
-    uint8_t *tls_base = nullptr;
-    bool initialized = false;
-
-    void ensureInitialized() {
-        if (initialized) return;
-        stack_base = static_cast<uint8_t *>(
-            mmap(nullptr, kGuestStackSize, PROT_READ | PROT_WRITE,
-                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        tls_base = static_cast<uint8_t *>(
-            mmap(nullptr, kGuestTlsSize, PROT_READ | PROT_WRITE,
-                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        if (tls_base && tls_base != MAP_FAILED) {
-            std::memset(tls_base, 0, kGuestTlsSize);
-            // Bionic LP64 stack protector canary lives at TPIDR_EL0 + 0x28.
-            uint64_t canary = kTlsCanaryMagic;
-            std::memcpy(tls_base + 0x28, &canary, sizeof(canary));
-        }
-        initialized = true;
-    }
-
-    ~ThreadGuestContext() {
-        if (stack_base && stack_base != MAP_FAILED) {
-            munmap(stack_base, kGuestStackSize);
-        }
-        if (tls_base && tls_base != MAP_FAILED) {
-            munmap(tls_base, kGuestTlsSize);
-        }
-    }
-};
-
-thread_local ThreadGuestContext t_guest_ctx;
 
 struct TrampolineSlot {
     std::atomic<MaliVulkanLiftedGuestFn> guest_fn{nullptr};
@@ -70,39 +31,10 @@ int64_t invokeSlot(size_t slot,
     MaliVulkanLiftedGuestFn fn = g_slots[slot].guest_fn.load(std::memory_order_acquire);
     if (!fn) return 0;
 
-    t_guest_ctx.ensureInitialized();
-    AOTCPUState cpu{};
-    cpu.x[0] = a0;
-    cpu.x[1] = a1;
-    cpu.x[2] = a2;
-    cpu.x[3] = a3;
-    cpu.x[4] = a4;
-    cpu.x[5] = a5;
-    cpu.x[6] = a6;
-    cpu.x[7] = a7;
-    cpu.x[30] = kSentinelLr;
-    if (t_guest_ctx.stack_base && t_guest_ctx.stack_base != MAP_FAILED) {
-        // Reserve 32 bytes (16-byte aligned) at SP for AAPCS64 stack arguments a8..a11
-        // (needed by 9-10 arg Vulkan 1.3 commands such as vkCmdPipelineBarrier / vkCmdBlitImage).
-        uint8_t *sp_ptr = t_guest_ctx.stack_base + kGuestStackSize - 96U;
-        auto *stack_args = reinterpret_cast<uint64_t *>(sp_ptr);
-        stack_args[0] = a8;
-        stack_args[1] = a9;
-        stack_args[2] = a10;
-        stack_args[3] = a11;
-        cpu.sp = reinterpret_cast<uint64_t>(sp_ptr);
-    }
-    if (t_guest_ctx.tls_base && t_guest_ctx.tls_base != MAP_FAILED) {
-        cpu.tpidr_el0 = reinterpret_cast<uint64_t>(t_guest_ctx.tls_base);
-    }
-
-    static const bool kTraceCalls = []() {
-        const char *e = std::getenv("MALI_VK_TRACE_CALLS");
-        return e && e[0] == '1';
-    }();
+    static const bool kTraceCalls = mali_bionic::RuntimeConfig::fromEnvironment().vk_trace_calls;
     g_slots[slot].invocations.fetch_add(1, std::memory_order_relaxed);
-    fn(&cpu);
-    int64_t ret = static_cast<int64_t>(cpu.x[0]);
+    const int64_t ret = mali_bionic::GuestThreadContext::current().invokeAapcs64Raw12(
+        fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     if (kTraceCalls) {
         std::fprintf(stderr, "[vk_trampoline] %s(0x%llx, 0x%llx, 0x%llx, 0x%llx) -> %lld\n",
                      g_slots[slot].name.c_str(),

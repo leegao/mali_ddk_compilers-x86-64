@@ -1,7 +1,8 @@
 #pragma once
 
-#include <cstddef>
+#include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -10,8 +11,9 @@ namespace mali_bionic {
 
 /**
  * Centralized runtime configuration parsed once from environment variables
- * for `bionic_runtime` (stub tracing, guest ELF mapper logging, and AOT
- * call/BB profiler controls).
+ * for `mali_bionic_runtime` and shared by both `ddk_compiler` and
+ * `ddk_vulkan_icd`. Legacy alias env vars are accepted as fallbacks so
+ * existing scripts continue working without modification.
  */
 struct RuntimeConfig {
     bool stub_trace = false;
@@ -23,6 +25,28 @@ struct RuntimeConfig {
     bool so_ring_enabled = false;
     bool so_ring_explicit_disable = false;
     std::string so_trace_bb;
+
+    bool disable_jit = false;
+    std::string jit_lib_path;
+    std::string jit_cache_dir;
+    std::string jit_profile_path;
+    std::string dump_seeds_path;
+    bool auto_update_seeds = true;
+    int jit_batch_max = 128;
+    int jit_depth = 3;
+    bool jit_log = false;
+
+    bool vk_trace_calls = false;
+    bool allow_build_id_mismatch = false;
+    bool allow_synth_fallback = false;
+    bool skip_init_array = false;
+    uint64_t init_array_limit = UINT64_MAX;
+    bool trace_init_array = false;
+    bool trap_unhandled_plt = false;
+    bool no_crash_handler = false;
+
+    std::string driver_so_path;
+    std::string libcpp_so_path;
 
     static bool envFlagOn(const char *name) {
         const char *v = std::getenv(name);
@@ -75,6 +99,54 @@ struct RuntimeConfig {
                 cfg.so_trace_bb = bb;
             }
         }
+
+        // Unified JIT fallback knobs (accepting both compiler and legacy ICD names).
+        cfg.disable_jit = envFlagOn("MALI_AOT_DISABLE_JIT") || envFlagOn("MALI_AOT_NO_JIT");
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_JIT_LIB", "MALI_JIT_LIB")) {
+            cfg.jit_lib_path = v;
+        }
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_JIT_CACHE", "MALI_VK_ICD_JIT_CACHE")) {
+            cfg.jit_cache_dir = v;
+        }
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_JIT_PROFILE")) {
+            cfg.jit_profile_path = v;
+        }
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_DUMP_SEEDS")) {
+            cfg.dump_seeds_path = v;
+        }
+        if (const char *v = std::getenv("MALI_AOT_AUTO_UPDATE_SEEDS")) {
+            cfg.auto_update_seeds = (std::strcmp(v, "0") != 0 && std::strcmp(v, "false") != 0);
+        }
+        if (const char *bm = firstNonEmptyEnv("MALI_AOT_JIT_BATCH_MAX")) {
+            cfg.jit_batch_max = std::max(1, std::atoi(bm));
+        } else if (envFlagOn("MALI_AOT_JIT_SINGLE")) {
+            cfg.jit_batch_max = 1;
+        }
+        cfg.jit_depth = (cfg.jit_batch_max == 1) ? 0 : 3;
+        if (const char *bd = firstNonEmptyEnv("MALI_AOT_JIT_DEPTH")) {
+            cfg.jit_depth = std::max(0, std::atoi(bd));
+        }
+        cfg.jit_log = envFlagOn("MALI_AOT_JIT_LOG");
+
+        // Call tracing, bootstrap, and diagnostics knobs.
+        cfg.vk_trace_calls = envFlagOn("MALI_VK_TRACE_CALLS");
+        cfg.allow_build_id_mismatch = envFlagOn("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
+        cfg.allow_synth_fallback = envFlagOn("MALI_AOT_ALLOW_SYNTH_FALLBACK");
+        cfg.skip_init_array = envFlagOn("MALI_AOT_SKIP_INIT_ARRAY");
+        if (const char *lim = firstNonEmptyEnv("MALI_AOT_INIT_ARRAY_LIMIT")) {
+            cfg.init_array_limit = static_cast<uint64_t>(std::strtoull(lim, nullptr, 10));
+        }
+        cfg.trace_init_array = envFlagOn("MALI_AOT_TRACE_INIT_ARRAY");
+        cfg.trap_unhandled_plt = envFlagOn("MALI_AOT_TRAP_UNHANDLED_PLT");
+        cfg.no_crash_handler = envFlagOn("MALI_AOT_NO_CRASH_HANDLER");
+
+        if (const char *v = firstNonEmptyEnv("MALI_DDK_LIB", "MALI_AOT_DRIVER_SO")) {
+            cfg.driver_so_path = v;
+        }
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_LIBCPP_SO")) {
+            cfg.libcpp_so_path = v;
+        }
+
         return cfg;
     }
 };

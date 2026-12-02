@@ -1,5 +1,6 @@
 #include "mali_icd_internal.h"
 #include "mali_bionic_runtime_abi.h"
+#include "plt_dispatch_registry.hpp"
 #include "generated/mali_plt_thunks_autogen.h"
 
 #include <algorithm>
@@ -893,7 +894,8 @@ std::once_flag g_plt_init_once;
 
 extern "C" {
 
-MaliPltFn g_aot_plt_table[MALI_PLT_TABLE_COUNT > 0 ? MALI_PLT_TABLE_COUNT : 1] = {
+static_assert(MALI_PLT_TABLE_COUNT <= MALI_AOT_MAX_PLT_SLOTS, "MALI_PLT_TABLE_COUNT exceeds MALI_AOT_MAX_PLT_SLOTS");
+static constexpr MaliPltFn kUnhandledAotPltDefaults[MALI_PLT_TABLE_COUNT > 0 ? MALI_PLT_TABLE_COUNT : 1] = {
 #define MALI_PLT_IMPORT(idx, name) &__mali_unhandled_aot_trampoline<idx>,
 #include "r54p3_plt_imports.inc"
 #undef MALI_PLT_IMPORT
@@ -1058,13 +1060,12 @@ void mali_init_plt_tables() {
         (void)thunk_fstat; (void)thunk_access; (void)thunk_pthread_noop0;
         (void)thunk_noop0; (void)thunk_enosys;
 
-        // 4. Populate g_aot_plt_table & g_libcpp_plt_table
+        // 4. Populate canonical g_aot_plt_table via PltDispatchRegistry & g_libcpp_plt_table
+        ::mali_bionic::PltDispatchRegistry::global().bindSlotNames(kMaliPltNames, MALI_PLT_TABLE_COUNT);
         for (int i = 0; i < MALI_PLT_TABLE_COUNT; ++i) {
             g_aot_plt_index_by_name[kMaliPltNames[i]] = static_cast<uint64_t>(i);
             auto it = reg.find(kMaliPltNames[i]);
-            if (it != reg.end()) {
-                g_aot_plt_table[i] = it->second;
-            }
+            g_aot_plt_table[i] = (it != reg.end()) ? it->second : kUnhandledAotPltDefaults[i];
         }
         for (int i = 0; i < LIBCPP_PLT_TABLE_COUNT; ++i) {
             auto it = reg.find(kLibcppPltNames[i]);
@@ -1184,13 +1185,3 @@ bool mali_dispatch_synth_plt_va(AOTCPUState* cpu, uint64_t target_va) {
 
 } // extern "C"
 
-extern "C" bool aot_patch_plt_by_name(const char* sym_name, MaliPltFn fn) {
-    if (!sym_name || !fn) return false;
-    for (size_t i = 0; i < MALI_PLT_TABLE_COUNT; ++i) {
-        if (kMaliPltNames[i] && std::strcmp(kMaliPltNames[i], sym_name) == 0) {
-            g_aot_plt_table[i] = fn;
-            return true;
-        }
-    }
-    return false;
-}

@@ -3,6 +3,10 @@ add_library(mali_bionic_runtime STATIC
     src/bionic_pthread_futex.cpp
     src/bionic_libc_plt_dispatch.cpp
     src/aot_so_profiler.cpp
+    src/crash_diagnostics.cpp
+    src/jit_fallback_session.cpp
+    src/plt_dispatch_registry.cpp
+    src/guest_image_bootstrap.cpp
 )
 set_target_properties(mali_bionic_runtime PROPERTIES
     CXX_STANDARD 20
