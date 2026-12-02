@@ -1,4 +1,5 @@
 #pragma once
+#include "mali_ddk_r54p3_bss_seed.hpp"
 
 // Extracted from mali_icd_internal.h: Guest thread context, stack guard, and global AOT runtime.
 
@@ -306,96 +307,22 @@ struct MaliAotGlobalRuntime {
                 *reinterpret_cast<uint32_t*>(ps_addr) = 12U;
             }
             if (ddk_prof.has_r54p3_icd_bss_init && mapper.base && mapper.image_size >= 0x03150000ULL) {
-                uint8_t* bss_Scratch = mapper.base + mapper.image_size - 0x10000ULL;
-                std::memset(bss_Scratch, 0, 0x8000ULL);
-                uint64_t ddebug_cfg_va = reinterpret_cast<uint64_t>(bss_Scratch);
-                uint64_t gpu_tbl_va    = reinterpret_cast<uint64_t>(bss_Scratch + 0x2000ULL);
-                uint64_t gpu_entry_va  = reinterpret_cast<uint64_t>(bss_Scratch + 0x2100ULL);
-                uint64_t dev_list_va   = reinterpret_cast<uint64_t>(bss_Scratch + 0x2800ULL);
-                char*    gpu_name_va   = reinterpret_cast<char*>(bss_Scratch + 0x2900ULL);
-                std::snprintf(gpu_name_va, 64, "Arm Mali-G615");
-
-                uint32_t gpu_product_id = MALI_PROFILE_G615_CSF;
-                {
-                    int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
-                    if (mfd >= 0) {
-                        uint8_t tlv[2048]{};
-                        struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
-                        int sz = mali_kbase_emu_ioctl_direct(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
-                        if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
-                            size_t off = 0;
-                            while (off + 4 <= static_cast<size_t>(sz)) {
-                                uint32_t hdr = 0;
-                                std::memcpy(&hdr, tlv + off, 4);
-                                off += 4;
-                                uint32_t prop_id = hdr >> 2;
-                                uint32_t vlen = 1U << (hdr & 3U);
-                                if (off + vlen > static_cast<size_t>(sz)) break;
-                                if (prop_id == 1U /* PRODUCT_ID */ && vlen == 4U) {
-                                    std::memcpy(&gpu_product_id, tlv + off, 4);
-                                    break;
-                                }
-                                off += vlen;
-                            }
-                        }
-                        mali_kbase_emu_close_direct(mfd);
+                mali_bionic::MaliGpuDeviceProfile gpu_prof{};
+                gpu_prof.product_id = MALI_PROFILE_G615_CSF;
+                int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
+                if (mfd >= 0) {
+                    uint8_t tlv[2048]{};
+                    struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
+                        reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
+                    int sz = mali_kbase_emu_ioctl_direct(
+                        mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
+                    if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
+                        mali_bionic::parseGpuProductIdFromTlv(tlv, static_cast<size_t>(sz), gpu_prof.product_id);
                     }
+                    mali_kbase_emu_close_direct(mfd);
                 }
-                if (gpu_product_id == MALI_PROFILE_G76_JM) std::snprintf(gpu_name_va, 64, "Arm Mali-G76");
-                else if (gpu_product_id == MALI_PROFILE_G78_JM) std::snprintf(gpu_name_va, 64, "Arm Mali-G78");
-                else if (gpu_product_id == MALI_PROFILE_G925_CSF) std::snprintf(gpu_name_va, 64, "Arm Immortalis-G925");
-
-                // Populate gpu_entry fields read by vulkan::physical_device::initialize (0x97c9e0), 0x1e0a980, and 0x1e0aa40:
-                char*     dev_node_va       = reinterpret_cast<char*>(bss_Scratch + 0x2940ULL);
-                uint64_t* dev_node_ptr_cell = reinterpret_cast<uint64_t*>(bss_Scratch + 0x2960ULL);
-                std::snprintf(dev_node_va, 32, "/dev/mali0");
-                *dev_node_ptr_cell = reinterpret_cast<uint64_t>(dev_node_va);
-                *reinterpret_cast<uint64_t*>(gpu_entry_va + 0x00) = reinterpret_cast<uint64_t>(dev_node_ptr_cell);
-                *reinterpret_cast<uint64_t*>(gpu_entry_va + 0x08) = reinterpret_cast<uint64_t>(gpu_name_va);
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x10) = 0U;  // version_status
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x12) = 0U;  // minor_revision
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x14) = 1U;  // major_revision
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x16) = 0U;  // arch_rev
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x1a) = static_cast<uint16_t>(gpu_product_id & 0xFFFFU);
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0x1c) = static_cast<uint16_t>((gpu_product_id >> 16) & 0xFFFFU);
-                *reinterpret_cast<uint32_t*>(gpu_entry_va + 0x20) = 0x0b080a02U;
-                *reinterpret_cast<uint32_t*>(gpu_entry_va + 0x24) = 0x0b000002U;
-                *reinterpret_cast<uint32_t*>(gpu_entry_va + 0x28) = 0x000b080aU;
-                *reinterpret_cast<uint32_t*>(gpu_entry_va + 0x6c) = 64U; // num_l2_slices * 32 / cache line
-                *reinterpret_cast<uint64_t*>(gpu_entry_va + 0x98) = (8ULL << 30); // total memory
-                *reinterpret_cast<uint16_t*>(gpu_entry_va + 0xa0) = 4U;  // core count
-                *reinterpret_cast<uint32_t*>(gpu_entry_va + 144)  = 2U;  // Valhall arch version (0x90)
-                for (uint64_t i = 0; i < 8; ++i) {
-                    reinterpret_cast<uint64_t*>(gpu_tbl_va)[i] = gpu_entry_va;
-                }
-                // DDK compatibility ranges checked by uku_ddk_compatible (0x1c6b660)
-                *reinterpret_cast<uint32_t*>(ddebug_cfg_va + 0xac8) = 1U;
-                *reinterpret_cast<uint32_t*>(ddebug_cfg_va + 0xae0) = 0U;
-                *reinterpret_cast<uint32_t*>(ddebug_cfg_va + 0xaf8) = 0U;
-                *reinterpret_cast<uint32_t*>(ddebug_cfg_va + 0xb10) = 15U;
-                // Device discovery table read by vkCreateInstance @ 0x976594 (x27 = *(x8 + 0xc00))
-                *reinterpret_cast<uint64_t*>(dev_list_va + 0)  = 1ULL;
-                *reinterpret_cast<uint64_t*>(dev_list_va + 8)  = dev_list_va + 16ULL;
-                *reinterpret_cast<uint32_t*>(dev_list_va + 16) = 0U; // device index 0 (passed to 0x1e0aa40)
-                *reinterpret_cast<uint64_t*>(ddebug_cfg_va + 0xc00) = dev_list_va;
-                *reinterpret_cast<uint64_t*>(ddebug_cfg_va + 0x1020ULL) = 10000ULL; // timestamp calibration
-
-                // String pointer cells read by 0x1e0c090 (+0x1320) and 0x1e0c0c0 (+0x1338) inside 0x1b7b7d0
-                uint64_t* gpu_name_ptr_cell = reinterpret_cast<uint64_t*>(bss_Scratch + 0x2980ULL);
-                *gpu_name_ptr_cell = reinterpret_cast<uint64_t>(gpu_name_va);
-                *reinterpret_cast<uint64_t*>(ddebug_cfg_va + 0x1320ULL) = reinterpret_cast<uint64_t>(gpu_name_ptr_cell);
-                *reinterpret_cast<uint8_t*>(ddebug_cfg_va + 0x1331ULL)  = 1U;
-                *reinterpret_cast<uint64_t*>(ddebug_cfg_va + 0x1338ULL) = reinterpret_cast<uint64_t>(gpu_name_ptr_cell);
-                *reinterpret_cast<uint8_t*>(ddebug_cfg_va + 0x1349ULL)  = 1U;
-
-                *reinterpret_cast<uint32_t*>(mapper.base + 0x0314d1c0ULL) = 0x10000U; // high refcount so 0x1e0bb80 never frees bss_Scratch
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d170ULL) = 8ULL;
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d178ULL) = gpu_tbl_va;
-                *reinterpret_cast<uint32_t*>(mapper.base + 0x0314d180ULL) = 1U; // non-zero kernel version_major for 0x1e0b460
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d190ULL) = gpu_entry_va;
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d1c8ULL) = ddebug_cfg_va;
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d1f0ULL) = ddebug_cfg_va;
-                *reinterpret_cast<uint64_t*>(mapper.base + 0x0314d9d0ULL) = gpu_entry_va;
+                gpu_prof.device_name = mali_bionic::gpuNameForProductId(gpu_prof.product_id);
+                mali_bionic::seedR54p3StaticBss(mapper.base, mapper.image_size, gpu_prof);
             }
         }
 

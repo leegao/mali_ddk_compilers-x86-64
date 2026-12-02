@@ -14,6 +14,7 @@
 #include <sys/mman.h>
 #include "mali_kbase_uapi.h"
 #include "../csf_emu/lifted_csffw.h"
+#include "../csf_emu/generated/csffw_genxml_decode.h"
 #include <poll.h>
 #include <string>
 #include <vector>
@@ -980,6 +981,54 @@ static void test_vulkan_icd_p0_regressions() {
     std::printf("[PASS] test_vulkan_icd_p0_regressions (guarded free, 10-arg trampoline, atomic cxa_guard)\n");
 }
 
+
+static void test_v33_csffw_and_stub_mt() {
+    // 1. PROGRESS_LOAD OOB guard (dst = max_regs - 1 must fault, not write out of bounds)
+    struct csffw_emu_state st{};
+    csffw_emu_state_init(&st);
+    uint64_t bad_pl = (static_cast<uint64_t>(CS_OPCODE_PROGRESS_LOAD) << 56) |
+                      (static_cast<uint64_t>(st.max_regs - 1U) << 48);
+    auto rc_pl = lifted_csffw_dispatch_opcode(&st, 0, (uint32_t)bad_pl, (uint32_t)(bad_pl >> 32));
+    VK_CHECK(rc_pl == CSFFW_OP_RET_FAULT);
+
+    // 2. BRANCH (cond=6 ALWAYS, offset=+1 word skips fault word and lands on MOVE48_NP)
+    csffw_emu_state_init(&st);
+    uint64_t ring[4] = {};
+    ring[0] = (static_cast<uint64_t>(CS_OPCODE_BRANCH) << 56) | (6ULL << 28) | 1ULL; // skip ring[1]
+    ring[1] = (static_cast<uint64_t>(CS_OPCODE_PROGRESS_LOAD) << 56) | (static_cast<uint64_t>(st.max_regs - 1U) << 48); // fault if executed
+    ring[2] = (static_cast<uint64_t>(CS_OPCODE_MOVE48) << 56) | (0ULL << 48) | 0x123456ULL;
+    ring[3] = 0ULL;
+    csffw_emu_execute_ring(&st, reinterpret_cast<uint64_t>(ring), sizeof(ring), 16);
+    VK_CHECK(st.stats.fault_ops == 0);
+    VK_CHECK(st.cshwif_regs[0] == 0x123456U);
+
+    // 3. FAULT halts ring execution immediately (ring[1] MOVE48_NP must NOT execute)
+    csffw_emu_state_init(&st);
+    uint64_t fault_ring[2] = {};
+    fault_ring[0] = (static_cast<uint64_t>(CS_OPCODE_PROGRESS_LOAD) << 56) | (static_cast<uint64_t>(st.max_regs - 1U) << 48);
+    fault_ring[1] = (static_cast<uint64_t>(CS_OPCODE_MOVE48) << 56) | (0ULL << 48) | 0xCAFEULL;
+    csffw_emu_execute_ring(&st, reinterpret_cast<uint64_t>(fault_ring), sizeof(fault_ring), 16);
+    VK_CHECK(st.stats.fault_ops == 1);
+    VK_CHECK(st.cshwif_regs[0] == 0U);
+
+    // 4. Multi-threaded libmali_kbase_emu_stub open/mmap/munmap/close (no UAF or race)
+    std::vector<std::thread> ts;
+    for (int t = 0; t < 4; ++t) {
+        ts.emplace_back([]() {
+            for (int i = 0; i < 20; ++i) {
+                int fd = mali_kbase_backend_open("/dev/mali0", 2, 0);
+                if (fd < 0) continue;
+                void *p = mali_kbase_backend_mmap(nullptr, 4096, 3, 1, fd, 0x20000000LL);
+                VK_CHECK(p != nullptr && p != reinterpret_cast<void *>(-1));
+                VK_CHECK(mali_kbase_backend_munmap(p, 4096) == 0);
+                VK_CHECK(mali_kbase_backend_close(fd) == 0);
+            }
+        });
+    }
+    for (auto &th : ts) th.join();
+    std::printf("[PASS] test_v33_csffw_and_stub_mt (BRANCH, PROGRESS_LOAD OOB, FAULT halt, 4-thread stub mmap/munmap)\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1004,5 +1053,6 @@ int main() {
         test_kbase_stub_csf_v30_ioctls();
         test_csffw_v31_va_hook_and_event_pipe();
     test_vulkan_icd_p0_regressions();
+    test_v33_csffw_and_stub_mt();
     return 0;
 }

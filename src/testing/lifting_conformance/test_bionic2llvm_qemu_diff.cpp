@@ -999,6 +999,29 @@ std::vector<DiffCase> buildConformanceCorpus() {
         cases.push_back({"p0_ldaxr_stlxr_addr_mismatch_fails", c, false});
     }
 
+    // v33 P1 regressions: MVN/NOT .8b (zero upper 64b), NOT .16b (invert all 128b), FCVT, DMB ISH
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x0123456789abcdefULL);
+        emitLoadU64(c, 1, 0xfedcba9876543210ULL);
+        c.push_back(0x4e081c01U); // ins v1.d[0], x0
+        c.push_back(0x4e181c21U); // ins v1.d[1], x1
+        c.push_back(0x2e205820U); // not v0.8b, v1.8b  (upper 64 bits MUST be 0!)
+        c.push_back(0x6e205822U); // not v2.16b, v1.16b (all 128 bits MUST be inverted!)
+        c.push_back(0xd5033bbfU); // dmb ish
+        cases.push_back({"v33_p1_not_8b_16b_and_dmb_ish", c, false});
+    }
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x400921fb54442d18ULL); // pi (f64)
+        c.push_back(0x9e670001U); // fmov d1, x0
+        c.push_back(0x1e624020U); // fcvt s0, d1
+        c.push_back(0x1e22c002U); // fcvt d2, s0
+        c.push_back(0x1e260003U); // fmov w3, s0
+        c.push_back(0x9e660044U); // fmov x4, d2
+        cases.push_back({"v33_p1_fcvt_s_d_roundtrip", c, false});
+    }
+
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
 }
@@ -1068,7 +1091,6 @@ std::vector<uint32_t> minimizeDivergingBlock(const std::string &name,
         mali_bionic::ForeignFunctionRegistry foreign;
         mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
         ultrs::llvm_ir::Module mod("min_mod", "x86_64-pc-linux-gnu");
-        mod.emit_horizon_runtime_decls = false;
         auto *ir_fn = mod.create_function("min_fn", kBasePc, kBasePc + img.getFuncExtent(kBasePc),
                                           ultrs::llvm_ir::TypeKind::Void, true);
         lifter.liftFunction(kBasePc, mod, ir_fn);
@@ -1134,7 +1156,6 @@ void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
     mali_bionic::ForeignFunctionRegistry foreign;
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
     ultrs::llvm_ir::Module mod("bionic2llvm_fuzz_batch", "x86_64-pc-linux-gnu");
-    mod.emit_horizon_runtime_decls = false;
     for (size_t i = 0; i < num_blocks; ++i) {
         uint64_t addr = fn_addrs[i];
         auto *ir_fn = mod.create_function(
@@ -1579,7 +1600,6 @@ static void runMtExclusiveAtomicsTest() {
     mali_bionic::ForeignFunctionRegistry empty_reg;
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(view, cfg, empty_reg, nullptr, false);
     ultrs::llvm_ir::Module M("mt_ldaxr_mod", "x86_64-unknown-linux-gnu");
-    M.emit_horizon_runtime_decls = false;
     auto *fn_ir = M.create_function("qdiff_mt_ldaxr_inc", 0x1000ULL, 0x1000ULL + words.size() * 4ULL,
                                     ultrs::llvm_ir::TypeKind::Void, true);
     lifter.liftFunction(0x1000ULL, M, fn_ir);
@@ -1635,7 +1655,6 @@ int main() {
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
 
     ultrs::llvm_ir::Module mod("bionic2llvm_diff_corpus", "x86_64-pc-linux-gnu");
-    mod.emit_horizon_runtime_decls = false;
     for (size_t i = 0; i < cases.size(); ++i) {
         uint64_t addr = fn_addrs[i];
         ultrs::llvm_ir::Function *ir_fn = mod.create_function(

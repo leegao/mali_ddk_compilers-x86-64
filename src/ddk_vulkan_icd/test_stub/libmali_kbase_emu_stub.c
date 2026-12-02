@@ -10,6 +10,7 @@
 #include "mali_kbase_uapi.h"
 #include "lifted_csffw.h"
 #include <poll.h>
+#include <pthread.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -54,6 +55,7 @@ typedef struct StubContext {
 } StubContext;
 
 static StubContext g_ctxs[STUB_MAX_FDS];
+static pthread_mutex_t g_stub_mu = PTHREAD_MUTEX_INITIALIZER;
 static atomic_uint_fast64_t g_open_calls = 0;
 static atomic_uint_fast64_t g_close_calls = 0;
 static atomic_uint_fast64_t g_ioctl_calls = 0;
@@ -253,6 +255,7 @@ int mali_kbase_backend_open(const char *path, int flags, unsigned int mode) {
         errno = ENOENT;
         return -1;
     }
+    pthread_mutex_lock(&g_stub_mu);
     for (int i = 0; i < STUB_MAX_FDS; ++i) {
         if (!g_ctxs[i].in_use) {
             memset(&g_ctxs[i], 0, sizeof(g_ctxs[i]));
@@ -272,29 +275,50 @@ int mali_kbase_backend_open(const char *path, int flags, unsigned int mode) {
             if (stub_trace_enabled()) {
                 fprintf(stderr, "[kbase_emu_stub] open(\"%s\") -> fd=%d\n", path, STUB_FD_BASE + i);
             }
+            pthread_mutex_unlock(&g_stub_mu);
             return STUB_FD_BASE + i;
         }
     }
+    pthread_mutex_unlock(&g_stub_mu);
     errno = EMFILE;
     return -1;
 }
 
 int mali_kbase_backend_close(int fd) {
     atomic_fetch_add(&g_close_calls, 1);
+    pthread_mutex_lock(&g_stub_mu);
     StubContext *ctx = lookup_ctx(fd);
     if (!ctx) {
+        pthread_mutex_unlock(&g_stub_mu);
         return close(fd);
     }
+    for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
+        if (ctx->mappings[m].host_ptr && ctx->mappings[m].size > 0) {
+            munmap(ctx->mappings[m].host_ptr, ctx->mappings[m].size);
+            ctx->mappings[m].host_ptr = NULL;
+        }
+    }
+    ctx->mapping_count = 0;
     if (ctx->event_pipe[0] >= 0) { close(ctx->event_pipe[0]); ctx->event_pipe[0] = -1; }
     if (ctx->event_pipe[1] >= 0) { close(ctx->event_pipe[1]); ctx->event_pipe[1] = -1; }
     ctx->in_use = false;
+    pthread_mutex_unlock(&g_stub_mu);
     if (stub_trace_enabled()) {
         fprintf(stderr, "[kbase_emu_stub] close(fd=%d) -> 0\n", fd);
     }
     return 0;
 }
 
+static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg);
+
 int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
+    pthread_mutex_lock(&g_stub_mu);
+    int rc = mali_kbase_backend_ioctl_locked(fd, req, arg);
+    pthread_mutex_unlock(&g_stub_mu);
+    return rc;
+}
+
+static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg) {
     atomic_fetch_add(&g_ioctl_calls, 1);
     StubContext *ctx = lookup_ctx(fd);
     if (!ctx || !arg) {
@@ -573,13 +597,17 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
 
 void *mali_kbase_backend_mmap(void *addr, size_t len, int prot, int flags, int fd, int64_t off) {
     atomic_fetch_add(&g_mmap_calls, 1);
+    pthread_mutex_lock(&g_stub_mu);
     StubContext *ctx = lookup_ctx(fd);
     if (!ctx) {
+        pthread_mutex_unlock(&g_stub_mu);
         return mmap(addr, len, prot, flags, fd, (off_t)off);
     }
     for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
         if (ctx->mappings[m].gpu_va == (uint64_t)off && ctx->mappings[m].host_ptr) {
-            return ctx->mappings[m].host_ptr;
+            void *existing = ctx->mappings[m].host_ptr;
+            pthread_mutex_unlock(&g_stub_mu);
+            return existing;
         }
     }
     size_t sz = len ? len : 4096U;
@@ -590,18 +618,36 @@ void *mali_kbase_backend_mmap(void *addr, size_t len, int prot, int flags, int f
         ctx->mappings[ctx->mapping_count].size = sz;
         ctx->mapping_count++;
     }
+    pthread_mutex_unlock(&g_stub_mu);
     return ptr;
 }
 
 int mali_kbase_backend_munmap(void *addr, size_t len) {
     atomic_fetch_add(&g_munmap_calls, 1);
-    return munmap(addr, len ? len : 4096U);
+    size_t unmap_len = len ? len : 4096U;
+    pthread_mutex_lock(&g_stub_mu);
+    for (int i = 0; i < STUB_MAX_FDS; ++i) {
+        if (!g_ctxs[i].in_use) continue;
+        for (uint32_t m = 0; m < g_ctxs[i].mapping_count; ++m) {
+            if (g_ctxs[i].mappings[m].host_ptr == addr) {
+                if (g_ctxs[i].mappings[m].size > unmap_len) {
+                    unmap_len = g_ctxs[i].mappings[m].size;
+                }
+                g_ctxs[i].mappings[m] = g_ctxs[i].mappings[g_ctxs[i].mapping_count - 1];
+                g_ctxs[i].mapping_count--;
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_stub_mu);
+    return munmap(addr, unmap_len);
 }
 
 int mali_kbase_backend_poll(void *fds_ptr, unsigned long nfds, int timeout_ms) {
     if (!fds_ptr || nfds == 0 || nfds > 64UL) return 0;
     struct pollfd *guest_fds = (struct pollfd *)fds_ptr;
     struct pollfd local_fds[64];
+    pthread_mutex_lock(&g_stub_mu);
     for (unsigned long i = 0; i < nfds; ++i) {
         local_fds[i] = guest_fds[i];
         local_fds[i].revents = 0;
@@ -610,6 +656,7 @@ int mali_kbase_backend_poll(void *fds_ptr, unsigned long nfds, int timeout_ms) {
             local_fds[i].fd = (ctx->event_pipe[0] >= 0) ? ctx->event_pipe[0] : -1;
         }
     }
+    pthread_mutex_unlock(&g_stub_mu);
     int r = poll(local_fds, (nfds_t)nfds, timeout_ms);
     for (unsigned long i = 0; i < nfds; ++i) {
         guest_fds[i].revents = local_fds[i].revents;
@@ -618,16 +665,20 @@ int mali_kbase_backend_poll(void *fds_ptr, unsigned long nfds, int timeout_ms) {
 }
 
 int64_t mali_kbase_backend_read(int fd, void *buf, size_t count) {
+    pthread_mutex_lock(&g_stub_mu);
     StubContext *ctx = lookup_ctx(fd);
     if (!ctx) {
+        pthread_mutex_unlock(&g_stub_mu);
         return (int64_t)read(fd, buf, count);
     }
+    int pipe_fd = ctx->event_pipe[0];
+    pthread_mutex_unlock(&g_stub_mu);
     if (!buf || count == 0) return 0;
-    if (ctx->event_pipe[0] < 0) {
+    if (pipe_fd < 0) {
         errno = EAGAIN;
         return -1;
     }
-    ssize_t n = read(ctx->event_pipe[0], buf, count);
+    ssize_t n = read(pipe_fd, buf, count);
     if (n > 0) {
         atomic_fetch_add(&g_csf_events_read, 1);
     }

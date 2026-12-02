@@ -417,7 +417,6 @@ bool KoLifterPlugin::tryEmitCall(LifterEmitContext &ctx, const DecodedAArch64Ins
 }
 
 bool KoLifterPlugin::tryEmitIndirectCall(LifterEmitContext &ctx, const DecodedAArch64Insn &inst) {
-    (void)inst;
     using IRValue = LifterEmitContext::IRValue;
     auto &B = *ctx.builder;
 
@@ -426,7 +425,14 @@ bool KoLifterPlugin::tryEmitIndirectCall(LifterEmitContext &ctx, const DecodedAA
         emitAddCpuI64At(ctx, static_cast<int64_t>(LIFTED_KBASE_OFF_CALLS_EXECUTED), 1);
     }
 
-    ctx.flush_state(ctx.used_gpr_mask, true, ctx.cur_uses_vec ? 32U : 0U);
+    // AAPCS64 BLR Xn sets X30 (LR) = pc + 4 and branches to Xn; record target in cpu->cpu.pc
+    // so the runtime shim can inspect both the return address and the indirect target VA.
+    ctx.store_gpr(30, IRValue::imm_u64(inst.pc + 4ULL), true);
+    const IRValue tgt = ctx.load_gpr(inst.rn, true);
+    const IRValue pc_ptr = B.CreateGEP_i8(IRValue::cpu_ptr(), static_cast<int64_t>(AOT_CPU_PC_OFFSET), "blr_pc_p");
+    B.CreateStore(tgt, pc_ptr, 8);
+
+    ctx.flush_state(ctx.used_gpr_mask | (1U << 30), true, ctx.cur_uses_vec ? 32U : 0U);
     B.CreateVoidCall(
         "lifted_kernel_shim_dispatch_id",
         {IRValue::cpu_ptr(),
@@ -479,10 +485,9 @@ bool KoLifterPlugin::tryEmitFunctionExit(LifterEmitContext &ctx, uint64_t faddr,
 
     ctx.flush_state(ctx.used_gpr_mask, true, ctx.cur_uses_vec ? 32U : 0U);
 
-    // Match the C kernel module ABI: return sign-extended w0 (`int64_t`).
+    // Return the full 64-bit architectural x0 value so 64-bit pointers, size_t,
+    // and 64-bit masks are never corrupted by 32-bit truncation.
     const IRValue x0_val = ctx.load_gpr(0, true);
-    const IRValue w0_val = B.cast("trunc", x0_val, IRType::Int32, "ret_w0");
-    const IRValue ret_sext = B.cast("sext", w0_val, IRType::Int64, "ret_sext");
 
     if (instrument_calls_) {
         B.CreateVoidCall(
@@ -491,11 +496,11 @@ bool KoLifterPlugin::tryEmitFunctionExit(LifterEmitContext &ctx, uint64_t faddr,
              IRValue::imm_i32(static_cast<int64_t>(loader_.profile_id)),
              IRValue::global_sym(cur_fn_str_sym_),
              IRValue::imm_u64(faddr),
-             ret_sext},
+             x0_val},
             ultrs::llvm_ir::OpTag::RawIR);
     }
 
-    B.CreateRet(ret_sext, end_addr);
+    B.CreateRet(x0_val, end_addr);
     return true;
 }
 

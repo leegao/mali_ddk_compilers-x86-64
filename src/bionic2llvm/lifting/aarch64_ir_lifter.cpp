@@ -667,6 +667,9 @@ bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAA
             if (inst.sub_op == 2U) {
                 // CLREX clears the per-thread exclusive reservation monitor.
                 builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 0), "__aot_excl_valid", 1);
+            } else if (inst.sub_op == 0U) {
+                // DMB / DSB memory barrier -> full hardware fence.
+                builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
             }
             return true;
         case AArch64OpcodeKind::Msr:
@@ -1654,7 +1657,6 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
     }
 
 void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::set<uint64_t> &defined_funcs, bool is_runtime_chunk) {
-        M.emit_horizon_runtime_decls = false;
         M.emit_debug_info = !is_runtime_chunk && cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
         if (so_loader && so_loader->has_dwarf_lines) {

@@ -68,13 +68,31 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
     path = ko_path;
     profile_id = resolveProfileId(mod_label);
 
+    if (data.size() < 64 || data[0] != 0x7F || data[1] != 'E' || data[2] != 'L' || data[3] != 'F' ||
+        data[4] != 2 /* ELFCLASS64 */ || data[5] != 1 /* ELFDATA2LSB */ ||
+        readU16Le(&data[16]) != 1 /* ET_REL */ || readU16Le(&data[18]) != 183 /* EM_AARCH64 */) {
+        err = "Invalid ELF64 AArch64 ET_REL header in: " + ko_path;
+        return false;
+    }
+
+    auto sliceInBounds = [&](uint64_t off, uint64_t sz) -> bool {
+        return off <= data.size() && sz <= data.size() - off;
+    };
+    auto readBoundedStr = [&](uint64_t sec_off, uint64_t sec_sz, uint32_t str_off) -> std::string {
+        if (!sliceInBounds(sec_off, sec_sz) || str_off >= sec_sz) return {};
+        const char *base = reinterpret_cast<const char *>(&data[sec_off + str_off]);
+        const size_t max_len = static_cast<size_t>(sec_sz - str_off);
+        const void *nul = std::memchr(base, '\0', max_len);
+        return nul ? std::string(base, static_cast<const char *>(nul) - base) : std::string(base, max_len);
+    };
+
     const uint64_t e_shoff = readU64Le(&data[40]);
     const uint16_t e_shentsize = readU16Le(&data[58]);
     const uint16_t e_shnum = readU16Le(&data[60]);
     const uint16_t e_shstrndx = readU16Le(&data[62]);
 
-    if (e_shnum == 0 || e_shstrndx >= e_shnum ||
-        e_shoff + static_cast<uint64_t>(e_shnum) * e_shentsize > data.size()) {
+    if (e_shnum == 0 || e_shstrndx >= e_shnum || e_shentsize < 64 ||
+        !sliceInBounds(e_shoff, static_cast<uint64_t>(e_shnum) * e_shentsize)) {
         err = "Corrupt ELF64 section header table in: " + ko_path;
         return false;
     }
@@ -107,13 +125,16 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
     }
 
     const Shdr &shstr_sh = shdrs[e_shstrndx];
-    const char *shstr = reinterpret_cast<const char *>(&data[shstr_sh.sh_offset]);
+    if (!sliceInBounds(shstr_sh.sh_offset, shstr_sh.sh_size)) {
+        err = "Out-of-bounds .shstrtab in: " + ko_path;
+        return false;
+    }
 
     int sym_sidx = -1;
     int text_sidx = -1;
     int ro_sidx = -1;
     for (uint16_t i = 0; i < e_shnum; ++i) {
-        std::string sname(shstr + shdrs[i].sh_name);
+        std::string sname = readBoundedStr(shstr_sh.sh_offset, shstr_sh.sh_size, shdrs[i].sh_name);
         if (sname == ".symtab") sym_sidx = i;
         else if (sname == ".text") text_sidx = i;
         else if (sname == ".rodata") ro_sidx = i;
@@ -127,14 +148,21 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
 
     const Shdr &text_sh = shdrs[text_sidx];
     const Shdr &ro_sh = shdrs[ro_sidx];
+    const Shdr &sym_sh = shdrs[sym_sidx];
+    if (!sliceInBounds(text_sh.sh_offset, text_sh.sh_size) ||
+        !sliceInBounds(ro_sh.sh_offset, ro_sh.sh_size) ||
+        !sliceInBounds(sym_sh.sh_offset, sym_sh.sh_size) ||
+        sym_sh.sh_link >= e_shnum ||
+        !sliceInBounds(shdrs[sym_sh.sh_link].sh_offset, shdrs[sym_sh.sh_link].sh_size)) {
+        err = "Out-of-bounds .text/.rodata/.symtab/.strtab in: " + ko_path;
+        return false;
+    }
     text.assign(data.begin() + text_sh.sh_offset, data.begin() + text_sh.sh_offset + text_sh.sh_size);
     rodata.assign(data.begin() + ro_sh.sh_offset, data.begin() + ro_sh.sh_offset + ro_sh.sh_size);
 
     std::set<uint64_t> ro_bounds = {0ULL, static_cast<uint64_t>(rodata.size())};
 
-    const Shdr &sym_sh = shdrs[sym_sidx];
     const Shdr &str_sh = shdrs[sym_sh.sh_link];
-    const char *strtab = reinterpret_cast<const char *>(&data[str_sh.sh_offset]);
 
     struct RawSym {
         std::string name;
@@ -153,7 +181,7 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
         const uint16_t st_shndx = readU16Le(p + 6);
         const uint64_t st_value = readU64Le(p + 8);
         const uint64_t st_size = readU64Le(p + 16);
-        std::string sname(strtab + st_name);
+        std::string sname = readBoundedStr(str_sh.sh_offset, str_sh.sh_size, st_name);
         syms.push_back({sname, st_info, st_shndx, st_value, st_size});
 
         if (st_shndx == ro_idx) {

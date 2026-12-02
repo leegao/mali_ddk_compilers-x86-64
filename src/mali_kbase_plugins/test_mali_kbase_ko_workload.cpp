@@ -53,7 +53,7 @@ int64_t invokeKo(LiftedKbaseCPU &cpu, KoFn fn,
     cpu.cpu.x[2] = x2;
     cpu.cpu.x[3] = x3;
     cpu.cpu.x[4] = x4;
-    return fn(&cpu);
+    return static_cast<int32_t>(fn(&cpu));
 }
 
 void runVulkanDriverKernelWorkload(const KoWorkloadOps &ops) {

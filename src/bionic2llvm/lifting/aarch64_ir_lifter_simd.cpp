@@ -175,10 +175,11 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         } else if (opc == 3U) {
             res = builder.CreateCall(fty_t, "llvm.sqrt." + fty, {a}, "fsqrt", IROpTag::RawIR);
         } else if (opc == 4U) {
-            res = is_f64 ? builder.cast("fptrunc", a, IRType::Float, "fcvt")
-                         : builder.cast("fpext", a, IRType::Float, "fcvt");
+            // FCVT Sd, Dn (fptrunc double->float); avoid invalid fpext float->float
+            res = is_f64 ? builder.cast("fptrunc", a, IRType::Float, "fcvt") : a;
         } else if (opc == 5U) {
-            res = builder.cast("fpext", a, IRType::Double, "fcvt");
+            // FCVT Dd, Sn (fpext float->double); avoid invalid fpext double->double
+            res = is_f64 ? a : builder.cast("fpext", a, IRType::Double, "fcvt");
         } else if (opc == 7U) {
             res = a;
         } else if (opc == 8U) {
@@ -737,8 +738,15 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
             const IRValue vout = builder.CreateCall(cty_t, "llvm.ctpop.v" + std::to_string(clanes) + "i8", {vin}, "vcnt", IROpTag::RawIR);
             storeVec(inst.rd, vout, !Q);
         } else {
-            const IRValue vin = loadVec(inst.rn, IRType::Int128);
-            storeVec(inst.rd, builder.binop("xor", IRType::Int128, vin, IRValue::imm(IRType::Int128, ~0ULL), "vmvn"), false);
+            // NOT / MVN: Q=0 (.8b) inverts low 64 bits and zeroes upper 64 bits;
+            // Q=1 (.16b) inverts all 128 bits (~0ULL in both lo and hi halves).
+            if (Q) {
+                const IRValue vin = loadVec(inst.rn, IRType::Int128);
+                storeVec(inst.rd, builder.binop("xor", IRType::Int128, vin, IRValue::imm_i128(~0ULL, ~0ULL), "vmvn16"), false);
+            } else {
+                const IRValue vin = loadVec(inst.rn, IRType::Int64);
+                storeVec(inst.rd, builder.binop("xor", IRType::Int64, vin, IRValue::imm(IRType::Int64, ~0ULL), "vmvn8"), true);
+            }
         }
     } else if (opcode == 0x08U || opcode == 0x09U || (opcode == 0x0AU && !U)) {
         const char *pred = "eq";

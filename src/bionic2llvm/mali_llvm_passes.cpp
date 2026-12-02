@@ -212,7 +212,6 @@ int mali_llvm_passes_main(int argc, char **argv) {
         }
 
         ultrs::llvm_ir::Module M("dump_fn", "x86_64-unknown-linux-gnu");
-        M.emit_horizon_runtime_decls = false;
         M.emit_debug_info = cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
         if (loader.has_dwarf_lines) M.debug_line_map = loader.dwarf_lines;

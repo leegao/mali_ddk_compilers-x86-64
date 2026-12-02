@@ -195,7 +195,7 @@ static_assert(offsetof(struct LiftedKbaseCPU, ko.n) == 784U &&
               offsetof(struct LiftedKbaseCPU, ko.z) == 785U &&
               offsetof(struct LiftedKbaseCPU, ko.c) == 786U &&
               offsetof(struct LiftedKbaseCPU, ko.v) == 787U,
-              "LiftedKbaseCPU NZCV flags must match ko_flag_helpers.ll offsets (784..787)");
+              "LiftedKbaseCPU NZCV flags must match unified lifter NZCV offsets (784..787)");
 #else
 _Static_assert(offsetof(struct LiftedKbaseCPU, cpu) == 0U,
                "LiftedKbaseCPU::cpu must start at byte offset 0");
@@ -205,7 +205,7 @@ _Static_assert(offsetof(struct LiftedKbaseCPU, ko.n) == 784U &&
                offsetof(struct LiftedKbaseCPU, ko.z) == 785U &&
                offsetof(struct LiftedKbaseCPU, ko.c) == 786U &&
                offsetof(struct LiftedKbaseCPU, ko.v) == 787U,
-               "LiftedKbaseCPU NZCV flags must match ko_flag_helpers.ll offsets (784..787)");
+               "LiftedKbaseCPU NZCV flags must match unified lifter NZCV offsets (784..787)");
 #endif
 
 uint32_t lifted_kbase_cpu_abi_version(void);

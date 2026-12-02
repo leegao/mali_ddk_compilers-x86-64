@@ -2,6 +2,7 @@
 #include "mali_vulkan_guest_bootstrap.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
+#include "mali_ddk_r54p3_bss_seed.hpp"
 #include "mali_bionic_kbase_hooks.h"
 #include "bionic_stub_dsl.hpp"
 #include "lifting/elf_callgraph.h"
@@ -747,100 +748,34 @@ bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const MaliDdkBs
         return false;
     }
 
-    uint8_t *bss_scratch = img_base + img_sz - 0x10000ULL;
-    std::memset(bss_scratch, 0, 0x8000ULL);
-
-    uint64_t ddebug_cfg_va = reinterpret_cast<uint64_t>(bss_scratch);
-    uint64_t gpu_tbl_va = reinterpret_cast<uint64_t>(bss_scratch + 0x2000ULL);
-    uint64_t gpu_entry_va = reinterpret_cast<uint64_t>(bss_scratch + 0x2100ULL);
-    uint64_t dev_list_va = reinterpret_cast<uint64_t>(bss_scratch + 0x2800ULL);
-    char *gpu_name_va = reinterpret_cast<char *>(bss_scratch + 0x2900ULL);
-    std::snprintf(gpu_name_va, 64, "Arm Mali-G615");
-
-    uint32_t gpu_product_id = kMaliProfileG615Csf;
+    mali_bionic::MaliGpuDeviceProfile gpu_prof{};
+    gpu_prof.product_id = kMaliProfileG615Csf;
     const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
     if (ops && ops->open_mali && ops->ioctl_mali && ops->close_mali) {
         int mfd = ops->open_mali("/dev/mali0", O_RDWR, 0);
         if (mfd >= 0) {
             uint8_t tlv[2048]{};
-            struct {
-                uint64_t buffer;
-                uint32_t size;
-                uint32_t flags;
-            } gp{reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
+            struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
+                reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
             int sz = ops->ioctl_mali(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
             if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
-                size_t off = 0;
-                while (off + 4 <= static_cast<size_t>(sz)) {
-                    uint32_t hdr = 0;
-                    std::memcpy(&hdr, tlv + off, 4);
-                    off += 4;
-                    uint32_t prop_id = hdr >> 2;
-                    uint32_t vlen = 1U << (hdr & 3U);
-                    if (off + vlen > static_cast<size_t>(sz)) break;
-                    if (prop_id == 1U && vlen == 4U) {
-                        std::memcpy(&gpu_product_id, tlv + off, 4);
-                        break;
-                    }
-                    off += vlen;
-                }
+                mali_bionic::parseGpuProductIdFromTlv(tlv, static_cast<size_t>(sz), gpu_prof.product_id);
             }
             ops->close_mali(mfd);
         }
     }
-
-    char *dev_node_va = reinterpret_cast<char *>(bss_scratch + 0x2940ULL);
-    uint64_t *dev_node_ptr_cell = reinterpret_cast<uint64_t *>(bss_scratch + 0x2960ULL);
-    std::snprintf(dev_node_va, 32, "/dev/mali0");
-    *dev_node_ptr_cell = reinterpret_cast<uint64_t>(dev_node_va);
-
-    *reinterpret_cast<uint64_t *>(gpu_entry_va + 0x00) = reinterpret_cast<uint64_t>(dev_node_ptr_cell);
-    *reinterpret_cast<uint64_t *>(gpu_entry_va + 0x08) = reinterpret_cast<uint64_t>(gpu_name_va);
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x10) = 0U;
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x12) = 0U;
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x14) = 1U;
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x16) = 0U;
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x1a) = static_cast<uint16_t>(gpu_product_id & 0xFFFFU);
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0x1c) = static_cast<uint16_t>((gpu_product_id >> 16) & 0xFFFFU);
-    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x20) = 0x0b080a02U;
-    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x24) = 0x0b000002U;
-    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x28) = 0x000b080aU;
-    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x6c) = 64U;
-    *reinterpret_cast<uint64_t *>(gpu_entry_va + 0x98) = (8ULL << 30);
-    *reinterpret_cast<uint16_t *>(gpu_entry_va + 0xa0) = 4U;
-    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x90) = 2U;
-
-    for (uint64_t i = 0; i < 8; ++i) {
-        reinterpret_cast<uint64_t *>(gpu_tbl_va)[i] = gpu_entry_va;
-    }
-
-    *reinterpret_cast<uint32_t *>(ddebug_cfg_va + 0xac8) = 1U;
-    *reinterpret_cast<uint32_t *>(ddebug_cfg_va + 0xae0) = 0U;
-    *reinterpret_cast<uint32_t *>(ddebug_cfg_va + 0xaf8) = 0U;
-    *reinterpret_cast<uint32_t *>(ddebug_cfg_va + 0xb10) = 15U;
-
-    *reinterpret_cast<uint64_t *>(dev_list_va + 0) = 1ULL;
-    *reinterpret_cast<uint64_t *>(dev_list_va + 8) = dev_list_va + 16ULL;
-    *reinterpret_cast<uint32_t *>(dev_list_va + 16) = 0U;
-    *reinterpret_cast<uint64_t *>(ddebug_cfg_va + 0xc00) = dev_list_va;
-    *reinterpret_cast<uint64_t *>(ddebug_cfg_va + 0x1020ULL) = 10000ULL;
-
-    uint64_t *gpu_name_ptr_cell = reinterpret_cast<uint64_t *>(bss_scratch + 0x2980ULL);
-    *gpu_name_ptr_cell = reinterpret_cast<uint64_t>(gpu_name_va);
-    *reinterpret_cast<uint64_t *>(ddebug_cfg_va + 0x1320ULL) = reinterpret_cast<uint64_t>(gpu_name_ptr_cell);
-    *reinterpret_cast<uint8_t *>(ddebug_cfg_va + 0x1331ULL) = 1U;
-    *reinterpret_cast<uint64_t *>(ddebug_cfg_va + 0x1338ULL) = reinterpret_cast<uint64_t>(gpu_name_ptr_cell);
-    *reinterpret_cast<uint8_t *>(ddebug_cfg_va + 0x1349ULL) = 1U;
-
-    *reinterpret_cast<uint32_t *>(img_base + layout->ddebug_magic_off) = 0x10000U;
-    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_count_off) = 8ULL;
-    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_tbl_ptr_off) = gpu_tbl_va;
-    *reinterpret_cast<uint32_t *>(img_base + layout->gpu_ready_flag_off) = 1U;
-    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_entry_ptr_off) = gpu_entry_va;
-    *reinterpret_cast<uint64_t *>(img_base + layout->ddebug_cfg_ptr1_off) = ddebug_cfg_va;
-    *reinterpret_cast<uint64_t *>(img_base + layout->ddebug_cfg_ptr2_off) = ddebug_cfg_va;
-    *reinterpret_cast<uint64_t *>(img_base + layout->gpu_entry_alias_off) = gpu_entry_va;
-    return true;
+    gpu_prof.device_name = mali_bionic::gpuNameForProductId(gpu_prof.product_id);
+    mali_bionic::MaliR54p3BssOffsets bss_off{};
+    bss_off.min_image_size      = layout->min_image_size;
+    bss_off.bss_refcount_off    = layout->ddebug_magic_off;
+    bss_off.bss_gpu_count_off   = layout->gpu_count_off;
+    bss_off.bss_gpu_tbl_off     = layout->gpu_tbl_ptr_off;
+    bss_off.bss_kver_major_off  = layout->gpu_ready_flag_off;
+    bss_off.bss_gpu_entry_a_off = layout->gpu_entry_ptr_off;
+    bss_off.bss_ddebug_a_off    = layout->ddebug_cfg_ptr1_off;
+    bss_off.bss_ddebug_b_off    = layout->ddebug_cfg_ptr2_off;
+    bss_off.bss_gpu_entry_b_off = layout->gpu_entry_alias_off;
+    return mali_bionic::seedR54p3StaticBss(img_base, img_sz, gpu_prof, bss_off);
 }
 
 int vkKbaseIsMaliFd(int fd) { return fd >= 10000 ? 1 : 0; }

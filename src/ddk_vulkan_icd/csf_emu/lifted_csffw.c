@@ -409,7 +409,6 @@ enum csffw_opcode_ret lifted_csffw_dispatch_opcode(
         return CSFFW_OP_RET_BRANCHED;
     }
 
-    case 0x16:
     case CS_OPCODE_REQ_RESOURCE: {
         uint8_t req_mask = 0;
         if (cs_req_resource_compute(insn))  req_mask |= 1U << 0;
@@ -540,8 +539,38 @@ enum csffw_opcode_ret lifted_csffw_dispatch_opcode(
 
     case CS_OPCODE_PROGRESS_LOAD: {
         uint32_t dst = (uint32_t)cs_progress_load_destination(insn);
-        if (dst >= st->max_regs) return csffw_raise_invalid_insn_fault(st);
+        if (dst >= (uint32_t)(st->max_regs - 1U)) return csffw_raise_invalid_insn_fault(st);
         csffw_write_reg64(st, dst, st->cshwif_iter_state64);
+        return CSFFW_OP_RET_COMPLETED;
+    }
+
+    case CS_OPCODE_BRANCH: {
+        uint32_t cond = (uint32_t)cs_branch_condition(insn);
+        uint32_t val_reg = (uint32_t)cs_branch_value(insn);
+        int16_t off_words = (int16_t)(uint16_t)cs_branch_offset(insn);
+        if (cond > 6U) return csffw_raise_invalid_insn_fault(st);
+        if (cond != 6U && val_reg >= st->max_regs) return csffw_raise_invalid_insn_fault(st);
+        int32_t sval = (cond != 6U) ? (int32_t)st->cshwif_regs[val_reg] : 0;
+        bool take = false;
+        switch (cond) {
+        case 0U: take = (sval <= 0); break;
+        case 1U: take = (sval > 0); break;
+        case 2U: take = (sval == 0); break;
+        case 3U: take = (sval != 0); break;
+        case 4U: take = (sval < 0); break;
+        case 5U: take = (sval >= 0); break;
+        case 6U: take = true; break;
+        default: break;
+        }
+        if (take) {
+            int64_t delta_bytes = (int64_t)off_words * 8LL;
+            int64_t next_pc = (int64_t)st->cshwif_pc + 8LL + delta_bytes;
+            if (next_pc < 0 || (uint64_t)next_pc > st->cshwif_end_pc || ((uint64_t)next_pc & 7ULL) != 0ULL) {
+                return csffw_raise_invalid_insn_fault(st);
+            }
+            st->cshwif_pc = (uint64_t)next_pc;
+            return CSFFW_OP_RET_BRANCHED;
+        }
         return CSFFW_OP_RET_COMPLETED;
     }
 
@@ -638,6 +667,9 @@ void csffw_emu_execute_ring(struct csffw_emu_state *st,
         executed++;
         if (rc == CSFFW_OP_RET_BRANCHED) {
             continue;
+        }
+        if (rc == CSFFW_OP_RET_FAULT || rc == CSFFW_OP_RET_BLOCKED_DEFERRED) {
+            break;
         }
         st->cshwif_pc += 8ULL;
     }

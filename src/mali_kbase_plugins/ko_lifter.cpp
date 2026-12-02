@@ -91,7 +91,6 @@ const std::set<std::string> kDirectLiftedCallees = {
 };
 
 void configureKoIrModule(ultrs::llvm_ir::Module &ir_mod) {
-    ir_mod.emit_horizon_runtime_decls = false;
     ir_mod.emit_debug_info = false;
     ir_mod.needs_noalias_md = false;
     ir_mod.target_triple = "x86_64-pc-linux-gnu";

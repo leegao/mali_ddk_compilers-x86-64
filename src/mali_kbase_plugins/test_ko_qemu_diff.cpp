@@ -462,8 +462,7 @@ struct RelocatedKoImage {
         emitLoadU64(stub, 9, fn_vaddr);
         stub.push_back(enc_blr(9));
 
-        // Sign-extend w0 -> x0 and allocate 1056 bytes on stack for KoDiffResult (1040 B)
-        stub.push_back(0x93407c00U); // sxtw x0, w0
+        // Preserve raw 64-bit x0 (AAPCS64) and allocate 1056 bytes on stack for KoDiffResult (1040 B)
         stub.push_back(enc_sub_imm(31, 31, 1056));
         stub.push_back(0xf90003e0U); // str x0, [sp, #0]
 
