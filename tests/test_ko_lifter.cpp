@@ -12,6 +12,10 @@
 #include "mali_kbase_plugins/ko_lifter.hpp"
 #include "mali_kbase_plugins/ko_lifter_plugin.h"
 #include "lifted_kbase_cpu.h"
+static_assert(sizeof(((LiftedKbaseCPU*)nullptr)->ko.dummy_global_page) >= 4096,
+              "dummy_global_page must be >= 4 KiB");
+static_assert(offsetof(LiftedKbaseCPU, ko.dummy_global_page) > offsetof(LiftedKbaseCPU, ko.shim_hook),
+              "dummy_global_page must not precede shim_hook");
 
 namespace {
 

@@ -155,6 +155,22 @@ int mali_bionic_dispatch_plt_symbol(const char *symbol_name, AOTCPUState *cpu);
 /** Returns recorded hit count for a symbol in the default Bionic stub DSL registry. */
 uint64_t mali_bionic_runtime_get_stub_hit_count(const char *symbol_name);
 
+/**
+ * Thread-safe Itanium C++ ABI function-local static guard helpers.
+ * Byte 0 states: 0 = uninit, 1 = initialized (bit 0 set for ARM64 fast-path),
+ * 2 = initializing on another thread.
+ */
+int64_t mali_bionic_cxa_guard_acquire(uint64_t guard_va);
+void mali_bionic_cxa_guard_release(uint64_t guard_va);
+void mali_bionic_cxa_guard_abort(uint64_t guard_va);
+
+/**
+ * Dispatches libc++ (`std::__1`) synchronization primitives (`mutex`,
+ * `recursive_mutex`, `condition_variable`, `__shared_mutex_base`) onto the
+ * real futex-backed Bionic pthread primitives above. Returns 1 if handled.
+ */
+int mali_bionic_dispatch_libcxx_sync_plt(const char *symbol_name, AOTCPUState *cpu);
+
 #ifdef __cplusplus
 }
 #endif

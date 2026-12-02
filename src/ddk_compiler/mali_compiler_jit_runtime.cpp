@@ -606,6 +606,7 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
     if (mali_dispatch_synth_plt_va(cpu, target_va)) {
         return;
     }
+    if (mali_oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
     if (target_va == IMAGE_BASE + 0x01c650d0ULL) {
         // cctx hash-table malloc callback (0x01c650d0: bti c; mov x0, x1; b malloc@PLT)
         size_t sz = static_cast<size_t>(cpu->x[1] ? cpu->x[1] : cpu->x[0]);
@@ -733,6 +734,7 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
         cpu->x[0] = 0;
         return;
     }
+    } // has_r54p3_icd_bss_init
     if (g_host_vk_allocators.tryDispatch(cpu, target_va)) {
         return;
     }

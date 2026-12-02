@@ -323,9 +323,12 @@ struct VkSubmitInfoLocal {
 
 struct MaliVkSwapchain {
     MaliVkDevice *device = nullptr;
+    void *lifted_device = nullptr;
     uint32_t image_count = 3;
     uint32_t next_image = 0;
-    uint64_t images[4] = {0x5001, 0x5002, 0x5003, 0x5004};
+    bool owns_lifted_images = false;
+    std::vector<uint64_t> images{0x5001, 0x5002, 0x5003};
+    std::vector<uint64_t> memories;
     VkExtent2DLocal extent{256, 256};
 };
 
@@ -653,6 +656,15 @@ void mali_vkDestroyDevice(void *device, const void *pAllocator) {
     auto *dev = static_cast<MaliVkDevice *>(device);
     if (!dev) return;
     const MaliKbaseBackendOps *ops = activeBackend();
+    if (dev->ring_host_ptr && dev->ring_size > 0) {
+        if (ops && ops->munmap_mali) {
+            ops->munmap_mali(dev->ring_host_ptr, dev->ring_size);
+        } else {
+            munmap(dev->ring_host_ptr, dev->ring_size);
+        }
+        dev->ring_host_ptr = nullptr;
+        dev->ring_size = 0;
+    }
     if (dev->mali_fd >= 0 && ops && ops->close_mali) {
         ops->close_mali(dev->mali_fd);
     }
@@ -684,8 +696,14 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
     if (!dev || !pSwapchain) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     auto *sc = new MaliVkSwapchain();
     sc->device = dev;
-    if (pCreateInfo && pCreateInfo->minImageCount >= 2 && pCreateInfo->minImageCount <= 4) {
-        sc->image_count = pCreateInfo->minImageCount;
+    sc->lifted_device = device;
+    if (pCreateInfo && pCreateInfo->minImageCount >= 2) {
+        sc->image_count = pCreateInfo->minImageCount <= 16 ? pCreateInfo->minImageCount : 16U;
+    }
+    sc->images.resize(sc->image_count);
+    sc->memories.assign(sc->image_count, 0ULL);
+    for (uint32_t i = 0; i < sc->image_count; ++i) {
+        sc->images[i] = 0x5001ULL + i;
     }
     if (pCreateInfo && pCreateInfo->imageExtent.width > 0 && pCreateInfo->imageExtent.height > 0) {
         sc->extent = pCreateInfo->imageExtent;
@@ -700,6 +718,7 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
         auto fn_am = reinterpret_cast<AllocMemFn>(g_lifted_dispatch(device, "vkAllocateMemory"));
         auto fn_bm = reinterpret_cast<BindImgMemFn>(g_lifted_dispatch(device, "vkBindImageMemory"));
         if (fn_ci && fn_mr && fn_am && fn_bm) {
+            sc->owns_lifted_images = true;
             for (uint32_t i = 0; i < sc->image_count; ++i) {
                 VkImageCreateInfoLocal ici{};
                 ici.sType = 14U; /* VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO */
@@ -722,10 +741,13 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
                     VkMemoryAllocateInfoLocal mai{};
                     mai.sType = 5U; /* VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO */
                     mai.allocationSize = mr.size ? mr.size : (ici.extentWidth * ici.extentHeight * 4ULL);
-                    mai.memoryTypeIndex = 0U;
+                    mai.memoryTypeIndex = mr.memoryTypeBits
+                        ? static_cast<uint32_t>(__builtin_ctz(mr.memoryTypeBits))
+                        : 0U;
                     uint64_t mem = 0;
                     if (fn_am(device, &mai, nullptr, &mem) == 0 && mem != 0) {
                         fn_bm(device, img, mem, 0ULL);
+                        sc->memories[i] = mem;
                     }
                     sc->images[i] = img;
                 }
@@ -738,9 +760,21 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
 }
 
 void mali_vkDestroySwapchainKHR(void *device, uint64_t swapchain, const void *pAllocator) {
-    (void)device;
     (void)pAllocator;
-    delete reinterpret_cast<MaliVkSwapchain *>(swapchain);
+    auto *sc = reinterpret_cast<MaliVkSwapchain *>(swapchain);
+    if (!sc) return;
+    if (sc->owns_lifted_images && g_lifted_dispatch) {
+        void *dev = device ? device : sc->lifted_device;
+        using DestroyImageFn = void (*)(void *, uint64_t, const void *);
+        using FreeMemFn = void (*)(void *, uint64_t, const void *);
+        auto fn_di = reinterpret_cast<DestroyImageFn>(g_lifted_dispatch(dev, "vkDestroyImage"));
+        auto fn_fm = reinterpret_cast<FreeMemFn>(g_lifted_dispatch(dev, "vkFreeMemory"));
+        for (size_t i = 0; i < sc->images.size(); ++i) {
+            if (fn_di && sc->images[i]) fn_di(dev, sc->images[i], nullptr);
+            if (fn_fm && i < sc->memories.size() && sc->memories[i]) fn_fm(dev, sc->memories[i], nullptr);
+        }
+    }
+    delete sc;
 }
 
 int32_t mali_vkGetSwapchainImagesKHR(void *device, uint64_t swapchain,
@@ -760,14 +794,35 @@ int32_t mali_vkGetSwapchainImagesKHR(void *device, uint64_t swapchain,
 
 int32_t mali_vkAcquireNextImageKHR(void *device, uint64_t swapchain, uint64_t timeout,
                                    uint64_t semaphore, uint64_t fence, uint32_t *pImageIndex) {
-    (void)device;
     (void)timeout;
-    (void)semaphore;
-    (void)fence;
     auto *sc = reinterpret_cast<MaliVkSwapchain *>(swapchain);
     if (!sc || !pImageIndex) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     *pImageIndex = sc->next_image % sc->image_count;
     sc->next_image++;
+    // Signal guest sync primitives via a zero-op queue submit in lifted mode
+    // so conformant applications waiting on the acquire fence/semaphore never deadlock.
+    if (g_lifted_dispatch && (fence != 0 || semaphore != 0)) {
+        void *dev = device ? device : sc->lifted_device;
+        using GetQueueFn = void (*)(void *, uint32_t, uint32_t, void **);
+        using QueueSubmitFn = int32_t (*)(void *, uint32_t, const VkSubmitInfoLocal *, uint64_t);
+        auto fn_gq = reinterpret_cast<GetQueueFn>(g_lifted_dispatch(dev, "vkGetDeviceQueue"));
+        auto fn_qs = reinterpret_cast<QueueSubmitFn>(g_lifted_dispatch(dev, "vkQueueSubmit"));
+        if (fn_gq && fn_qs) {
+            void *q = nullptr;
+            fn_gq(dev, 0, 0, &q);
+            if (q) {
+                if (semaphore != 0) {
+                    VkSubmitInfoLocal si{};
+                    si.sType = 4U; /* VK_STRUCTURE_TYPE_SUBMIT_INFO */
+                    si.signalSemaphoreCount = 1U;
+                    si.pSignalSemaphores = &semaphore;
+                    fn_qs(q, 1U, &si, fence);
+                } else {
+                    fn_qs(q, 0U, nullptr, fence);
+                }
+            }
+        }
+    }
     g_wsi_acquires.fetch_add(1, std::memory_order_relaxed);
     return VK_SUCCESS_LOCAL;
 }
@@ -956,9 +1011,9 @@ int32_t mali_vkQueueSubmit(void *queue, uint32_t submitCount, const VkSubmitInfo
                 if (cb->dispatch_z) gz = cb->dispatch_z;
             }
         }
-        // Valhall CSF command stream packet sequence: MOVE48_NP (0x01), RUN_COMPUTE (0x07), FLUSH_CACHE2 (0x24)
+        // Valhall CSF command stream packet sequence: MOVE48_NP (0x01), RUN_COMPUTE (0x04), FLUSH_CACHE2 (0x24)
         ring64[0] = (0x01ULL << 56) | (shader_tag & 0x0000ffffffffffffULL);
-        ring64[1] = (0x07ULL << 56) | (static_cast<uint64_t>(gx) << 32) | (static_cast<uint64_t>(gy) << 16) | gz;
+        ring64[1] = (0x04ULL << 56) | (static_cast<uint64_t>(gx) << 32) | (static_cast<uint64_t>(gy) << 16) | gz;
         ring64[2] = (0x24ULL << 56) | 0x0000000000000011ULL;
     }
     if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {
@@ -1458,55 +1513,8 @@ __attribute__((visibility("default"), weak))
 MaliVkPltFn g_aot_plt_table[1024] = {};
 
 __attribute__((visibility("default"), weak))
-void *__mali_guest_malloc(size_t sz) {
-    return std::calloc(1, sz ? sz : 16);
-}
-
-__attribute__((visibility("default"), weak))
-void *__mali_guest_calloc(size_t n, size_t sz) {
-    return std::calloc(n ? n : 1, sz ? sz : 1);
-}
-
-__attribute__((visibility("default"), weak))
-void *__mali_guest_realloc(void *ptr, size_t sz) {
-    return std::realloc(ptr, sz ? sz : 16);
-}
-
-__attribute__((visibility("default"), weak))
-void *__mali_guest_aligned_alloc(size_t sz, size_t align) {
-    if (align < sizeof(void *)) align = sizeof(void *);
-    void *p = nullptr;
-    if (posix_memalign(&p, align, sz ? sz : 16) != 0) return nullptr;
-    if (p) std::memset(p, 0, sz ? sz : 16);
-    return p;
-}
-
-__attribute__((visibility("default"), weak))
-void __mali_guest_free(uint64_t addr) {
-    if (addr >= 0x10000ULL) std::free(reinterpret_cast<void *>(addr));
-}
-
-__attribute__((visibility("default"), weak))
-int64_t __mali_cxa_guard_acquire(uint64_t guard_va) {
-    auto *g = reinterpret_cast<volatile uint8_t *>(guard_va);
-    if (!g || *g != 0) return 0;
-    return 1;
-}
-
-__attribute__((visibility("default"), weak))
-void __mali_cxa_guard_release(uint64_t guard_va) {
-    auto *g = reinterpret_cast<volatile uint8_t *>(guard_va);
-    if (g) *g = 1;
-}
-
-__attribute__((visibility("default"), weak))
 uint64_t __mali_unhandled_plt_stub(AOTCPUState * /*cpu*/) {
     return 0;
-}
-
-__attribute__((visibility("default"), weak))
-void mali_jit_dispatch(AOTCPUState *cpu, uint64_t /*target_va*/) {
-    if (cpu) cpu->x[0] = 0;
 }
 
 __attribute__((visibility("default"), weak))

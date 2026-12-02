@@ -19,6 +19,15 @@ constexpr uint32_t kSysRegDaif     = packAArch64SysReg(3, 3, 4, 2, 1);
 constexpr uint32_t kSysRegTtbr0El1 = packAArch64SysReg(3, 0, 2, 0, 0);
 constexpr uint32_t kSysRegTtbr1El1 = packAArch64SysReg(3, 0, 2, 0, 1);
 constexpr uint32_t kRelaAddAbsLo12Nc = 277U;
+constexpr uint32_t kRelaLdst8AbsLo12Nc = 278U;
+constexpr uint32_t kRelaLdst16AbsLo12Nc = 284U;
+constexpr uint32_t kRelaLdst32AbsLo12Nc = 285U;
+constexpr uint32_t kRelaLdst64AbsLo12Nc = 286U;
+
+static bool isLdstAbsLo12Nc(uint32_t r_type) {
+    return r_type == kRelaLdst8AbsLo12Nc || r_type == kRelaLdst16AbsLo12Nc ||
+           r_type == kRelaLdst32AbsLo12Nc || r_type == kRelaLdst64AbsLo12Nc;
+}
 
 std::string formatEscapedIrString(const std::string &val) {
     std::ostringstream os;
@@ -244,6 +253,40 @@ bool KoLifterPlugin::tryLiftInstruction(LifterEmitContext &ctx, const DecodedAAr
         !inst.is_sub && !inst.sets_flags &&
         rel && rel->r_type == kRelaAddAbsLo12Nc) {
         ctx.store_gpr_or_sp(inst.rd, ctx.load_gpr_or_sp(inst.rn, true), true);
+        stats_.add_lo12_relocs++;
+        return true;
+    }
+
+    // R_AARCH64_LDST{8,16,32,64}_ABS_LO12_NC: the paired ADRP already materialized
+    // the full symbol+addend address into Rn, so access [Rn + 0] directly without
+    // adding any stale raw immediate offset from the unlinked .text word.
+    if (rel && isLdstAbsLo12Nc(rel->r_type) &&
+        !inst.is_vec_mem &&
+        (inst.kind == AArch64OpcodeKind::LoadImmUnsigned ||
+         inst.kind == AArch64OpcodeKind::StoreImmUnsigned ||
+         inst.kind == AArch64OpcodeKind::LoadStoreReg)) {
+        const unsigned bytes = inst.mem_access_bytes;
+        const IRType mty = (bytes == 1U) ? IRType::Int8
+                         : (bytes == 2U) ? IRType::Int16
+                         : (bytes == 4U) ? IRType::Int32
+                                         : IRType::Int64;
+        const IRValue addr = ctx.load_gpr_or_sp(inst.rn, true);
+        const IRValue ptr = B.CreateIntToPtr(addr, "lo12_p");
+        if (inst.is_store) {
+            IRValue val = ctx.load_gpr(inst.rd, bytes == 8U);
+            if (bytes < 4U) val = B.cast("trunc", val, mty, "lo12_tr");
+            B.CreateStore(val, ptr, bytes);
+        } else {
+            IRValue lv = B.CreateLoad(mty, ptr, bytes, ultrs::llvm_ir::OpTag::RawIR, "lo12_ld");
+            if (inst.is_signed_load && inst.is_64bit && bytes < 8U) {
+                ctx.store_gpr(inst.rd, B.cast("sext", lv, IRType::Int64, "lo12_sx64"), true);
+            } else if (inst.is_signed_load && !inst.is_64bit && bytes < 4U) {
+                ctx.store_gpr(inst.rd, B.cast("sext", lv, IRType::Int32, "lo12_sx32"), false);
+            } else {
+                if (bytes < 4U) lv = B.cast("zext", lv, IRType::Int32, "lo12_zx");
+                ctx.store_gpr(inst.rd, lv, bytes == 8U);
+            }
+        }
         stats_.add_lo12_relocs++;
         return true;
     }

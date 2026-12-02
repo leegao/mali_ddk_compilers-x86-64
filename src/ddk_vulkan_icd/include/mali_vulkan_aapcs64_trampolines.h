@@ -41,7 +41,7 @@ uint64_t mali_vulkan_icd_get_guest_trampoline_invocations(const char *vk_name);
 
 /**
  * Resolver matching `MaliVulkanLiftedDispatchFn`: returns a C-ABI x86-64-SysV
- * trampoline function pointer that marshals up to 8 arguments into a per-thread
+ * trampoline function pointer that marshals up to 12 integer arguments (a0..a7 in x[0..7], a8..a11 on [sp+0..24]) into a per-thread
  * `AOTCPUState` (with 1 MiB guest stack and `TPIDR_EL0` TLS canary) and invokes
  * the registered lifted guest function.
  */

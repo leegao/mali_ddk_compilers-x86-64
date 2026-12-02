@@ -137,7 +137,7 @@ struct LiftedKbaseKoContext {
     uint64_t totalram_pages;
     uint64_t kmalloc_cache_dummy;
     uint64_t cpu_hwcaps;
-    uint64_t dummy_global;
+    uint64_t _reserved_dummy_slot;
     uint64_t dev_list_head[2];
     uint64_t insns_executed;
     uint64_t calls_executed;
@@ -153,6 +153,9 @@ struct LiftedKbaseKoContext {
     uint32_t call_depth;
     uint32_t max_call_depth;
     struct LiftedKoStackFrame call_frames[LIFTED_KO_MAX_CALL_FRAMES];
+    /* Dedicated 4 KiB zeroed scratch page for unmapped kernel .data/.bss globals
+     * so non-zero struct field accesses never clobber shim_hook or heap metadata. */
+    uint8_t dummy_global_page[4096] __attribute__((aligned(16)));
 };
 
 /* Unified lifted kernel CPU state: AOTCPUState at offset 0 + KO sidecar at offset 784. */
@@ -178,7 +181,7 @@ struct LiftedKbaseCPU {
 #define LIFTED_KBASE_OFF_TOTALRAM_PAGES  offsetof(struct LiftedKbaseCPU, ko.totalram_pages)
 #define LIFTED_KBASE_OFF_KMALLOC_CACHE   offsetof(struct LiftedKbaseCPU, ko.kmalloc_cache_dummy)
 #define LIFTED_KBASE_OFF_CPU_HWCAPS      offsetof(struct LiftedKbaseCPU, ko.cpu_hwcaps)
-#define LIFTED_KBASE_OFF_DUMMY_GLOBAL    offsetof(struct LiftedKbaseCPU, ko.dummy_global)
+#define LIFTED_KBASE_OFF_DUMMY_GLOBAL    offsetof(struct LiftedKbaseCPU, ko.dummy_global_page)
 #define LIFTED_KBASE_OFF_DEV_LIST_HEAD   offsetof(struct LiftedKbaseCPU, ko.dev_list_head)
 #define LIFTED_KBASE_OFF_INSNS_EXECUTED  offsetof(struct LiftedKbaseCPU, ko.insns_executed)
 #define LIFTED_KBASE_OFF_CALLS_EXECUTED  offsetof(struct LiftedKbaseCPU, ko.calls_executed)

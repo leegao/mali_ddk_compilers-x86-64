@@ -77,16 +77,16 @@ const char* kLibcppPltNames[LIBCPP_PLT_TABLE_COUNT > 0 ? LIBCPP_PLT_TABLE_COUNT 
 };
 
 
-struct OracleLibcxxStr {
-    uint64_t w0, w1, w2;
-    bool isLong() const { return (w0 & 1ULL) != 0; }
-    size_t size() const { return isLong() ? static_cast<size_t>(w1) : static_cast<size_t>((reinterpret_cast<const uint8_t*>(this)[0]) >> 1); }
-    const char* c_str() const { return isLong() ? reinterpret_cast<const char*>(w2) : (reinterpret_cast<const char*>(this) + 1); }
-    void destroy() { if (isLong() && w2) std::free(reinterpret_cast<void*>(w2)); w0 = w1 = w2 = 0; }
+#include "bionic_libcxx_string.hpp"
+#include "mali_bionic_runtime_abi.h"
+
+struct OracleLibcxxStr : mali_bionic::GuestLibcxxString {
+    void destroy() {
+        mali_bionic::GuestLibcxxString::destroy(&guest_heap_owns, &guest_heap_free);
+    }
     void setFromSpan(const char* s, size_t len) {
-        std::string tmp(s ? s : "", len); destroy();
-        if (len <= 22) { uint8_t* b = reinterpret_cast<uint8_t*>(this); b[0] = static_cast<uint8_t>(len << 1); if (len) std::memcpy(b+1, tmp.data(), len); b[1+len]=0; }
-        else { size_t cap = (len+16)&~15ULL; cap |= 1ULL; char* buf = (char*)std::malloc(cap+1); std::memcpy(buf, tmp.data(), len); buf[len]=0; w0=cap; w1=len; w2=(uint64_t)buf; }
+        mali_bionic::GuestLibcxxString::setFromSpan(
+            s, len, &guest_heap_alloc, &guest_heap_owns, &guest_heap_free);
     }
 };
 static bool oracle_try_libcpp_plt(AOTCPUState* cpu, const char* sym) {
@@ -179,10 +179,14 @@ static bool oracle_try_libcpp_plt(AOTCPUState* cpu, const char* sym) {
         return true;
     }
     if (std::strcmp(sym, "_ZdlPvmSt11align_val_t") == 0) {
-        if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < 0x400000000ULL) std::free(reinterpret_cast<void*>(cpu->x[0]));
+        if (guest_heap_owns(cpu->x[0])) {
+            guest_heap_free(cpu->x[0]);
+        } else if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < 0x400000000ULL) {
+            std::free(reinterpret_cast<void*>(cpu->x[0]));
+        }
         return true;
     }
-    if (std::strstr(sym, "mutex") != nullptr || std::strstr(sym, "condition_variable") != nullptr) return true;
+    if (mali_bionic_dispatch_libcxx_sync_plt(sym, cpu)) return true;
     return false;
 }
 

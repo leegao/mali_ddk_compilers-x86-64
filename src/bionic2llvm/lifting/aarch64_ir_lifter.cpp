@@ -26,6 +26,12 @@ class SoGuestImageView final : public AArch64GuestImageView {
 public:
     explicit SoGuestImageView(const ELF64LoaderAndCallGraphPass &ld) : ld_(ld) {}
 
+    bool readLiteralBytes(uint64_t va, void *out, size_t size) const override {
+        if (!out || size == 0 || va > ld_.elf.size() || size > ld_.elf.size() - va) return false;
+        std::memcpy(out, ld_.elf.data() + va, size);
+        return true;
+    }
+
     uint32_t readInsn(uint64_t pc) const override {
         const uint32_t insn = readU32(ld_.elf, pc);
         const auto &mc_dec = AArch64MCDecoder::instance();
@@ -658,6 +664,11 @@ bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAA
             builder.CreateVoidCall("llvm.mali.arm64.dc_zva", {loadGpr(inst.rd, true)});
             return true;
         case AArch64OpcodeKind::Barrier:
+            if (inst.sub_op == 2U) {
+                // CLREX clears the per-thread exclusive reservation monitor.
+                builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 0), "__aot_excl_valid", 1);
+            }
+            return true;
         case AArch64OpcodeKind::Msr:
         case AArch64OpcodeKind::Svc:
         case AArch64OpcodeKind::Brk:
@@ -849,6 +860,48 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst(IRBuilder &builder, const DecodedAArc
             return lift_ldst_atomic(builder, inst);
         case AArch64OpcodeKind::LoadStorePair:
             return lift_ldst_pair(builder, inst);
+        case AArch64OpcodeKind::LoadLiteral: {
+            const uint64_t target_rva = static_cast<uint64_t>(static_cast<int64_t>(inst.pc) + inst.imm);
+            const unsigned bytes = inst.mem_access_bytes;
+            const IRType mty_t = intTypeForBytes(bytes);
+            uint8_t buf[16] = {};
+            const bool have_static =
+                image_view != nullptr && bytes <= sizeof(buf) &&
+                image_view->readLiteralBytes(target_rva, buf, bytes);
+            if (!inst.is_vec_mem) {
+                IRValue lv;
+                if (have_static) {
+                    uint64_t raw = 0;
+                    std::memcpy(&raw, buf, bytes);
+                    lv = IRValue::imm(mty_t, raw);
+                } else {
+                    lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                }
+                if (inst.is_signed_load && inst.is_64bit && bytes == 4U) {
+                    storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int64, "ldrlit_sx"), true);
+                } else {
+                    storeGpr(inst.rd, lv, bytes == 8U);
+                }
+            } else {
+                IRValue lv;
+                if (have_static) {
+                    if (bytes == 16U) {
+                        uint64_t lo = 0, hi = 0;
+                        std::memcpy(&lo, buf, 8);
+                        std::memcpy(&hi, buf + 8, 8);
+                        lv = IRValue::imm_i128(lo, hi);
+                    } else {
+                        uint64_t raw = 0;
+                        std::memcpy(&raw, buf, bytes);
+                        lv = IRValue::imm(mty_t, raw);
+                    }
+                } else {
+                    lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                }
+                storeVec(inst.rd, lv);
+            }
+            return true;
+        }
         case AArch64OpcodeKind::LoadImmUnsigned:
         case AArch64OpcodeKind::StoreImmUnsigned:
         case AArch64OpcodeKind::LoadRegOffset:
@@ -927,15 +980,54 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const Deco
     const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "at_ptr");
     if (inst.is_load) {
         IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+        if (inst.sub_op == 0U) {
+            // Record exclusive reservation for paired STXR/STLXR compare-exchange.
+            IRValue lv64 = (bytes < 8U) ? builder.cast("zext", lv, IRType::Int64, "ldxr_z64") : lv;
+            builder.CreateTlsStore(IRType::Int64, addr_val, "__aot_excl_addr", 8);
+            builder.CreateTlsStore(IRType::Int64, lv64, "__aot_excl_val", 8);
+            builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 1), "__aot_excl_valid", 1);
+        }
         if (bytes < 4U) lv = builder.cast("zext", lv, IRType::Int32, "ldar_zx");
         storeGpr(inst.rd, lv, bytes == 8U);
+    } else if (inst.sub_op == 0U) {
+        // Exclusive store (STXR / STLXR): validate per-thread reservation and cmpxchg.
+        IRValue val = loadGpr(inst.rd, bytes == 8U);
+        if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stxr_tr");
+        const IRValue valid = builder.CreateTlsLoad(IRType::Int8, "__aot_excl_valid", 1, "ex_v");
+        const IRValue raddr = builder.CreateTlsLoad(IRType::Int64, "__aot_excl_addr", 8, "ex_a");
+        const IRValue rval64 = builder.CreateTlsLoad(IRType::Int64, "__aot_excl_val", 8, "ex_d");
+        builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 0), "__aot_excl_valid", 1);
+        const IRValue is_v = builder.icmp("ne", IRType::Int8, valid, IRValue::imm(IRType::Int8, 0), "ex_okv");
+        const IRValue same_a = builder.icmp("eq", IRType::Int64, raddr, addr_val, "ex_oka");
+        const IRValue can_cas = builder.binop("and", IRType::Int1, is_v, same_a, "ex_go");
+
+        const std::string tag = hex8(inst.pc) + "_" + std::to_string(++tmp_id);
+        const std::string cas_lbl = "stxr_cas_" + tag;
+        const std::string fail_lbl = "stxr_fail_" + tag;
+        const std::string done_lbl = "stxr_done_" + tag;
+        builder.CreateCondBr(can_cas, cas_lbl, fail_lbl, inst.pc, inst.pc);
+
+        IRBasicBlock *cas_bb = builder.cur_fn()->create_block(cas_lbl, inst.pc);
+        IRBasicBlock *fail_bb = builder.cur_fn()->create_block(fail_lbl, inst.pc);
+        IRBasicBlock *done_bb = builder.cur_fn()->create_block(done_lbl, inst.pc);
+
+        builder.set_insert_point(cas_bb);
+        IRValue exp_v = (bytes < 8U) ? builder.cast("trunc", rval64, mty_t, "ex_exp") : rval64;
+        const IRValue ok = builder.CreateAtomicCmpXchgOk(mty_t, ptr_v, exp_v, val, bytes);
+        const IRValue st_cas = builder.select(IRType::Int32, ok, IRValue::imm(IRType::Int32, 0), IRValue::imm(IRType::Int32, 1), "stxr_st");
+        storeGpr(inst.rm, st_cas, false);
+        builder.CreateBr(done_lbl, inst.pc);
+
+        builder.set_insert_point(fail_bb);
+        storeGpr(inst.rm, IRValue::imm(IRType::Int32, 1), false);
+        builder.CreateBr(done_lbl, inst.pc);
+
+        builder.set_insert_point(done_bb);
     } else {
+        // Non-exclusive release store (STLR)
         IRValue val = loadGpr(inst.rd, bytes == 8U);
         if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stlr_tr");
         builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Release);
-        if (inst.sub_op == 0U) { // exclusive store status register = 0 (success)
-            storeGpr(inst.rm, IRValue::imm(IRType::Int32, 0), false);
-        }
     }
     return true;
 }

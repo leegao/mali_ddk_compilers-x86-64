@@ -14,7 +14,7 @@
 namespace {
 
 constexpr size_t kGuestStackSize = 1024U * 1024U; // 1 MiB per host thread
-constexpr size_t kGuestTlsSize = 4096U;
+constexpr size_t kGuestTlsSize = 65536U;
 constexpr uint64_t kSentinelLr = 0xdeadbeefcafebabeULL;
 constexpr uint64_t kTlsCanaryMagic = 0x544c5343414e4152ULL;
 
@@ -65,7 +65,8 @@ uint32_t g_next_slot = 0;
 
 int64_t invokeSlot(size_t slot,
                    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
-                   uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
+                   uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
+                   uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
     MaliVulkanLiftedGuestFn fn = g_slots[slot].guest_fn.load(std::memory_order_acquire);
     if (!fn) return 0;
 
@@ -81,7 +82,15 @@ int64_t invokeSlot(size_t slot,
     cpu.x[7] = a7;
     cpu.x[30] = kSentinelLr;
     if (t_guest_ctx.stack_base && t_guest_ctx.stack_base != MAP_FAILED) {
-        cpu.sp = reinterpret_cast<uint64_t>(t_guest_ctx.stack_base + kGuestStackSize - 64U);
+        // Reserve 32 bytes (16-byte aligned) at SP for AAPCS64 stack arguments a8..a11
+        // (needed by 9-10 arg Vulkan 1.3 commands such as vkCmdPipelineBarrier / vkCmdBlitImage).
+        uint8_t *sp_ptr = t_guest_ctx.stack_base + kGuestStackSize - 96U;
+        auto *stack_args = reinterpret_cast<uint64_t *>(sp_ptr);
+        stack_args[0] = a8;
+        stack_args[1] = a9;
+        stack_args[2] = a10;
+        stack_args[3] = a11;
+        cpu.sp = reinterpret_cast<uint64_t>(sp_ptr);
     }
     if (t_guest_ctx.tls_base && t_guest_ctx.tls_base != MAP_FAILED) {
         cpu.tpidr_el0 = reinterpret_cast<uint64_t>(t_guest_ctx.tls_base);
@@ -106,11 +115,13 @@ int64_t invokeSlot(size_t slot,
 
 template <size_t Slot>
 int64_t aapcs64TrampolineEntry(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
-                               uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
-    return invokeSlot(Slot, a0, a1, a2, a3, a4, a5, a6, a7);
+                               uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
+                               uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    return invokeSlot(Slot, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
 }
 
 using RawTrampolineFn = int64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t,
+                                    uint64_t, uint64_t, uint64_t, uint64_t,
                                     uint64_t, uint64_t, uint64_t, uint64_t);
 
 template <size_t... Is>

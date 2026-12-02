@@ -70,7 +70,7 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
 
     add_custom_command(
         OUTPUT "${VK_AOT_UAPI_OBJ}"
-        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS}
+        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
                 --plugin=ddk_vulkan_icd --backend-mode=uapi
                 ${_vk_closure_args} --emit-ll-only
@@ -82,7 +82,7 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
 
     add_custom_command(
         OUTPUT "${VK_AOT_DIRECT_OBJ}"
-        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS}
+        COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_DIRECT_DIR}"
                 --plugin=ddk_vulkan_icd --backend-mode=kbase_direct
                 ${_vk_closure_args} --emit-ll-only

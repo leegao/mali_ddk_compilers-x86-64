@@ -13,6 +13,9 @@
  *    sub-second execution in CTest.
  */
 #include <cassert>
+#include <thread>
+
+#define QDIFF_CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "QDIFF_CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #cond); std::abort(); } } while (0)
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -210,6 +213,18 @@ public:
         entries_.push_back(std::move(e));
     }
 
+    bool readLiteralBytes(uint64_t va, void *out, size_t size) const override {
+        if (!out || size == 0) return false;
+        for (const auto &e : entries_) {
+            if (va >= e.start && va + size <= e.end) {
+                const uint8_t *base = reinterpret_cast<const uint8_t *>(e.words.data());
+                std::memcpy(out, base + (va - e.start), size);
+                return true;
+            }
+        }
+        return false;
+    }
+
     uint32_t readInsn(uint64_t pc) const override {
         for (const auto &e : entries_) {
             if (pc >= e.start && pc < e.end && ((pc - e.start) & 3ULL) == 0) {
@@ -359,7 +374,7 @@ ArchState776 runUnderQemu776(const std::string &case_name, const std::vector<uin
     std::string cmd = std::string("\"") + QEMU_AARCH64_PATH + "\" \"" + elf_path + "\"";
     for (int attempt = 0; attempt < 3; ++attempt) {
         FILE *fp = popen(cmd.c_str(), "r");
-        assert(fp != nullptr);
+        QDIFF_CHECK(fp != nullptr);
         ArchState776 st{};
         size_t got = fread(&st, 1, sizeof(st), fp);
         int rc = pclose(fp);
@@ -932,7 +947,59 @@ std::vector<DiffCase> buildConformanceCorpus() {
         }
     }
 
-    assert(cases.size() >= 150);
+    // P0 regression: LoadLiteral (LDR Wt/Xt/SW/St/Dt/Qt, label)
+    {
+        // PC+0:  LDR X0, #20  (-> PC+20 = 0x1122334455667788)
+        // PC+4:  LDR W1, #12  (-> PC+16 = 0x80001234)
+        // PC+8:  LDRSW X2, #8 (-> PC+16 = 0xffffffff80001234)
+        // PC+12: B +16        (skip 12 bytes of literal pool to PC+28)
+        // PC+16: .word 0x80001234
+        // PC+20: .word 0x55667788
+        // PC+24: .word 0x11223344
+        // PC+28: ADD X3, X0, X1
+        std::vector<uint32_t> c;
+        c.push_back(0x580000a0U); // ldr x0, #20
+        c.push_back(0x18000061U); // ldr w1, #12
+        c.push_back(0x98000042U); // ldrsw x2, #8
+        c.push_back(0x14000004U); // b +16
+        c.push_back(0x80001234U); // literal word
+        c.push_back(0x55667788U); // literal qword lo
+        c.push_back(0x11223344U); // literal qword hi
+        c.push_back(0x8b010003U); // add x3, x0, x1
+        cases.push_back({"p0_ldr_literal_x_w_sw", c, false});
+    }
+    // P0 regression: LDAXR + CLREX + STLXR must fail (W2=1) and preserve memory
+    {
+        std::vector<uint32_t> c;
+        c.push_back(0xd10043ffU); // sub sp, sp, #16
+        c.push_back(0x52800441U); // mov w1, #0x22
+        c.push_back(0xb90003e1U); // str w1, [sp]
+        c.push_back(0x885ffc00U | (31U << 5) | 4U); // ldaxr w4, [sp]
+        c.push_back(0xd5033f5fU); // clrex
+        c.push_back(0x52800ee3U); // mov w3, #0x77
+        c.push_back(0x8802ffe3U); // stlxr w2, w3, [sp]
+        c.push_back(0xb94003e5U); // ldr w5, [sp]
+        c.push_back(0x910043ffU); // add sp, sp, #16
+        cases.push_back({"p0_ldaxr_clrex_stlxr_fails", c, false});
+    }
+    // P0 regression: LDAXR + STLXR to a different address must fail (W2=1)
+    {
+        std::vector<uint32_t> c;
+        c.push_back(0xd10043ffU); // sub sp, sp, #16
+        c.push_back(0x52800661U); // mov w1, #0x33
+        c.push_back(0xb90003e1U); // str w1, [sp]
+        c.push_back(0xb90007e1U); // str w1, [sp, #4]
+        c.push_back(0x910013e6U); // add x6, sp, #4
+        c.push_back(0x885fffe4U); // ldaxr w4, [sp]
+        c.push_back(0x52800aa3U); // mov w3, #0x55
+        c.push_back(0x8802fcc3U); // stlxr w2, w3, [x6]
+        c.push_back(0xb94007e5U); // ldr w5, [sp, #4]
+        c.push_back(0xd2800006U); // mov x6, #0 (clear host/qemu SP delta)
+        c.push_back(0x910043ffU); // add sp, sp, #16
+        cases.push_back({"p0_ldaxr_stlxr_addr_mismatch_fails", c, false});
+    }
+
+    QDIFF_CHECK(cases.size() >= 150);
     return cases;
 }
 
@@ -1084,9 +1151,9 @@ void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
         std::fprintf(stderr, "[FAIL] Fuzzer LLVM backend failed: %s\n", res.error_message.c_str());
         std::exit(1);
     }
-    assert(std::system(("cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"").c_str()) == 0);
+    QDIFF_CHECK(std::system(("cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"").c_str()) == 0);
     void *h = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    assert(h != nullptr);
+    QDIFF_CHECK(h != nullptr);
 
     struct alignas(8) FuzzSnap64 {
         uint64_t x[7];
@@ -1142,20 +1209,20 @@ void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
     bool qemu_ok = false;
     for (int attempt = 0; attempt < 3 && !qemu_ok; ++attempt) {
         FILE *fp = popen(cmd.c_str(), "r");
-        assert(fp != nullptr);
+        QDIFF_CHECK(fp != nullptr);
         size_t got = fread(qemu_snaps.data(), sizeof(FuzzSnap64), num_blocks, fp);
         int rc = pclose(fp);
         if (WIFEXITED(rc) && WEXITSTATUS(rc) == 0 && got == num_blocks) {
             qemu_ok = true;
         }
     }
-    assert(qemu_ok);
+    QDIFF_CHECK(qemu_ok);
 
     using LiftedFn = void (*)(AOTCPUState *);
     for (size_t i = 0; i < num_blocks; ++i) {
         assert(qemu_snaps[i].magic == (kStateMagic ^ static_cast<uint64_t>(i)));
         auto fn = reinterpret_cast<LiftedFn>(dlsym(h, ("fuzz_fn_" + std::to_string(i)).c_str()));
-        assert(fn != nullptr);
+        QDIFF_CHECK(fn != nullptr);
         alignas(16) uint8_t guest_stack[4096] = {};
         AOTCPUState cpu{};
         cpu.sp = reinterpret_cast<uint64_t>(guest_stack + sizeof(guest_stack) - 64);
@@ -1483,6 +1550,70 @@ void addExpandedV25Cases(std::vector<DiffCase> &cases) {
     }
 }
 
+
+static void runMtExclusiveAtomicsTest() {
+    // Lift:
+    //   0: mov w4, #25000
+    //   4: ldaxr w1, [x0]
+    //   8: add w1, w1, #1
+    //  12: stlxr w2, w1, [x0]
+    //  16: cbnz w2, -12  (-> 4)
+    //  20: subs w4, w4, #1
+    //  24: b.ne -20      (-> 4)
+    //  28: ret
+    std::vector<uint32_t> words = {
+        0x528c3504U, // mov w4, #25000
+        0x885ffc01U, // ldaxr w1, [x0]
+        0x11000421U, // add w1, w1, #1
+        0x8802fc01U, // stlxr w2, w1, [x0]
+        0x35ffffa2U, // cbnz w2, -12
+        0x71000484U, // subs w4, w4, #1
+        0x54ffff61U, // b.ne -20
+        0xd65f03c0U, // ret
+    };
+    BatchSliceImageView view;
+    view.addFunction(0x1000ULL, "mt_ldaxr_inc", words);
+    mali_bionic::LifterConfig cfg;
+    cfg.image_base = 0;
+    cfg.prefix = "qdiff_mt";
+    mali_bionic::ForeignFunctionRegistry empty_reg;
+    mali_bionic::AArch64ToLLVMIRLiftingPass lifter(view, cfg, empty_reg, nullptr, false);
+    ultrs::llvm_ir::Module M("mt_ldaxr_mod", "x86_64-unknown-linux-gnu");
+    M.emit_horizon_runtime_decls = false;
+    auto *fn_ir = M.create_function("qdiff_mt_ldaxr_inc", 0x1000ULL, 0x1000ULL + words.size() * 4ULL,
+                                    ultrs::llvm_ir::TypeKind::Void, true);
+    lifter.liftFunction(0x1000ULL, M, fn_ir);
+    std::string ir = M.serialize();
+    std::string obj = std::string(DIFF_WORK_DIR) + "/qdiff_mt_ldaxr.o";
+    std::string so  = std::string(DIFF_WORK_DIR) + "/qdiff_mt_ldaxr.so";
+    auto bres = ultrs::llvm_backend::process_module(ir, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj);
+    QDIFF_CHECK(bres.ok);
+    QDIFF_CHECK(std::system(("cc -shared -o \"" + so + "\" \"" + obj + "\"").c_str()) == 0);
+    void *h = dlopen(so.c_str(), RTLD_NOW | RTLD_LOCAL);
+    QDIFF_CHECK(h != nullptr);
+    using Fn = void (*)(AOTCPUState *);
+    auto fn = reinterpret_cast<Fn>(dlsym(h, "qdiff_mt_ldaxr_inc"));
+    QDIFF_CHECK(fn != nullptr);
+
+    alignas(64) uint32_t counter = 0;
+    std::vector<std::thread> ts;
+    for (int t = 0; t < 4; ++t) {
+        ts.emplace_back([&]() {
+            AOTCPUState cpu{};
+            alignas(16) uint8_t stack[4096]{};
+            cpu.x[0] = reinterpret_cast<uint64_t>(&counter);
+            cpu.sp = reinterpret_cast<uint64_t>(stack + sizeof(stack) - 64);
+            fn(&cpu);
+        });
+    }
+    for (auto &th : ts) th.join();
+    dlclose(h);
+    std::remove(obj.c_str());
+    std::remove(so.c_str());
+    QDIFF_CHECK(counter == 100000U);
+    std::printf("[PASS] mt_ldaxr_stlxr_contention: 4 threads x 25000 = %u\n", counter);
+}
+
 int main() {
     std::vector<DiffCase> cases = buildConformanceCorpus();
     addExpandedV25Cases(cases);
@@ -1523,10 +1654,10 @@ int main() {
         return 1;
     }
     std::string link_cmd = "cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"";
-    assert(std::system(link_cmd.c_str()) == 0);
+    QDIFF_CHECK(std::system(link_cmd.c_str()) == 0);
 
     void *h = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    assert(h != nullptr);
+    QDIFF_CHECK(h != nullptr);
     using LiftedFn = void (*)(AOTCPUState *);
 
     size_t passed = 0;
@@ -1534,7 +1665,7 @@ int main() {
         ArchState776 q = runUnderQemu776(tc.name, tc.insns);
 
         auto fn = reinterpret_cast<LiftedFn>(dlsym(h, ("diff_fn_" + tc.name).c_str()));
-        assert(fn != nullptr);
+        QDIFF_CHECK(fn != nullptr);
 
         alignas(16) uint8_t guest_stack[4096] = {};
         AOTCPUState cpu{};
@@ -1588,5 +1719,6 @@ int main() {
     if (const char *es = std::getenv("MALI_DIFF_FUZZ_SEED")) fuzz_seed = std::strtoull(es, nullptr, 0);
     if (const char *eb = std::getenv("MALI_DIFF_FUZZ_BLOCKS")) fuzz_blocks = static_cast<size_t>(std::strtoull(eb, nullptr, 0));
     runSeededRandomFuzzer(fuzz_seed, fuzz_blocks);
+    runMtExclusiveAtomicsTest();
     return 0;
 }

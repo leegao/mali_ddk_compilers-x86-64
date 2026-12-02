@@ -827,6 +827,26 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
                                          : AArch64MemAddrMode::UnsignedOffset;
             return;
         }
+        // PC-relative literal loads: LDR Wt/Xt/SW/St/Dt/Qt, label
+        if (out.kind == AArch64OpcodeKind::LoadLiteral) {
+            const unsigned l_opc = (insn >> 30) & 3U;
+            const unsigned l_vr = (insn >> 26) & 1U;
+            const int64_t imm19 = sextField((insn >> 5) & 0x7FFFFU, 19);
+            out.rd = insn & 31U;
+            out.imm = imm19 * 4;
+            out.is_load = true;
+            out.is_store = false;
+            out.is_vec_mem = (l_vr != 0U);
+            out.uses_vec_or_fp = (l_vr != 0U);
+            out.is_signed_load = (l_vr == 0U && l_opc == 2U);
+            out.is_64bit = (l_vr == 0U && (l_opc == 1U || l_opc == 2U));
+            if (l_vr == 0U) {
+                out.mem_access_bytes = (l_opc == 1U) ? 8U : 4U;
+            } else {
+                out.mem_access_bytes = (l_opc == 0U) ? 4U : (l_opc == 1U) ? 8U : 16U;
+            }
+            return;
+        }
         // Single-register loads/stores (unsigned imm, unscaled, pre/post-index, reg-offset)
         if (((insn >> 27) & 7U) == 7U) {
             const unsigned p1_bit = (insn >> 24) & 1U;

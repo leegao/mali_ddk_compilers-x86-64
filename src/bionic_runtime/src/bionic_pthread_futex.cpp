@@ -1036,3 +1036,153 @@ int mali_bionic_cxa_thread_atexit_impl(uint64_t dtor_va, uint64_t obj, uint64_t 
 }
 
 } // extern "C"
+
+
+extern "C" int64_t mali_bionic_cxa_guard_acquire(uint64_t guard_va) {
+    if (!guard_va) return 0;
+    auto *g = reinterpret_cast<std::atomic<uint8_t> *>(guard_va);
+    for (;;) {
+        uint8_t cur = g->load(std::memory_order_acquire);
+        if ((cur & 1U) != 0U) return 0;
+        if (cur == 0U) {
+            uint8_t expected = 0U;
+            if (g->compare_exchange_strong(expected, 2U,
+                                           std::memory_order_acq_rel,
+                                           std::memory_order_acquire)) {
+                return 1;
+            }
+        }
+        sched_yield();
+    }
+}
+
+extern "C" void mali_bionic_cxa_guard_release(uint64_t guard_va) {
+    if (!guard_va) return;
+    auto *g = reinterpret_cast<std::atomic<uint8_t> *>(guard_va);
+    g->store(1U, std::memory_order_release);
+}
+
+extern "C" void mali_bionic_cxa_guard_abort(uint64_t guard_va) {
+    if (!guard_va) return;
+    auto *g = reinterpret_cast<std::atomic<uint8_t> *>(guard_va);
+    g->store(0U, std::memory_order_release);
+}
+
+extern "C" int mali_bionic_dispatch_libcxx_sync_plt(const char *sym, AOTCPUState *cpu) {
+    if (!sym || !cpu) return 0;
+    // std::__1::mutex
+    if (std::strncmp(sym, "_ZNSt3__15mutex", 15) == 0) {
+        auto *m = reinterpret_cast<uint32_t *>(cpu->x[0]);
+        if (std::strstr(sym, "8try_lock")) {
+            cpu->x[0] = (mali_bionic_pthread_mutex_trylock(m) == 0) ? 1ULL : 0ULL;
+            return 1;
+        }
+        if (std::strstr(sym, "4lock")) {
+            mali_bionic_pthread_mutex_lock(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "6unlock")) {
+            mali_bionic_pthread_mutex_unlock(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "D1Ev") || std::strstr(sym, "D2Ev")) {
+            mali_bionic_pthread_mutex_destroy(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        cpu->x[0] = 0;
+        return 1;
+    }
+    // std::__1::recursive_mutex
+    if (std::strncmp(sym, "_ZNSt3__115recursive_mutex", 26) == 0) {
+        auto *m = reinterpret_cast<uint32_t *>(cpu->x[0]);
+        if (std::strstr(sym, "C1Ev") || std::strstr(sym, "C2Ev")) {
+            uint32_t attr = 0;
+            mali_bionic_pthread_mutexattr_init(&attr);
+            mali_bionic_pthread_mutexattr_settype(&attr, MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE);
+            mali_bionic_pthread_mutex_init(m, &attr);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "8try_lock")) {
+            cpu->x[0] = (mali_bionic_pthread_mutex_trylock(m) == 0) ? 1ULL : 0ULL;
+            return 1;
+        }
+        if (std::strstr(sym, "4lock")) {
+            mali_bionic_pthread_mutex_lock(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "6unlock")) {
+            mali_bionic_pthread_mutex_unlock(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "D1Ev") || std::strstr(sym, "D2Ev")) {
+            mali_bionic_pthread_mutex_destroy(m);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        cpu->x[0] = 0;
+        return 1;
+    }
+    // std::__1::condition_variable
+    if (std::strncmp(sym, "_ZNSt3__118condition_variable", 29) == 0) {
+        auto *cv = reinterpret_cast<uint32_t *>(cpu->x[0]);
+        if (std::strstr(sym, "10notify_one")) {
+            mali_bionic_pthread_cond_signal(cv);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "10notify_all")) {
+            mali_bionic_pthread_cond_broadcast(cv);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "4wait") && !std::strstr(sym, "timed")) {
+            // unique_lock<mutex>& holds mutex* at offset 0.
+            auto **ul = reinterpret_cast<uint32_t **>(cpu->x[1]);
+            if (ul && *ul) {
+                mali_bionic_pthread_cond_wait(cv, *ul);
+            }
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "D1Ev") || std::strstr(sym, "D2Ev")) {
+            mali_bionic_pthread_cond_destroy(cv);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        cpu->x[0] = 0;
+        return 1;
+    }
+    // std::__1::__shared_mutex_base
+    if (std::strncmp(sym, "_ZNSt3__119__shared_mutex_base", 30) == 0) {
+        auto *rw = reinterpret_cast<uint32_t *>(cpu->x[0]);
+        if (std::strstr(sym, "11lock_shared")) {
+            mali_bionic_pthread_rwlock_rdlock(rw);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "13unlock_shared") || std::strstr(sym, "6unlock")) {
+            mali_bionic_pthread_rwlock_unlock(rw);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "4lock")) {
+            mali_bionic_pthread_rwlock_wrlock(rw);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        if (std::strstr(sym, "C1Ev") || std::strstr(sym, "C2Ev")) {
+            mali_bionic_pthread_rwlock_init(rw, nullptr);
+            cpu->x[0] = 0;
+            return 1;
+        }
+        cpu->x[0] = 0;
+        return 1;
+    }
+    return 0;
+}

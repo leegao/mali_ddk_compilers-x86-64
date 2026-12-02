@@ -395,7 +395,7 @@ if(LLVM21_LINK_LIBS)
                    "${AOT_GEN_DIR}/aot_fde_table.inc"
                    "${AOT_GEN_DIR}/aot_globals.inc"
                    "${AOT_GEN_DIR}/r54p3_plt_imports.inc"
-            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
+            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS} --
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_DDK_SO}" "${AOT_GEN_DIR}"
                 ${_LIFT_CLOSURE_ARGS}
                 ${_LIFT_OPT_ARGS}
@@ -426,7 +426,7 @@ if(LLVM21_LINK_LIBS)
                 OUTPUT "${AOT_GEN_DIR}/r54p3_libcpp_plt_imports.inc"
                        "${AOT_GEN_DIR}/r54p3_libcpp_exports.inc"
                        "${LIBCPP_LIFTED_OBJ}"
-                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS} --
                     $<TARGET_FILE:bionic2llvm> --lift-libcpp "${MALI_LIBCPP_SO}" "${AOT_GEN_DIR}"
                     --closure-mode minimal --closure-depth 2
                     ${_LIFT_OPT_ARGS}
@@ -570,7 +570,7 @@ if(LLVM21_LINK_LIBS)
             endif()
             add_custom_command(
                 OUTPUT "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc"
-                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS} --
                     $<TARGET_FILE:bionic2llvm> --lift-so "${_SO_PATH}" "${_GEN_DIR}"
                     ${_CLOSURE_ARGS}
                     ${_LIFT_OPT_ARGS}
@@ -677,7 +677,7 @@ if(LLVM21_LINK_LIBS)
             endif()
             add_custom_command(
                 OUTPUT "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc"
-                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS}
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS} --
                     $<TARGET_FILE:bionic2llvm> --lift-so "${_SO_PATH}" "${_GEN_DIR}"
                     ${_CLOSURE_ARGS}
                     ${_LIFT_OPT_ARGS}

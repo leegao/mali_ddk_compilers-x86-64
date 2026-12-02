@@ -75,30 +75,16 @@ std::vector<uint32_t> ValhallISAToSpirvTranslator::translateObjcToSpirv(const ui
     return {};
 }
 
-struct LibcxxString {
-    uint64_t w0, w1, w2;
-    bool isLong() const { return (w0 & 1ULL) != 0; }
-    size_t size() const { return isLong() ? static_cast<size_t>(w1) : static_cast<size_t>((reinterpret_cast<const uint8_t*>(this)[0]) >> 1); }
-    const char* c_str() const { return isLong() ? reinterpret_cast<const char*>(w2) : (reinterpret_cast<const char*>(this) + 1); }
-    void destroy() { if (isLong() && guest_heap_owns(w2)) guest_heap_free(w2); w0 = w1 = w2 = 0; }
-    void setFromSpan(const char* src, size_t len) {
-        std::string tmp(src ? src : "", len);
-        destroy();
-        if (len <= 22) {
-            uint8_t* b = reinterpret_cast<uint8_t*>(this);
-            b[0] = static_cast<uint8_t>(len << 1);
-            if (len > 0) std::memcpy(b + 1, tmp.data(), len);
-            b[1 + len] = '\0';
-        } else {
-            size_t cap = (len + 16) & ~15ULL;
-            if ((cap & 1ULL) == 0) cap |= 1ULL;
-            char* buf = reinterpret_cast<char*>(guest_heap_alloc(cap + 1, 16));
-            std::memcpy(buf, tmp.data(), len);
-            buf[len] = '\0';
-            w0 = cap | 1ULL; w1 = len; w2 = reinterpret_cast<uint64_t>(buf);
-        }
+#include "bionic_libcxx_string.hpp"
+
+struct LibcxxString : mali_bionic::GuestLibcxxString {
+    void destroy() {
+        mali_bionic::GuestLibcxxString::destroy(&guest_heap_owns, &guest_heap_free);
     }
-    std::string toStdString() const { return std::string(c_str(), size()); }
+    void setFromSpan(const char* src, size_t len) {
+        mali_bionic::GuestLibcxxString::setFromSpan(
+            src, len, &guest_heap_alloc, &guest_heap_owns, &guest_heap_free);
+    }
 };
 
 static void shim_str_append_n(AOTCPUState* st) {

@@ -1,3 +1,5 @@
+#include "bionic_libcxx_string.hpp"
+#include <thread>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
@@ -256,6 +258,93 @@ static void test_unified_libc_plt_and_debug_line() {
     std::printf("  [PASS] test_unified_libc_plt_and_debug_line\n");
 }
 
+
+static void test_cxa_guard_and_libcxx_sync_mt() {
+    // 1. Verify mali_bionic_cxa_guard_acquire has 0 double-inits across 4 threads x 500 guards.
+    for (int iter = 0; iter < 500; ++iter) {
+        alignas(8) uint64_t guard = 0;
+        std::atomic<int> ready{0}, entered{0};
+        std::vector<std::thread> ts;
+        for (int t = 0; t < 4; ++t) {
+            ts.emplace_back([&]() {
+                ready.fetch_add(1, std::memory_order_acq_rel);
+                while (ready.load(std::memory_order_acquire) < 4) {}
+                if (mali_bionic_cxa_guard_acquire(reinterpret_cast<uint64_t>(&guard)) != 0) {
+                    entered.fetch_add(1, std::memory_order_relaxed);
+                    mali_bionic_cxa_guard_release(reinterpret_cast<uint64_t>(&guard));
+                }
+            });
+        }
+        for (auto &th : ts) th.join();
+        if (entered.load() != 1 || (guard & 1ULL) == 0ULL) {
+            std::fprintf(stderr, "cxa_guard_acquire race: entered=%d guard=0x%llx\n",
+                         entered.load(), (unsigned long long)guard);
+            std::abort();
+        }
+    }
+
+    // 2. Verify mali_bionic_dispatch_libcxx_sync_plt provides real mutual exclusion for std::__1::mutex.
+    alignas(8) uint32_t guest_mutex[4] = {};
+    int shared_counter = 0;
+    std::vector<std::thread> mts;
+    for (int t = 0; t < 4; ++t) {
+        mts.emplace_back([&]() {
+            AOTCPUState cpu{};
+            for (int i = 0; i < 5000; ++i) {
+                cpu.x[0] = reinterpret_cast<uint64_t>(&guest_mutex[0]);
+                if (!mali_bionic_dispatch_libcxx_sync_plt("_ZNSt3__15mutex4lockEv", &cpu)) std::abort();
+                shared_counter++;
+                cpu.x[0] = reinterpret_cast<uint64_t>(&guest_mutex[0]);
+                if (!mali_bionic_dispatch_libcxx_sync_plt("_ZNSt3__15mutex6unlockEv", &cpu)) std::abort();
+            }
+        });
+    }
+    for (auto &th : mts) th.join();
+    if (shared_counter != 20000) {
+        std::fprintf(stderr, "libcxx mutex lost updates: %d != 20000\n", shared_counter);
+        std::abort();
+    }
+    std::printf("[PASS] test_cxa_guard_and_libcxx_sync_mt (0/500 races, 20000/20000 mutex increments)\n");
+}
+
+
+static uint64_t g_mock_guest_slab[256] = {};
+static int g_mock_guest_allocs = 0;
+static int g_mock_guest_frees = 0;
+static uint64_t mock_guest_alloc(size_t sz, size_t) {
+    if (sz > sizeof(g_mock_guest_slab)) return 0;
+    g_mock_guest_allocs++;
+    return reinterpret_cast<uint64_t>(g_mock_guest_slab);
+}
+static bool mock_guest_owns(uint64_t addr) {
+    auto base = reinterpret_cast<uint64_t>(g_mock_guest_slab);
+    return addr >= base && addr < base + sizeof(g_mock_guest_slab);
+}
+static void mock_guest_free(uint64_t addr) {
+    if (!mock_guest_owns(addr)) std::abort();
+    g_mock_guest_frees++;
+}
+
+static void test_canonical_guest_libcxx_string() {
+    mali_bionic::GuestLibcxxString s{};
+    // Short string (SSO, <= 22 bytes): no heap allocation
+    s.setFromSpan("hello_short", 11, &mock_guest_alloc, &mock_guest_owns, &mock_guest_free);
+    if (s.isLong() || s.size() != 11 || s.toStdString() != "hello_short" || g_mock_guest_allocs != 0) {
+        std::abort();
+    }
+    // Long string (> 22 bytes): allocated on guest heap, destroyed via guest_free (NOT std::free!)
+    const char *long_msg = "this_is_a_long_shader_compiler_diagnostic_string_over_22_bytes";
+    s.setFromSpan(long_msg, std::strlen(long_msg), &mock_guest_alloc, &mock_guest_owns, &mock_guest_free);
+    if (!s.isLong() || s.toStdString() != long_msg || g_mock_guest_allocs != 1) {
+        std::abort();
+    }
+    s.destroy(&mock_guest_owns, &mock_guest_free);
+    if (g_mock_guest_frees != 1 || s.isLong()) {
+        std::abort();
+    }
+    std::printf("[PASS] test_canonical_guest_libcxx_string (SSO + guest-heap long string, 0 cross-heap frees)\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -317,5 +406,7 @@ int main() {
         static_cast<unsigned long long>(stats.cond_wakes),
         mali_bionic::BionicStubRegistry::defaultRegistry().size());
         test_unified_libc_plt_and_debug_line();
+    test_cxa_guard_and_libcxx_sync_mt();
+    test_canonical_guest_libcxx_string();
     return 0;
 }

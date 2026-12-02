@@ -21,7 +21,11 @@
 #include <set>
 #include <string>
 #include <sys/stat.h>
+#include <atomic>
+#include <spawn.h>
 #include <sys/wait.h>
+#include <thread>
+extern char **environ;
 #include <unistd.h>
 #include <vector>
 
@@ -596,39 +600,40 @@ int mali_jit_compile_subgraph(
     if (n_slices == 1) {
         if (compile_one_slice(0) != 0) return -1;
     } else {
-        std::vector<pid_t> pids;
+        // Use std::thread with independent per-slice LLVMContextRef instances
+        // instead of fork() while holding sess.mtx (unsafe in multi-threaded hosts).
+        std::atomic<bool> any_failed{false};
+        std::vector<std::thread> workers;
+        workers.reserve(n_slices);
         for (size_t s = 0; s < n_slices; ++s) {
-            pid_t pid = fork();
-            if (pid < 0) return -1;
-            if (pid == 0) {
-                int crc = compile_one_slice(s);
-                _exit(crc);
-            }
-            pids.push_back(pid);
+            workers.emplace_back([&, s]() {
+                if (compile_one_slice(s) != 0) {
+                    any_failed.store(true, std::memory_order_relaxed);
+                }
+            });
         }
-        bool any_failed = false;
-        for (pid_t p : pids) {
-            int st = 0;
-            if (waitpid(p, &st, 0) <= 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-                any_failed = true;
-            }
-        }
-        if (any_failed) return -1;
+        for (auto &w : workers) w.join();
+        if (any_failed.load(std::memory_order_relaxed)) return -1;
     }
 
-    // Link PIC .o slices into a temporary shared library and atomically rename
-    // into place so parallel invocations never observe partial cache files.
+    // Link PIC .o slices into a temporary shared library via posix_spawnp
+    // (avoiding fork() + heap allocations in a multi-threaded host process)
+    // and atomically rename into place.
     std::string pid_suffix = ".tmp." + std::to_string(::getpid());
     std::string so_tmp = so_path + pid_suffix;
     std::string funcs_tmp = funcs_path + pid_suffix;
-    pid_t ld_pid = fork();
-    if (ld_pid < 0) return -1;
-    if (ld_pid == 0) {
-        std::vector<const char *> args = {"ld", "-shared", "--hash-style=gnu", "-o", so_tmp.c_str()};
-        for (const auto &o : slice_objs) args.push_back(o.c_str());
-        args.push_back(nullptr);
-        execvp("ld", const_cast<char *const *>(args.data()));
-        _exit(127);
+    std::vector<char *> ld_args;
+    ld_args.reserve(slice_objs.size() + 6);
+    ld_args.push_back(const_cast<char *>("ld"));
+    ld_args.push_back(const_cast<char *>("-shared"));
+    ld_args.push_back(const_cast<char *>("--hash-style=gnu"));
+    ld_args.push_back(const_cast<char *>("-o"));
+    ld_args.push_back(const_cast<char *>(so_tmp.c_str()));
+    for (const auto &o : slice_objs) ld_args.push_back(const_cast<char *>(o.c_str()));
+    ld_args.push_back(nullptr);
+    pid_t ld_pid = -1;
+    if (posix_spawnp(&ld_pid, "ld", nullptr, nullptr, ld_args.data(), environ) != 0) {
+        return -1;
     }
     int ld_status = 0;
     if (waitpid(ld_pid, &ld_status, 0) <= 0 || !WIFEXITED(ld_status) || WEXITSTATUS(ld_status) != 0) {

@@ -20,6 +20,7 @@
  *     `gs201_r47p0_csf`, and `gs101_r47p0_jm`.
  */
 #include <cassert>
+#define KO_CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "KO_CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #cond); std::abort(); } } while (0)
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -441,7 +442,7 @@ struct RelocatedKoImage {
                                    const std::vector<KoTestArg> &args,
                                    DumpSource dump_src) const {
         auto it = loader.sym_by_name.find(fn_name);
-        assert(it != loader.sym_by_name.end());
+        KO_CHECK(it != loader.sym_by_name.end());
         const uint64_t fn_vaddr = kBaseVaddr + kTextOff + it->second.st_value;
 
         std::vector<uint8_t> elf = base_elf;
@@ -506,7 +507,7 @@ struct RelocatedKoImage {
         std::string cmd = std::string("\"") + QEMU_AARCH64_PATH + "\" \"" + elf_path + "\"";
         for (int attempt = 0; attempt < 2; ++attempt) {
             FILE *fp = popen(cmd.c_str(), "r");
-            assert(fp != nullptr);
+            KO_CHECK(fp != nullptr);
             KoDiffResult res{};
             size_t got = fread(&res, 1, sizeof(res), fp);
             int rc = pclose(fp);
@@ -624,7 +625,7 @@ int main() {
     {
         KoBinaryBundle b;
         b.label = "mt6878_r44p1";
-        assert(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_mt6878_r44p1.ko"));
+        KO_CHECK(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_mt6878_r44p1.ko"));
         b.has_csf = true;
         b.check_flags = lifted_mt6878_r44p1_kbase_check_flags;
         b.check_alloc_flags = lifted_mt6878_r44p1_kbase_check_alloc_flags;
@@ -641,7 +642,7 @@ int main() {
     {
         KoBinaryBundle b;
         b.label = "husky_r54p1";
-        assert(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_husky_r54p1.ko"));
+        KO_CHECK(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_husky_r54p1.ko"));
         b.has_csf = true;
         b.check_flags = lifted_husky_r54p1_kbase_check_flags;
         b.check_alloc_flags = lifted_husky_r54p1_kbase_check_alloc_flags;
@@ -659,7 +660,7 @@ int main() {
     {
         KoBinaryBundle b;
         b.label = "gs201_r47p0_csf";
-        assert(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_gs201_r47p0_csf_5_10_198.ko"));
+        KO_CHECK(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_gs201_r47p0_csf_5_10_198.ko"));
         b.has_csf = true;
         b.check_flags = lifted_gs201_r47p0_csf_5_10_198_kbase_check_flags;
         b.check_alloc_flags = lifted_gs201_r47p0_csf_5_10_198_kbase_check_alloc_flags;
@@ -678,7 +679,7 @@ int main() {
     {
         KoBinaryBundle b;
         b.label = "gs101_r47p0_jm";
-        assert(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_gs101_r47p0_jm_5_10_198.ko"));
+        KO_CHECK(b.img.init(b.label, std::string(KO_KERNEL_DIR) + "/mali_kbase_gs101_r47p0_jm_5_10_198.ko"));
         b.has_csf = false;
         b.check_flags = lifted_gs101_r47p0_jm_5_10_198_kbase_check_flags;
         b.check_alloc_flags = lifted_gs101_r47p0_jm_5_10_198_kbase_check_alloc_flags;

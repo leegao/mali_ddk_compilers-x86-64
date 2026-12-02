@@ -1,4 +1,10 @@
 #include <cassert>
+#include <atomic>
+#include <thread>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define VK_CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "VK_CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #cond); std::abort(); } } while (0)
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -145,31 +151,31 @@ using PFN_QueuePresent = int32_t (*)(void *, const void *);
 void testPluginDualModeLowering() {
     mali_bionic::DdkVulkanIcdLifterPlugin uapi_plugin({
         mali_bionic::VulkanBackendLoweringMode::UapiPassthrough, true});
-    assert(uapi_plugin.resolveHostSymbol("ioctl") == "ioctl");
-    assert(uapi_plugin.resolveHostSymbol("open") == "open");
-    assert(uapi_plugin.resolveHostSymbol("DmabufHeapAlloc2") == "mali_kbase_uapi_hook_DmabufHeapAlloc2");
+    VK_CHECK(uapi_plugin.resolveHostSymbol("ioctl") == "ioctl");
+    VK_CHECK(uapi_plugin.resolveHostSymbol("open") == "open");
+    VK_CHECK(uapi_plugin.resolveHostSymbol("DmabufHeapAlloc2") == "mali_kbase_uapi_hook_DmabufHeapAlloc2");
 
     mali_bionic::DdkVulkanIcdLifterPlugin direct_plugin({
         mali_bionic::VulkanBackendLoweringMode::KbaseEmuDirect, true});
-    assert(direct_plugin.resolveHostSymbol("ioctl") == "mali_kbase_backend_ioctl");
-    assert(direct_plugin.resolveHostSymbol("open") == "mali_kbase_backend_open");
-    assert(direct_plugin.resolveHostSymbol("DmabufHeapAlloc2") == "mali_kbase_backend_dmabuf_alloc");
+    VK_CHECK(direct_plugin.resolveHostSymbol("ioctl") == "mali_kbase_backend_ioctl");
+    VK_CHECK(direct_plugin.resolveHostSymbol("open") == "mali_kbase_backend_open");
+    VK_CHECK(direct_plugin.resolveHostSymbol("DmabufHeapAlloc2") == "mali_kbase_backend_dmabuf_alloc");
 }
 
 void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     auto enum_exts = reinterpret_cast<PFN_EnumInstExts>(gipa(nullptr, "vkEnumerateInstanceExtensionProperties"));
     auto create_inst = reinterpret_cast<PFN_CreateInstance>(gipa(nullptr, "vkCreateInstance"));
-    assert(enum_exts && create_inst);
+    VK_CHECK(enum_exts && create_inst);
 
     uint32_t ext_count = 0;
-    assert(enum_exts(nullptr, &ext_count, nullptr) == 0 && ext_count >= 2);
+    VK_CHECK(enum_exts(nullptr, &ext_count, nullptr) == 0 && ext_count >= 2);
     std::vector<VkExtensionPropertiesCheck> exts(ext_count);
-    assert(enum_exts(nullptr, &ext_count, exts.data()) == 0);
+    VK_CHECK(enum_exts(nullptr, &ext_count, exts.data()) == 0);
     bool has_headless = false;
     for (const auto &e : exts) {
         if (std::strcmp(e.extensionName, "VK_EXT_headless_surface") == 0) has_headless = true;
     }
-    assert(has_headless);
+    VK_CHECK(has_headless);
 
     const char *inst_exts[] = {"VK_KHR_surface", "VK_EXT_headless_surface"};
     VkInstanceCreateInfoMin ici{};
@@ -178,7 +184,7 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     ici.ppEnabledExtensionNames = inst_exts;
 
     void *inst = nullptr;
-    assert(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
+    VK_CHECK(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
 
     auto destroy_inst = reinterpret_cast<PFN_DestroyInstance>(gipa(inst, "vkDestroyInstance"));
     auto enum_phys = reinterpret_cast<PFN_EnumPhys>(gipa(inst, "vkEnumeratePhysicalDevices"));
@@ -187,20 +193,20 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     auto destroy_surf = reinterpret_cast<PFN_DestroySurface>(gipa(inst, "vkDestroySurfaceKHR"));
     auto create_dev = reinterpret_cast<PFN_CreateDevice>(gipa(inst, "vkCreateDevice"));
     auto gdpa = reinterpret_cast<PFN_GDPA>(gipa(inst, "vkGetDeviceProcAddr"));
-    assert(destroy_inst && enum_phys && get_props && create_headless && destroy_surf && create_dev && gdpa);
+    VK_CHECK(destroy_inst && enum_phys && get_props && create_headless && destroy_surf && create_dev && gdpa);
 
     uint32_t count = 0;
-    assert(enum_phys(inst, &count, nullptr) == 0 && count >= 1);
+    VK_CHECK(enum_phys(inst, &count, nullptr) == 0 && count >= 1);
     std::vector<void *> phys_list(count, nullptr);
-    assert(enum_phys(inst, &count, phys_list.data()) == 0 && phys_list[0] != nullptr);
+    VK_CHECK(enum_phys(inst, &count, phys_list.data()) == 0 && phys_list[0] != nullptr);
 
     VkPhysicalDevicePropertiesCheck props{};
     get_props(phys_list[0], &props);
-    assert(props.vendorID == 0x13b5U);
+    VK_CHECK(props.vendorID == 0x13b5U);
 
     VkHeadlessSurfaceCreateInfoMin hci{1000256000U, nullptr, 0};
     uint64_t surf = 0;
-    assert(create_headless(inst, &hci, nullptr, &surf) == 0 && surf != 0);
+    VK_CHECK(create_headless(inst, &hci, nullptr, &surf) == 0 && surf != 0);
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfoMin qci{2, nullptr, 0, 0, 1, &prio};
@@ -213,7 +219,7 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     dci.ppEnabledExtensionNames = dev_exts;
 
     void *dev = nullptr;
-    assert(create_dev(phys_list[0], &dci, nullptr, &dev) == 0 && dev != nullptr);
+    VK_CHECK(create_dev(phys_list[0], &dci, nullptr, &dev) == 0 && dev != nullptr);
 
     auto destroy_dev = reinterpret_cast<PFN_DestroyDevice>(gdpa(dev, "vkDestroyDevice"));
     auto get_queue = reinterpret_cast<PFN_GetQueue>(gdpa(dev, "vkGetDeviceQueue"));
@@ -222,11 +228,11 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     auto get_sc_imgs = reinterpret_cast<PFN_GetSwapchainImages>(gdpa(dev, "vkGetSwapchainImagesKHR"));
     auto acquire_img = reinterpret_cast<PFN_AcquireNext>(gdpa(dev, "vkAcquireNextImageKHR"));
     auto present = reinterpret_cast<PFN_QueuePresent>(gdpa(dev, "vkQueuePresentKHR"));
-    assert(destroy_dev && get_queue && create_sc && destroy_sc && get_sc_imgs && acquire_img && present);
+    VK_CHECK(destroy_dev && get_queue && create_sc && destroy_sc && get_sc_imgs && acquire_img && present);
 
     void *queue = nullptr;
     get_queue(dev, 0, 0, &queue);
-    assert(queue != nullptr);
+    VK_CHECK(queue != nullptr);
 
     VkSwapchainCreateInfoMin sci{};
     sci.sType = 1000001000U;
@@ -242,19 +248,19 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     sci.presentMode = 2U;
 
     uint64_t sc = 0;
-    assert(create_sc(dev, &sci, nullptr, &sc) == 0 && sc != 0);
+    VK_CHECK(create_sc(dev, &sci, nullptr, &sc) == 0 && sc != 0);
 
     uint32_t img_count = 0;
-    assert(get_sc_imgs(dev, sc, &img_count, nullptr) == 0 && img_count == 3);
+    VK_CHECK(get_sc_imgs(dev, sc, &img_count, nullptr) == 0 && img_count == 3);
     uint64_t imgs[3] = {};
-    assert(get_sc_imgs(dev, sc, &img_count, imgs) == 0);
+    VK_CHECK(get_sc_imgs(dev, sc, &img_count, imgs) == 0);
 
     for (uint32_t frame = 0; frame < 3; ++frame) {
         uint32_t idx = 99;
-        assert(acquire_img(dev, sc, UINT64_MAX, 0, 0, &idx) == 0 && idx == frame);
+        VK_CHECK(acquire_img(dev, sc, UINT64_MAX, 0, 0, &idx) == 0 && idx == frame);
         int32_t pres_rc = -1;
         VkPresentInfoMin pi{1000001001U, nullptr, 0, nullptr, 1, &sc, &idx, &pres_rc};
-        assert(present(queue, &pi) == 0 && pres_rc == 0);
+        VK_CHECK(present(queue, &pi) == 0 && pres_rc == 0);
     }
 
     destroy_sc(dev, sc, nullptr);
@@ -268,7 +274,7 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
 
 void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliKbaseBackendOps *override_ops) {
     void *h = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
-    assert(h != nullptr);
+    VK_CHECK(h != nullptr);
 
     auto get_mode = reinterpret_cast<PFN_GetMode>(dlsym(h, "mali_vulkan_icd_get_backend_mode"));
     auto reg_backend = reinterpret_cast<PFN_RegisterBackend>(dlsym(h, "mali_vulkan_icd_register_backend"));
@@ -277,22 +283,22 @@ void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliK
     auto discover = reinterpret_cast<PFN_Discover>(dlsym(h, "mali_vulkan_icd_discover_guest_surface"));
     auto get_wsi = reinterpret_cast<PFN_GetWsiStats>(dlsym(h, "mali_vulkan_icd_get_wsi_stats"));
     auto reset_wsi = reinterpret_cast<PFN_ResetWsiStats>(dlsym(h, "mali_vulkan_icd_reset_wsi_stats"));
-    assert(get_mode && reg_backend && negotiate && gipa && discover && get_wsi && reset_wsi);
+    VK_CHECK(get_mode && reg_backend && negotiate && gipa && discover && get_wsi && reset_wsi);
 
-    assert(get_mode() == expected_mode);
-    assert(reg_backend(override_ops) == 0);
+    VK_CHECK(get_mode() == expected_mode);
+    VK_CHECK(reg_backend(override_ops) == 0);
     reset_wsi();
 
     uint32_t ver = 5;
-    assert(negotiate(&ver) == 0 && ver == 5);
+    VK_CHECK(negotiate(&ver) == 0 && ver == 5);
 
 #ifdef MALI_VULKAN_ICD_DDK_SO_PATH
     MaliVulkanGuestSurfaceInfo info = {};
     if (discover(MALI_VULKAN_ICD_DDK_SO_PATH, &info) == 0) {
-        assert(info.total_vk_entrypoints == 456);
-        assert(info.vk_create_instance_vaddr != 0);
-        assert(info.vk_create_device_vaddr != 0);
-        assert(info.vk_queue_submit_vaddr != 0);
+        VK_CHECK(info.total_vk_entrypoints == 456);
+        VK_CHECK(info.vk_create_instance_vaddr != 0);
+        VK_CHECK(info.vk_create_device_vaddr != 0);
+        VK_CHECK(info.vk_queue_submit_vaddr != 0);
     }
 #endif
 
@@ -301,7 +307,7 @@ void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliK
 
     MaliVulkanWsiStats ws{};
     get_wsi(&ws);
-    assert(ws.surfaces_created == 1 && ws.swapchains_created == 1 &&
+    VK_CHECK(ws.surfaces_created == 1 && ws.swapchains_created == 1 &&
            ws.images_acquired == 3 && ws.presents_completed == 3);
     dlclose(h);
 }
@@ -317,7 +323,7 @@ void exerciseRealKhronosLoader() {
         return;
     }
     auto gipa = reinterpret_cast<PFN_GIPA>(dlsym(loader, "vkGetInstanceProcAddr"));
-    assert(gipa != nullptr);
+    VK_CHECK(gipa != nullptr);
     runHeadlessSwapchainLifecycle(gipa, "real_libvulkan_so_1");
     dlclose(loader);
 #endif
@@ -433,12 +439,12 @@ struct GuestBridgeTargets {
 GuestBridgeTargets g_bridge;
 
 void verifyAapcs64GuestContext(AOTCPUState *cpu) {
-    assert(cpu != nullptr);
-    assert(cpu->sp != 0);
-    assert(cpu->tpidr_el0 != 0);
+    VK_CHECK(cpu != nullptr);
+    VK_CHECK(cpu->sp != 0);
+    VK_CHECK(cpu->tpidr_el0 != 0);
     uint64_t canary = 0;
     std::memcpy(&canary, reinterpret_cast<const void *>(cpu->tpidr_el0 + 0x28), sizeof(canary));
-    assert(canary == 0x544c5343414e4152ULL);
+    VK_CHECK(canary == 0x544c5343414e4152ULL);
     g_bridge.tls_canary_verified = true;
     g_bridge.guest_stack_verified = true;
 }
@@ -491,7 +497,7 @@ void guestTrampolineQueueSubmit(AOTCPUState *cpu) {
 
 void exerciseGuestTrampolinesAndComputeCsf() {
     void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
-    assert(h != nullptr);
+    VK_CHECK(h != nullptr);
 
     auto gipa = reinterpret_cast<PFN_GIPA>(dlsym(h, "vk_icdGetInstanceProcAddr"));
     auto reg_tramp = reinterpret_cast<PFN_RegTrampoline>(dlsym(h, "mali_vulkan_icd_register_guest_trampoline"));
@@ -500,14 +506,14 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     auto get_inv = reinterpret_cast<PFN_GetTrampolineInvocations>(dlsym(h, "mali_vulkan_icd_get_guest_trampoline_invocations"));
     auto bind_default = reinterpret_cast<PFN_BindDefaultTrampolines>(dlsym(h, "mali_vulkan_icd_bind_default_aapcs64_trampolines"));
     auto bind_raw = reinterpret_cast<PFN_BindLiftedDispatch>(dlsym(h, "mali_vulkan_icd_bind_lifted_dispatch"));
-    assert(gipa && reg_tramp && clear_tramp && get_count && get_inv && bind_default && bind_raw);
+    VK_CHECK(gipa && reg_tramp && clear_tramp && get_count && get_inv && bind_default && bind_raw);
 
     // Step 1.3: Register 456 guest entrypoints and verify native WSI commands stay native.
     clear_tramp();
     bind_raw(nullptr);
     void *native_headless = gipa(nullptr, "vkCreateHeadlessSurfaceEXT");
     void *native_swapchain = gipa(nullptr, "vkCreateSwapchainKHR");
-    assert(native_headless != nullptr && native_swapchain != nullptr);
+    VK_CHECK(native_headless != nullptr && native_swapchain != nullptr);
 
     // Capture underlying native compute entrypoints before binding guest trampolines.
     g_bridge = {};
@@ -515,27 +521,27 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     g_bridge.create_compute = reinterpret_cast<PFN_CreateComputePipelines>(gipa(nullptr, "vkCreateComputePipelines"));
     g_bridge.alloc_cb = reinterpret_cast<PFN_AllocateCommandBuffers>(gipa(nullptr, "vkAllocateCommandBuffers"));
     g_bridge.queue_submit = reinterpret_cast<PFN_QueueSubmit>(gipa(nullptr, "vkQueueSubmit"));
-    assert(g_bridge.create_shader && g_bridge.create_compute && g_bridge.alloc_cb && g_bridge.queue_submit);
+    VK_CHECK(g_bridge.create_shader && g_bridge.create_compute && g_bridge.alloc_cb && g_bridge.queue_submit);
 
-    assert(reg_tramp("vkCreateShaderModule", &guestTrampolineCreateShaderModule) == 0);
-    assert(reg_tramp("vkCreateComputePipelines", &guestTrampolineCreateComputePipelines) == 0);
-    assert(reg_tramp("vkAllocateCommandBuffers", &guestTrampolineAllocateCommandBuffers) == 0);
-    assert(reg_tramp("vkQueueSubmit", &guestTrampolineQueueSubmit) == 0);
+    VK_CHECK(reg_tramp("vkCreateShaderModule", &guestTrampolineCreateShaderModule) == 0);
+    VK_CHECK(reg_tramp("vkCreateComputePipelines", &guestTrampolineCreateComputePipelines) == 0);
+    VK_CHECK(reg_tramp("vkAllocateCommandBuffers", &guestTrampolineAllocateCommandBuffers) == 0);
+    VK_CHECK(reg_tramp("vkQueueSubmit", &guestTrampolineQueueSubmit) == 0);
     // Register remaining 452 slots (total 456 Vulkan 1.3 surface slots, including WSI names to prove WSI stays native).
-    assert(reg_tramp("vkCreateHeadlessSurfaceEXT", &guestTrampolineNoop) == 0);
-    assert(reg_tramp("vkCreateSwapchainKHR", &guestTrampolineNoop) == 0);
+    VK_CHECK(reg_tramp("vkCreateHeadlessSurfaceEXT", &guestTrampolineNoop) == 0);
+    VK_CHECK(reg_tramp("vkCreateSwapchainKHR", &guestTrampolineNoop) == 0);
     for (uint32_t i = 6; i < 456; ++i) {
         std::string nm = "vkGuestSurfaceEntry_" + std::to_string(i);
-        assert(reg_tramp(nm.c_str(), &guestTrampolineNoop) == 0);
+        VK_CHECK(reg_tramp(nm.c_str(), &guestTrampolineNoop) == 0);
     }
-    assert(get_count() == 456);
+    VK_CHECK(get_count() == 456);
 
     bind_default();
     // Native WSI must NOT be shadowed by guest trampolines.
-    assert(gipa(nullptr, "vkCreateHeadlessSurfaceEXT") == native_headless);
-    assert(gipa(nullptr, "vkCreateSwapchainKHR") == native_swapchain);
+    VK_CHECK(gipa(nullptr, "vkCreateHeadlessSurfaceEXT") == native_headless);
+    VK_CHECK(gipa(nullptr, "vkCreateSwapchainKHR") == native_swapchain);
     // Core compute commands MUST resolve to distinct AAPCS64 guest trampolines.
-    assert(gipa(nullptr, "vkQueueSubmit") != reinterpret_cast<void *>(g_bridge.queue_submit));
+    VK_CHECK(gipa(nullptr, "vkQueueSubmit") != reinterpret_cast<void *>(g_bridge.queue_submit));
 
     // Step 1.4: Drive SPIR-V compute shader -> vkCreateShaderModule -> vkCreateComputePipelines ->
     //           vkAllocateCommandBuffers -> vkQueueSubmit -> KBASE_IOCTL_CS_QUEUE_KICK (non-empty ring).
@@ -544,7 +550,7 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     VkInstanceCreateInfoMin ici{};
     ici.sType = 1;
     void *inst = nullptr;
-    assert(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
+    VK_CHECK(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
 
     auto enum_phys = reinterpret_cast<PFN_EnumPhys>(gipa(inst, "vkEnumeratePhysicalDevices"));
     auto create_dev = reinterpret_cast<PFN_CreateDevice>(gipa(inst, "vkCreateDevice"));
@@ -552,7 +558,7 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     auto gdpa = reinterpret_cast<PFN_GDPA>(gipa(inst, "vkGetDeviceProcAddr"));
     uint32_t phys_cnt = 1;
     void *phys = nullptr;
-    assert(enum_phys(inst, &phys_cnt, &phys) == 0 && phys != nullptr);
+    VK_CHECK(enum_phys(inst, &phys_cnt, &phys) == 0 && phys != nullptr);
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfoMin qci{2, nullptr, 0, 0, 1, &prio};
@@ -561,7 +567,7 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     void *dev = nullptr;
-    assert(create_dev(phys, &dci, nullptr, &dev) == 0 && dev != nullptr);
+    VK_CHECK(create_dev(phys, &dci, nullptr, &dev) == 0 && dev != nullptr);
 
     auto get_queue = reinterpret_cast<PFN_GetQueue>(gdpa(dev, "vkGetDeviceQueue"));
     auto destroy_dev = reinterpret_cast<PFN_DestroyDevice>(gdpa(dev, "vkDestroyDevice"));
@@ -580,11 +586,11 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     auto dispatch = reinterpret_cast<PFN_CmdDispatch>(gdpa(dev, "vkCmdDispatch"));
     auto end_cb = reinterpret_cast<PFN_EndCommandBuffer>(gdpa(dev, "vkEndCommandBuffer"));
     auto submit = reinterpret_cast<PFN_QueueSubmit>(gdpa(dev, "vkQueueSubmit"));
-    assert(create_sm && create_cp && alloc_cb && submit);
+    VK_CHECK(create_sm && create_cp && alloc_cb && submit);
 
     void *queue = nullptr;
     get_queue(dev, 0, 0, &queue);
-    assert(queue != nullptr);
+    VK_CHECK(queue != nullptr);
 
     // Load a minimal SPIR-V compute shader (fallback to valid SPIR-V header words if file not in cwd).
     std::vector<uint32_t> spv_words = {0x07230203U, 0x00010000U, 0x00080001U, 12U, 0U};
@@ -600,11 +606,11 @@ void exerciseGuestTrampolinesAndComputeCsf() {
 
     VkShaderModuleCreateInfoTest smci{16, nullptr, 0, spv_words.size() * 4, spv_words.data()};
     uint64_t sm = 0;
-    assert(create_sm(dev, &smci, nullptr, &sm) == 0 && sm != 0);
+    VK_CHECK(create_sm(dev, &smci, nullptr, &sm) == 0 && sm != 0);
 
     VkPipelineLayoutCreateInfoTest plci{30, nullptr, 0, 0, nullptr, 0, nullptr};
     uint64_t pl = 0;
-    assert(create_pl(dev, &plci, nullptr, &pl) == 0 && pl != 0);
+    VK_CHECK(create_pl(dev, &plci, nullptr, &pl) == 0 && pl != 0);
 
     VkComputePipelineCreateInfoTest cpci{};
     cpci.sType = 29;
@@ -614,42 +620,42 @@ void exerciseGuestTrampolinesAndComputeCsf() {
     cpci.stage.pName = "main";
     cpci.layout = pl;
     uint64_t pipe = 0;
-    assert(create_cp(dev, 0, 1, &cpci, nullptr, &pipe) == 0 && pipe != 0);
+    VK_CHECK(create_cp(dev, 0, 1, &cpci, nullptr, &pipe) == 0 && pipe != 0);
 
     VkCommandPoolCreateInfoTest pool_ci{39, nullptr, 0, 0};
     uint64_t pool = 0;
-    assert(create_pool(dev, &pool_ci, nullptr, &pool) == 0 && pool != 0);
+    VK_CHECK(create_pool(dev, &pool_ci, nullptr, &pool) == 0 && pool != 0);
 
     VkCommandBufferAllocateInfoTest cbai{40, nullptr, pool, 0, 1};
     void *cb = nullptr;
-    assert(alloc_cb(dev, &cbai, &cb) == 0 && cb != nullptr);
+    VK_CHECK(alloc_cb(dev, &cbai, &cb) == 0 && cb != nullptr);
 
     VkCommandBufferBeginInfoTest cbbi{42, nullptr, 0, nullptr};
-    assert(begin_cb(cb, &cbbi) == 0);
+    VK_CHECK(begin_cb(cb, &cbbi) == 0);
     bind_pipe(cb, 1, pipe);
     dispatch(cb, 4, 2, 1);
-    assert(end_cb(cb) == 0);
+    VK_CHECK(end_cb(cb) == 0);
 
     VkSubmitInfoTest si{};
     si.sType = 4;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cb;
-    assert(submit(queue, 1, &si, 0) == 0);
+    VK_CHECK(submit(queue, 1, &si, 0) == 0);
 
     // Verify all 4 guest trampolines fired with valid AAPCS64 stack & TLS canary
-    assert(g_bridge.tls_canary_verified && g_bridge.guest_stack_verified);
-    assert(get_inv("vkCreateShaderModule") == 1);
-    assert(get_inv("vkCreateComputePipelines") == 1);
-    assert(get_inv("vkAllocateCommandBuffers") == 1);
-    assert(get_inv("vkQueueSubmit") == 1);
+    VK_CHECK(g_bridge.tls_canary_verified && g_bridge.guest_stack_verified);
+    VK_CHECK(get_inv("vkCreateShaderModule") == 1);
+    VK_CHECK(get_inv("vkCreateComputePipelines") == 1);
+    VK_CHECK(get_inv("vkAllocateCommandBuffers") == 1);
+    VK_CHECK(get_inv("vkQueueSubmit") == 1);
 
     // Verify KBASE_IOCTL_CS_QUEUE_KICK fired with non-empty Valhall CSF ring bytes
     uint64_t non_empty_kicks = 0, last_nonzero_bytes = 0;
     mali_kbase_stub_get_csf_ring_stats(&non_empty_kicks, &last_nonzero_bytes);
-    assert(non_empty_kicks >= 1 && last_nonzero_bytes >= 12);
+    VK_CHECK(non_empty_kicks >= 1 && last_nonzero_bytes >= 12);
     uint64_t csf_words = 0, move48_ops = 0, call_ops = 0, run_compute_ops = 0, flush_ops = 0, sync_ops = 0;
     mali_kbase_stub_get_csf_opcode_stats(&csf_words, &move48_ops, &call_ops, &run_compute_ops, &flush_ops, &sync_ops);
-    assert(csf_words >= 1);
+    VK_CHECK(csf_words >= 1);
 
     free_cb(dev, pool, 1, &cb);
     destroy_pool(dev, pool, nullptr);
@@ -677,39 +683,39 @@ using PFN_GetGuestFn = MaliVulkanLiftedGuestFn (*)(const char *);
 void exerciseGuestBootstrap() {
 #ifdef MALI_VULKAN_ICD_DDK_SO_PATH
     void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
-    assert(h != nullptr);
+    VK_CHECK(h != nullptr);
     auto init_guest = reinterpret_cast<PFN_InitLiftedGuest>(dlsym(h, "mali_vulkan_icd_init_lifted_guest"));
     auto is_ready = reinterpret_cast<PFN_IsGuestReady>(dlsym(h, "mali_vulkan_icd_is_lifted_guest_ready"));
     auto get_fn = reinterpret_cast<PFN_GetGuestFn>(dlsym(h, "mali_vulkan_icd_get_guest_entrypoint_fn"));
-    assert(init_guest != nullptr && is_ready != nullptr && get_fn != nullptr);
+    VK_CHECK(init_guest != nullptr && is_ready != nullptr && get_fn != nullptr);
 
     MaliVulkanGuestBootstrapResult res{};
     int rc = init_guest(MALI_VULKAN_ICD_DDK_SO_PATH, &res);
-    assert(rc == 0);
-    assert(res.ok == 1);
-    assert(res.libcpp_mapped == 1);
-    assert(res.libcpp_image_base == 0x500000000ULL);
-    assert(res.bss_seeded == 1);
-    assert(is_ready() == 1);
-    assert(res.image_base == 0x400000000ULL);
-    assert(res.image_size > 0x1000000ULL);
-    assert(res.relative_relocs_applied > 0);
-    assert(res.glob_dat_relocs_applied > 0);
-    assert(res.plt_slots_bound > 0);
-    assert(res.vk_entrypoints_discovered == 456);
+    VK_CHECK(rc == 0);
+    VK_CHECK(res.ok == 1);
+    VK_CHECK(res.libcpp_mapped == 1);
+    VK_CHECK(res.libcpp_image_base == 0x500000000ULL);
+    VK_CHECK(res.bss_seeded == 1);
+    VK_CHECK(is_ready() == 1);
+    VK_CHECK(res.image_base == 0x400000000ULL);
+    VK_CHECK(res.image_size > 0x1000000ULL);
+    VK_CHECK(res.relative_relocs_applied > 0);
+    VK_CHECK(res.glob_dat_relocs_applied > 0);
+    VK_CHECK(res.plt_slots_bound > 0);
+    VK_CHECK(res.vk_entrypoints_discovered == 456);
     auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
-    assert(get_ddk_rel != nullptr);
+    VK_CHECK(get_ddk_rel != nullptr);
     const char *rel = get_ddk_rel();
-    assert(rel != nullptr && std::strncmp(rel, "r54p3-", 6) == 0);
+    VK_CHECK(rel != nullptr && std::strncmp(rel, "r54p3-", 6) == 0);
     auto get_unlifted = reinterpret_cast<uint64_t (*)()>(dlsym(h, "mali_vulkan_icd_get_unlifted_guest_hits"));
     auto jit_dispatch = reinterpret_cast<void (*)(AOTCPUState *, uint64_t)>(dlsym(h, "mali_jit_dispatch"));
-    assert(get_unlifted != nullptr && jit_dispatch != nullptr);
+    VK_CHECK(get_unlifted != nullptr && jit_dispatch != nullptr);
     uint64_t before_hits = get_unlifted();
     AOTCPUState dummy_cpu{};
     dummy_cpu.x[0] = 0x12345678ULL;
     jit_dispatch(&dummy_cpu, 0x400001234ULL);
-    assert(get_unlifted() == before_hits + 1);
-    assert(dummy_cpu.x[0] == 0ULL);
+    VK_CHECK(get_unlifted() == before_hits + 1);
+    VK_CHECK(dummy_cpu.x[0] == 0ULL);
     std::printf("[ddk_vulkan_icd:guest_bootstrap] img=0x%llx (%llu B) rel=%u glob=%u plt=%u/%u ia=%u/%u vk_bound=%u/%u aot=%u PASS\n",
                 static_cast<unsigned long long>(res.image_base),
                 static_cast<unsigned long long>(res.image_size),
@@ -727,17 +733,17 @@ static void test_kbase_stub_csf_v30_ioctls() {
     std::string direct_path(MALI_VULKAN_ICD_DIRECT_SO_PATH);
     std::string stub_path = direct_path.substr(0, direct_path.find_last_of('/')) + "/libmali_kbase_emu_stub.so";
     void *h = dlopen(stub_path.c_str(), RTLD_NOW);
-    assert(h != nullptr);
+    VK_CHECK(h != nullptr);
     auto open_fn = reinterpret_cast<int (*)(const char *, int, unsigned int)>(dlsym(h, "mali_kbase_backend_open"));
     auto close_fn = reinterpret_cast<int (*)(int)>(dlsym(h, "mali_kbase_backend_close"));
     auto ioctl_fn = reinterpret_cast<int (*)(int, unsigned long, void *)>(dlsym(h, "mali_kbase_backend_ioctl"));
     auto mmap_fn = reinterpret_cast<void *(*)(void *, size_t, int, int, int, int64_t)>(dlsym(h, "mali_kbase_backend_mmap"));
     auto stats_fn = reinterpret_cast<void (*)(uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *)>(
         dlsym(h, "mali_kbase_stub_get_csf_opcode_stats"));
-    assert(open_fn && close_fn && ioctl_fn && mmap_fn && stats_fn);
+    VK_CHECK(open_fn && close_fn && ioctl_fn && mmap_fn && stats_fn);
 
     int fd = open_fn("/dev/mali0", O_RDWR, 0);
-    assert(fd >= 0);
+    VK_CHECK(fd >= 0);
 
     struct basep_cs_group_control grp{};
     struct basep_cs_stream_control streams[4]{};
@@ -746,36 +752,36 @@ static void test_kbase_stub_csf_v30_ioctls() {
     glb.in.max_total_stream_num = 4;
     glb.in.groups_ptr = reinterpret_cast<uint64_t>(&grp);
     glb.in.streams_ptr = reinterpret_cast<uint64_t>(streams);
-    assert(ioctl_fn(fd, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb) == 0);
-    assert(glb.out.group_num == 1U && glb.out.total_stream_num == 4U);
-    assert(glb.out.instr_features == 0x00000043U);
-    assert(grp.stream_num == 4U && streams[0].features == 0x00010860U);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb) == 0);
+    VK_CHECK(glb.out.group_num == 1U && glb.out.total_stream_num == 4U);
+    VK_CHECK(glb.out.instr_features == 0x00000043U);
+    VK_CHECK(grp.stream_num == 4U && streams[0].features == 0x00010860U);
 
     union kbase_ioctl_cs_tiler_heap_init th{};
     th.in.chunk_size = 131072U;
     th.in.initial_chunks = 1U;
     th.in.max_chunks = 4U;
-    assert(ioctl_fn(fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &th) == 0);
-    assert(th.out.gpu_heap_va != 0ULL && th.out.first_chunk_va != 0ULL);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &th) == 0);
+    VK_CHECK(th.out.gpu_heap_va != 0ULL && th.out.first_chunk_va != 0ULL);
 
     union kbase_ioctl_cs_queue_bind qb{};
     qb.in.buffer_gpu_addr = 0x10000000ULL;
     qb.in.group_handle = 1U;
     qb.in.csi_index = 0U;
-    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_BIND, &qb) == 0);
-    assert(qb.out.mmap_handle >= 0x40000000ULL);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_BIND, &qb) == 0);
+    VK_CHECK(qb.out.mmap_handle >= 0x40000000ULL);
     void *user_io = mmap_fn(nullptr, 3U * 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
                             static_cast<int64_t>(qb.out.mmap_handle));
-    assert(user_io != MAP_FAILED && user_io != nullptr);
+    VK_CHECK(user_io != MAP_FAILED && user_io != nullptr);
 
     union kbase_ioctl_mem_alloc ma{};
     ma.in.va_pages = 1;
     ma.in.commit_pages = 1;
     ma.in.flags = 0x20200f;
-    assert(ioctl_fn(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
     uint64_t *ring = static_cast<uint64_t *>(
         mmap_fn(nullptr, 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(ma.out.gpu_va)));
-    assert(ring != MAP_FAILED && ring != nullptr);
+    VK_CHECK(ring != MAP_FAILED && ring != nullptr);
     ring[0] = 0x0116000012345000ULL;
     ring[1] = 0x0400ff0000000000ULL;
     ring[2] = 0x2410490000000211ULL;
@@ -786,16 +792,16 @@ static void test_kbase_stub_csf_v30_ioctls() {
     struct kbase_ioctl_cs_queue_register qr{};
     qr.buffer_gpu_addr = ma.out.gpu_va;
     qr.buffer_size = 4096U;
-    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
     struct kbase_ioctl_cs_queue_kick kick{};
     kick.buffer_gpu_addr = ma.out.gpu_va;
-    assert(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
+    VK_CHECK(ioctl_fn(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
     uint64_t w1 = 0, m1 = 0, c1 = 0, rc1 = 0, f1 = 0, s1 = 0;
     stats_fn(&w1, &m1, &c1, &rc1, &f1, &s1);
-    assert(rc1 == rc0 + 1U);
-    assert(m1 == m0 + 1U);
-    assert(f1 == f0 + 1U);
-    assert(s1 == s0 + 1U);
+    VK_CHECK(rc1 == rc0 + 1U);
+    VK_CHECK(m1 == m0 + 1U);
+    VK_CHECK(f1 == f0 + 1U);
+    VK_CHECK(s1 == s0 + 1U);
 
     close_fn(fd);
     dlclose(h);
@@ -814,34 +820,34 @@ extern "C" void mali_kbase_stub_get_csf_graphics_stats(uint64_t *out_run_idvs_op
 static void test_csffw_v31_va_hook_and_event_pipe() {
     mali_kbase_backend_reset_stats();
     int fd = mali_kbase_backend_open("/dev/mali0", 0, 0);
-    assert(fd >= 10000);
+    VK_CHECK(fd >= 10000);
 
     // Non-identity MEM_ALLOC + mmap: gpu_va (0x10000000) != host_ptr
     union kbase_ioctl_mem_alloc ma{};
     ma.in.va_pages = 2;
     ma.in.commit_pages = 2;
     ma.in.flags = 0xFULL;
-    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &ma) == 0);
     uint64_t ring_va = ma.out.gpu_va;
     void *ring_ptr = mali_kbase_backend_mmap(nullptr, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(ring_va));
-    assert(ring_ptr != MAP_FAILED && ring_ptr != nullptr);
-    assert(reinterpret_cast<uint64_t>(ring_ptr) != ring_va);
+    VK_CHECK(ring_ptr != MAP_FAILED && ring_ptr != nullptr);
+    VK_CHECK(reinterpret_cast<uint64_t>(ring_ptr) != ring_va);
 
     // Separate non-identity sync page
     union kbase_ioctl_mem_alloc sma{};
     sma.in.va_pages = 1;
     sma.in.commit_pages = 1;
-    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &sma) == 0);
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &sma) == 0);
     uint64_t sync_va = sma.out.gpu_va;
     auto *sync_ptr = static_cast<uint32_t *>(
         mali_kbase_backend_mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<int64_t>(sync_va)));
-    assert(sync_ptr != MAP_FAILED && sync_ptr != nullptr);
+    VK_CHECK(sync_ptr != MAP_FAILED && sync_ptr != nullptr);
     *sync_ptr = 41U;
 
     struct kbase_ioctl_cs_queue_register qr{};
     qr.buffer_gpu_addr = ring_va;
     qr.buffer_size = 4096;
-    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
 
     // Emit MOVE48 r6 (SRDT), MOVE32 r33, MOVE32 r37..39=(2,3,4), RUN_COMPUTE, RUN_IDVS, RUN_FRAGMENT, MOVE48 r48=sync_va, MOVE32 r50=1, SYNC_ADD32
     auto *w = static_cast<uint64_t *>(ring_ptr);
@@ -878,35 +884,100 @@ static void test_csffw_v31_va_hook_and_event_pipe() {
 
     struct kbase_ioctl_cs_queue_kick kick{};
     kick.buffer_gpu_addr = ring_va;
-    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_KICK, &kick) == 0);
     mali_kbase_stub_set_gpu_run_hook(nullptr, nullptr);
 
     // 1. Non-identity VA translation updated sync_ptr safely (41 + 1 == 42)
-    assert(*sync_ptr == 42U);
+    VK_CHECK(*sync_ptr == 42U);
     // 2. Custom hook saw all 3 GPU dispatches with exact compute metadata
-    assert(hlog.calls == 3);
-    assert(hlog.last_wg_x == 2 && hlog.last_wg_y == 3 && hlog.last_wg_z == 4);
-    assert(hlog.last_srdt == 0x12345678ULL);
+    VK_CHECK(hlog.calls == 3);
+    VK_CHECK(hlog.last_wg_x == 2 && hlog.last_wg_y == 3 && hlog.last_wg_z == 4);
+    VK_CHECK(hlog.last_srdt == 0x12345678ULL);
 
     // 3. Graphics counters report RUN_IDVS=1 and RUN_FRAGMENT=1
     uint64_t idvs = 0, frag = 0, fs = 0, ci = 0, ev_push = 0, ev_read = 0;
     mali_kbase_stub_get_csf_graphics_stats(&idvs, &frag, &fs, &ci, &ev_push, &ev_read);
-    assert(idvs == 1 && frag == 1 && ev_push >= 1);
+    VK_CHECK(idvs == 1 && frag == 1 && ev_push >= 1);
 
     // 4. Async CSF event pipe wakes poll() and delivers BASE_CSF_NOTIFICATION_EVENT via read()
     struct pollfd pfd{};
     pfd.fd = fd;
     pfd.events = POLLIN;
     int prc = mali_kbase_backend_poll(&pfd, 1, 100);
-    assert(prc == 1 && (pfd.revents & POLLIN));
+    VK_CHECK(prc == 1 && (pfd.revents & POLLIN));
     struct base_csf_notification notif{};
     notif.type = 0xFF;
     int64_t rbytes = mali_kbase_backend_read(fd, &notif, sizeof(notif));
-    assert(rbytes == static_cast<int64_t>(sizeof(notif)));
-    assert(notif.type == BASE_CSF_NOTIFICATION_EVENT);
+    VK_CHECK(rbytes == static_cast<int64_t>(sizeof(notif)));
+    VK_CHECK(notif.type == BASE_CSF_NOTIFICATION_EVENT);
 
     mali_kbase_backend_close(fd);
     std::printf("  [PASS] test_csffw_v31_va_hook_and_event_pipe\n");
+}
+
+
+static uint64_t g_p0_tramp_arg8 = 0;
+static uint64_t g_p0_tramp_arg9 = 0;
+static void p0_mock_10arg_guest_fn(AOTCPUState *cpu) {
+    auto *sp = reinterpret_cast<uint64_t *>(cpu->sp);
+    g_p0_tramp_arg8 = sp[0];
+    g_p0_tramp_arg9 = sp[1];
+    cpu->x[0] = cpu->x[0] + cpu->x[7] + sp[0] + sp[1];
+}
+
+static void test_vulkan_icd_p0_regressions() {
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(h != nullptr);
+
+    // P0-1: Guarded __mali_guest_free must ignore pointers inside [0x400000000, 0x600000000)
+    auto fn_free = reinterpret_cast<void (*)(uint64_t)>(dlsym(h, "__mali_guest_free"));
+    VK_CHECK(fn_free != nullptr);
+    fn_free(0x400001000ULL);
+    fn_free(0x500002000ULL);
+
+    // P0-3: 12-arg AAPCS64 trampoline marshals args 9 & 10 onto [cpu.sp + 0..8]
+    using RegFn = int (*)(const char *, MaliVulkanLiftedGuestFn);
+    using ResFn = void *(*)(void *, const char *);
+    auto fn_reg = reinterpret_cast<RegFn>(dlsym(h, "mali_vulkan_icd_register_guest_trampoline"));
+    auto fn_res = reinterpret_cast<ResFn>(dlsym(h, "mali_vulkan_icd_resolve_guest_trampoline"));
+    VK_CHECK(fn_reg != nullptr && fn_res != nullptr);
+    VK_CHECK(fn_reg("vkP0Test10Args", p0_mock_10arg_guest_fn) == 0);
+    using Fn10 = int64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t,
+                             uint64_t, uint64_t, uint64_t, uint64_t,
+                             uint64_t, uint64_t);
+    auto tramp = reinterpret_cast<Fn10>(fn_res(nullptr, "vkP0Test10Args"));
+    VK_CHECK(tramp != nullptr);
+    g_p0_tramp_arg8 = 0;
+    g_p0_tramp_arg9 = 0;
+    int64_t sum = tramp(1, 2, 3, 4, 5, 6, 7, 8, 0x1000ULL, 0x2000ULL);
+    VK_CHECK(g_p0_tramp_arg8 == 0x1000ULL);
+    VK_CHECK(g_p0_tramp_arg9 == 0x2000ULL);
+    VK_CHECK(sum == static_cast<int64_t>(1 + 8 + 0x1000 + 0x2000));
+
+    // P0-4: Atomic __mali_cxa_guard_acquire in ICD shared object has 0 races
+    auto fn_acq = reinterpret_cast<int64_t (*)(uint64_t)>(dlsym(h, "__mali_cxa_guard_acquire"));
+    auto fn_rel = reinterpret_cast<void (*)(uint64_t)>(dlsym(h, "__mali_cxa_guard_release"));
+    VK_CHECK(fn_acq != nullptr && fn_rel != nullptr);
+    for (int iter = 0; iter < 200; ++iter) {
+        alignas(8) uint64_t g = 0;
+        std::atomic<int> ready{0}, entered{0};
+        std::vector<std::thread> ts;
+        for (int t = 0; t < 4; ++t) {
+            ts.emplace_back([&]() {
+                ready.fetch_add(1, std::memory_order_acq_rel);
+                while (ready.load(std::memory_order_acquire) < 4) {}
+                if (fn_acq(reinterpret_cast<uint64_t>(&g)) != 0) {
+                    entered.fetch_add(1, std::memory_order_relaxed);
+                    fn_rel(reinterpret_cast<uint64_t>(&g));
+                }
+            });
+        }
+        for (auto &th : ts) th.join();
+        VK_CHECK(entered.load() == 1);
+    }
+
+    dlclose(h);
+    std::printf("[PASS] test_vulkan_icd_p0_regressions (guarded free, 10-arg trampoline, atomic cxa_guard)\n");
 }
 
 int main() {
@@ -916,13 +987,13 @@ int main() {
     exerciseIcdSharedObject(MALI_VULKAN_ICD_DIRECT_SO_PATH, MALI_VK_BACKEND_KBASE_EMU_DIRECT, nullptr);
     MaliKbaseBackendStats st{};
     mali_kbase_backend_get_stats(&st);
-    assert(st.csf_queues_registered == 1 && st.csf_queue_groups_created == 1 && st.csf_queue_kicks == 3);
+    VK_CHECK(st.csf_queues_registered == 1 && st.csf_queue_groups_created == 1 && st.csf_queue_kicks == 3);
 
     mali_kbase_backend_reset_stats();
     exerciseIcdSharedObject(MALI_VULKAN_ICD_UAPI_SO_PATH, MALI_VK_BACKEND_UAPI_PASSTHROUGH,
                             mali_kbase_backend_default_ops());
     mali_kbase_backend_get_stats(&st);
-    assert(st.csf_queue_kicks == 3);
+    VK_CHECK(st.csf_queue_kicks == 3);
 
     mali_kbase_backend_reset_stats();
     exerciseRealKhronosLoader();
@@ -932,5 +1003,6 @@ int main() {
     std::printf("[PASS] test_ddk_vulkan_icd (dual-mode + headless WSI + real libvulkan.so.1 loader)\n");
         test_kbase_stub_csf_v30_ioctls();
         test_csffw_v31_va_hook_and_event_pipe();
+    test_vulkan_icd_p0_regressions();
     return 0;
 }

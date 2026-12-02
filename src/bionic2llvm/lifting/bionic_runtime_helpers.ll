@@ -7,16 +7,33 @@
 declare ptr @calloc(i64, i64) nounwind
 declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)
 
+declare i32 @sched_yield() nounwind
+
+; Thread-safe Itanium C++ ABI guard acquisition.
+; Byte 0 states: 0 = uninitialized, 1 = initialized (bit 0 set for AArch64
+; fast-path `ldarb; tbnz #0`), 2 = initialization in progress by another thread.
 define i64 @__mali_cxa_guard_acquire(i64 %guard_addr) nounwind {
 entry:
   %is_null = icmp eq i64 %guard_addr, 0
-  br i1 %is_null, label %ret_zero, label %check
-check:
+  br i1 %is_null, label %ret_zero, label %loop
+loop:
   %p = inttoptr i64 %guard_addr to ptr
-  %v = load i8, ptr %p, align 1
-  %uninit = icmp eq i8 %v, 0
-  %res = select i1 %uninit, i64 1, i64 0
-  ret i64 %res
+  %v = load atomic i8, ptr %p acquire, align 1
+  %done_bit = and i8 %v, 1
+  %is_done = icmp ne i8 %done_bit, 0
+  br i1 %is_done, label %ret_zero, label %check_uninit
+check_uninit:
+  %is_uninit = icmp eq i8 %v, 0
+  br i1 %is_uninit, label %try_claim, label %spin
+try_claim:
+  %cx = cmpxchg ptr %p, i8 0, i8 2 acq_rel acquire
+  %ok = extractvalue { i8, i1 } %cx, 1
+  br i1 %ok, label %ret_one, label %spin
+spin:
+  %y = call i32 @sched_yield()
+  br label %loop
+ret_one:
+  ret i64 1
 ret_zero:
   ret i64 0
 }
@@ -27,7 +44,19 @@ entry:
   br i1 %is_null, label %done, label %write
 write:
   %p = inttoptr i64 %guard_addr to ptr
-  store i8 1, ptr %p, align 1
+  store atomic i8 1, ptr %p release, align 1
+  br label %done
+done:
+  ret void
+}
+
+define void @__mali_cxa_guard_abort(i64 %guard_addr) nounwind {
+entry:
+  %is_null = icmp eq i64 %guard_addr, 0
+  br i1 %is_null, label %done, label %write
+write:
+  %p = inttoptr i64 %guard_addr to ptr
+  store atomic i8 0, ptr %p release, align 1
   br label %done
 done:
   ret void

@@ -60,12 +60,26 @@ __attribute__((weak)) void aot_unhandled_plt(AOTCPUState *cpu, uint64_t pc) {
     mali_vk_dispatch_indirect_target(cpu, pc);
 }
 
-__attribute__((weak)) uint64_t __mali_guest_malloc(uint64_t size) {
+__attribute__((visibility("default"), weak)) uint64_t __mali_guest_malloc(uint64_t size) {
     void *p = std::calloc(1, size ? static_cast<size_t>(size) : 16U);
     return reinterpret_cast<uint64_t>(p);
 }
 
-__attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
+__attribute__((visibility("default"), weak)) uint64_t __mali_guest_calloc(uint64_t n, uint64_t size) {
+    void *p = std::calloc(n ? static_cast<size_t>(n) : 1U, size ? static_cast<size_t>(size) : 1U);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((visibility("default"), weak)) uint64_t __mali_guest_aligned_alloc(uint64_t size, uint64_t align) {
+    size_t a = align < sizeof(void *) ? sizeof(void *) : static_cast<size_t>(align);
+    size_t s = size ? static_cast<size_t>(size) : 16U;
+    void *p = nullptr;
+    if (posix_memalign(&p, a, s) != 0) return 0;
+    if (p) std::memset(p, 0, s);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((visibility("default"), weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
     if (ptr >= 0x400000000ULL && ptr < 0x600000000ULL) {
         return __mali_guest_malloc(size);
     }
@@ -73,10 +87,22 @@ __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size)
     return reinterpret_cast<uint64_t>(p);
 }
 
-__attribute__((weak)) void __mali_guest_free(uint64_t ptr) {
+__attribute__((visibility("default"), weak)) void __mali_guest_free(uint64_t ptr) {
     if (ptr >= 0x10000ULL && (ptr < 0x400000000ULL || ptr >= 0x600000000ULL)) {
         std::free(reinterpret_cast<void *>(ptr));
     }
+}
+
+__attribute__((visibility("default"), weak)) int64_t __mali_cxa_guard_acquire(uint64_t guard_va) {
+    return mali_bionic_cxa_guard_acquire(guard_va);
+}
+
+__attribute__((visibility("default"), weak)) void __mali_cxa_guard_release(uint64_t guard_va) {
+    mali_bionic_cxa_guard_release(guard_va);
+}
+
+__attribute__((visibility("default"), weak)) void __mali_cxa_guard_abort(uint64_t guard_va) {
+    mali_bionic_cxa_guard_abort(guard_va);
 }
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
@@ -926,11 +952,7 @@ void dispatchVkPltSlot(size_t idx, AOTCPUState *cpu) {
             it->second(cpu);
             return;
         }
-        if (sym.find("_ZNSt3__115recursive_mutex") == 0 ||
-            sym.find("_ZNSt3__15mutex") == 0 ||
-            sym.find("_ZNSt3__119__shared_mutex_base") == 0 ||
-            sym.find("_ZNSt3__118condition_variable") == 0) {
-            if (cpu) cpu->x[0] = 0;
+        if (mali_bionic_dispatch_libcxx_sync_plt(sym.c_str(), cpu)) {
             return;
         }
     }

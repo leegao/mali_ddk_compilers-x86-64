@@ -34,6 +34,14 @@ public:
         uint64_t faddr, uint64_t end_addr, uint64_t pc,
         const std::vector<uint64_t> &sorted_leaders,
         const std::map<uint64_t, std::vector<uint64_t>> &preds) const = 0;
+
+    /// Reads `size` bytes from an immutable PC-relative literal pool address.
+    /// Returns true if the bytes were populated from the static image; false
+    /// instructs the lifter to emit a runtime guest memory load instead.
+    virtual bool readLiteralBytes(uint64_t va, void *out, size_t size) const {
+        (void)va; (void)out; (void)size;
+        return false;
+    }
 };
 
 } // namespace mali_bionic

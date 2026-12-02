@@ -445,6 +445,7 @@ struct Module {
     bool uses_aarch64_intrinsics = false;
     bool uses_x86_pause = false;
     bool uses_x86_crc32 = false;
+    bool uses_excl_monitor = false;
     std::vector<std::string> extra_decls;
     std::vector<std::string> extra_attrs;
 
@@ -808,6 +809,11 @@ struct Module {
             os << "declare <4 x i32> @llvm.aarch64.neon.sqrdmulh.v4i32(<4 x i32>, <4 x i32>) nounwind readnone\n";
         }
         } // end if (emit_horizon_runtime_decls)
+        if (uses_excl_monitor) {
+            os << "@__aot_excl_valid = linkonce_odr thread_local global i8 0, align 1\n";
+            os << "@__aot_excl_addr = linkonce_odr thread_local global i64 0, align 8\n";
+            os << "@__aot_excl_val = linkonce_odr thread_local global i64 0, align 8\n";
+        }
         for (const auto& d : extra_decls) {
             os << d << "\n";
         }
@@ -1140,6 +1146,7 @@ public:
     }
 
     BasicBlock* insert_block() const { return bb_; }
+    Function* cur_fn() const { return fn_; }
     Function* function() const { return fn_; }
     RawBuilder& raw() { return builder_; }
     RawBuilder* operator->() { return &builder_; }
@@ -1593,6 +1600,48 @@ public:
         inst.op1 = val;
         inst.llvm_inst = st;
         inst.text = format_llvm_inst(st) + ((guest_noalias_md && fn_->parent_mod->needs_noalias_md) ? ", !alias.scope !4, !noalias !3" : "");
+        bb_->insts.push_back(std::move(inst));
+    }
+
+    // Ensure a linkonce_odr thread_local global exists in the LLVM module.
+    llvm::GlobalVariable* get_or_create_tls_global(const char* sym, TypeKind ty, unsigned align) {
+        llvm::Module* m = fn_->parent_mod->llvm_mod.get();
+        if (auto* existing = m->getNamedGlobal(sym)) return existing;
+        llvm::Type* lt = llvm_type(ty);
+        auto* gv = new llvm::GlobalVariable(
+            *m, lt, /*isConstant=*/false,
+            llvm::GlobalValue::LinkOnceODRLinkage,
+            llvm::Constant::getNullValue(lt), sym,
+            nullptr, llvm::GlobalValue::GeneralDynamicTLSModel);
+        gv->setAlignment(llvm::Align(align));
+        return gv;
+    }
+
+    Value CreateTlsLoad(TypeKind ty, const char* sym, unsigned align, const char* prefix = "tls") {
+        fn_->parent_mod->uses_excl_monitor = true;
+        std::string r = fn_->next_reg(prefix);
+        auto* gv = get_or_create_tls_global(sym, ty, align);
+        llvm::LoadInst* ld = builder_.CreateAlignedLoad(llvm_type(ty), gv, llvm::Align(align), strip_ssa_pct(r));
+        fn_->register_ssa_value(r, ld);
+        Instruction inst;
+        inst.tag = OpTag::RawIR;
+        inst.dst_reg = r;
+        inst.dst_type = ty;
+        inst.llvm_inst = ld;
+        inst.text = format_llvm_inst(ld);
+        bb_->insts.push_back(std::move(inst));
+        return Value::reg(ty, r, ld);
+    }
+
+    void CreateTlsStore(TypeKind ty, const Value& val, const char* sym, unsigned align) {
+        fn_->parent_mod->uses_excl_monitor = true;
+        auto* gv = get_or_create_tls_global(sym, ty, align);
+        llvm::Value* vv = resolve_llvm_value(val);
+        llvm::StoreInst* st = builder_.CreateAlignedStore(vv, gv, llvm::Align(align));
+        Instruction inst;
+        inst.tag = OpTag::RawIR;
+        inst.llvm_inst = st;
+        inst.text = format_llvm_inst(st);
         bb_->insts.push_back(std::move(inst));
     }
 
