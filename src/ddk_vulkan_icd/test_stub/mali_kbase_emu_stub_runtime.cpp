@@ -74,6 +74,7 @@ typedef struct StubContext {
     LiftedKbaseCPU *ko_cpu;
     uint8_t *sim_kctx;
     uint8_t *sim_kbdev;
+    uint8_t *sim_csg_groups;
     uint8_t *sim_gpu_props;
     uint8_t *sim_file;
     uint64_t *sim_kfile;
@@ -95,6 +96,25 @@ static std::atomic<uint64_t> g_csf_non_empty_kicks = 0;
 static std::atomic<uint64_t> g_ko_tier1_validations = 0;
 static std::atomic<uint64_t> g_ko_tier1_rejections = 0;
 static std::atomic<uint64_t> g_ko_heap_resets = 0;
+static std::atomic<uint64_t> g_ko_csf_group_create_lifted_ok = 0;
+static std::atomic<uint64_t> g_ko_csf_group_create_fallbacks = 0;
+
+/* Verified husky_r54p1 struct kbase_device field offsets (from lifted .ko IR).
+ * kbase_csf_queue_group_create reads csf.global_iface at kbdev+0xBEF8 (48888):
+ *   +0  (48888): u32 version   (major>=3 & !=3.0/3.1 allows page-aligned dvs_buf)
+ *   +8  (48896): u32 group_num (>0 required, else -EINVAL / -22)
+ *   +32 (48920): struct kbase_csf_cmd_stream_group_info *groups (stride 40B, +24 u32 stream_num) */
+static constexpr size_t kHuskyKbdevGpuVaBitsOffset = 10836U;
+static constexpr size_t kHuskyKbdevGpuVaBitsAltOffset = 10348U;
+static constexpr size_t kHuskyKbdevGpuIdArchMajorOffset = 10472U;
+static constexpr size_t kHuskyKbdevNeuralSupportOffset = 10494U;
+static constexpr size_t kHuskyKbdevCsfGlobalIfaceOffset = 48888U;
+static constexpr size_t kHuskyCsfGlbVersionOff = 0U;
+static constexpr size_t kHuskyCsfGlbGroupNumOff = 8U;
+static constexpr size_t kHuskyCsfGlbGroupsPtrOff = 32U;
+static constexpr size_t kHuskyCsfGroupInfoStride = 40U;
+static constexpr size_t kHuskyCsfGroupInfoStreamNumOff = 24U;
+static constexpr uint32_t kHuskyCsfMaxGroups = 8U;
 
 /* Forward declarations for lifted mali_kbase_husky_r54p1.ko functions.
  * Weakly attributed only so builds without kernel/mali_kbase_husky_r54p1.ko still link;
@@ -211,7 +231,9 @@ static void stub_kbase_shim_hook(LiftedKbaseCPU *cpu, const char *ko_profile, co
             cg->out.group_handle = h;
             cg->out.group_uid = 0x1000U + h;
         }
-        cpu->cpu.x[0] = 0;
+        /* Real kbase create_queue_group() returns the non-negative group_handle in x0;
+         * kbase_csf_queue_group_create stores (u8)x0 into create->out.group_handle and returns 0. */
+        cpu->cpu.x[0] = h;
         return;
     }
     if (strcmp(callee, "kbase_csf_firmware_get_glb_iface") == 0) {
@@ -678,6 +700,7 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
             g_ctxs[i].ko_cpu = (LiftedKbaseCPU *)calloc(1, sizeof(LiftedKbaseCPU));
             g_ctxs[i].sim_kctx = (uint8_t *)calloc(1, 65536U);
             g_ctxs[i].sim_kbdev = (uint8_t *)calloc(1, 65536U);
+            g_ctxs[i].sim_csg_groups = (uint8_t *)calloc(kHuskyCsfMaxGroups, kHuskyCsfGroupInfoStride);
             g_ctxs[i].sim_gpu_props = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_file = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_kfile = (uint64_t *)calloc(8, sizeof(uint64_t));
@@ -691,8 +714,29 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
             }
             if (g_ctxs[i].sim_kctx && g_ctxs[i].sim_kbdev) {
                 *(uint64_t *)(g_ctxs[i].sim_kctx + 8) = (uintptr_t)g_ctxs[i].sim_kbdev;
-                *(uint32_t *)(g_ctxs[i].sim_kbdev + 10836) = 48U;
-                *(uint32_t *)(g_ctxs[i].sim_kbdev + 10348) = 48U;
+                *(uint32_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuVaBitsOffset) = 48U;
+                *(uint32_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuVaBitsAltOffset) = 48U;
+                *(uint16_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuIdArchMajorOffset) = 11U;
+                *(uint8_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevNeuralSupportOffset) = 1U;
+
+                const struct csffw_parsed_image *fw = csffw_get_loaded_image();
+                uint32_t fw_groups = (fw && fw->valid && fw->glb_group_num > 0U)
+                                         ? fw->glb_group_num
+                                         : kHuskyCsfMaxGroups;
+                if (fw_groups > kHuskyCsfMaxGroups) fw_groups = kHuskyCsfMaxGroups;
+                uint32_t fw_streams = (fw && fw->valid && fw->csg_stream_num > 0U)
+                                          ? fw->csg_stream_num
+                                          : 8U;
+                uint8_t *glb = g_ctxs[i].sim_kbdev + kHuskyKbdevCsfGlobalIfaceOffset;
+                *(uint32_t *)(glb + kHuskyCsfGlbVersionOff) = 0x03020000U;
+                *(uint32_t *)(glb + kHuskyCsfGlbGroupNumOff) = fw_groups;
+                if (g_ctxs[i].sim_csg_groups) {
+                    for (uint32_t g = 0; g < fw_groups; ++g) {
+                        uint8_t *grp = g_ctxs[i].sim_csg_groups + g * kHuskyCsfGroupInfoStride;
+                        *(uint32_t *)(grp + kHuskyCsfGroupInfoStreamNumOff) = fw_streams;
+                    }
+                    *(uint64_t *)(glb + kHuskyCsfGlbGroupsPtrOff) = (uintptr_t)g_ctxs[i].sim_csg_groups;
+                }
             }
             if (g_ctxs[i].ko_cpu) {
                 lifted_kbase_cpu_init(g_ctxs[i].ko_cpu, &g_ctxs[i], stub_kbase_shim_hook);
@@ -729,6 +773,7 @@ extern "C" int mali_kbase_stub_rt_close(int fd) {
     if (ctx->event_pipe[1] >= 0) { close(ctx->event_pipe[1]); ctx->event_pipe[1] = -1; }
     if (ctx->ko_cpu) { free(ctx->ko_cpu); ctx->ko_cpu = NULL; }
     if (ctx->sim_kctx) { free(ctx->sim_kctx); ctx->sim_kctx = NULL; }
+    if (ctx->sim_csg_groups) { free(ctx->sim_csg_groups); ctx->sim_csg_groups = NULL; }
     if (ctx->sim_kbdev) { free(ctx->sim_kbdev); ctx->sim_kbdev = NULL; }
     if (ctx->sim_gpu_props) { free(ctx->sim_gpu_props); ctx->sim_gpu_props = NULL; }
     if (ctx->sim_file) { free(ctx->sim_file); ctx->sim_file = NULL; }
@@ -897,14 +942,24 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 || req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_112) {
         union kbase_ioctl_cs_queue_group_create_1_18 *cg = (union kbase_ioctl_cs_queue_group_create_1_18 *)arg;
         uint64_t before = std::atomic_load(&g_csf_groups);
+        int32_t lifted_rc = -1;
         if (ctx->ko_cpu && lifted_husky_r54p1_kbasep_cs_queue_group_create_1_18) {
-            (void)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbasep_cs_queue_group_create_1_18,
-                                 (uintptr_t)ctx->sim_kctx, (uintptr_t)cg, 0, 0, 0);
+            lifted_rc = (int32_t)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbasep_cs_queue_group_create_1_18,
+                                                (uintptr_t)ctx->sim_kctx, (uintptr_t)cg, 0, 0, 0);
         }
-        if (std::atomic_load(&g_csf_groups) == before) {
-            std::atomic_fetch_add(&g_csf_groups, 1);
-            cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
-            cg->out.group_uid = 0x1000U + cg->out.group_handle;
+        if (lifted_rc == 0 && std::atomic_load(&g_csf_groups) > before) {
+            std::atomic_fetch_add(&g_ko_csf_group_create_lifted_ok, 1);
+        } else {
+            std::atomic_fetch_add(&g_ko_csf_group_create_fallbacks, 1);
+            if (stub_trace_enabled()) {
+                fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_GROUP_CREATE_1_18 lifted rc=%d; using shim fallback\n",
+                        lifted_rc);
+            }
+            if (std::atomic_load(&g_csf_groups) == before) {
+                std::atomic_fetch_add(&g_csf_groups, 1);
+                cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
+                cg->out.group_uid = 0x1000U + cg->out.group_handle;
+            }
         }
         return 0;
     }
@@ -971,14 +1026,24 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE) {
         union kbase_ioctl_cs_queue_group_create_1_6 *cg = (union kbase_ioctl_cs_queue_group_create_1_6 *)arg;
         uint64_t before = std::atomic_load(&g_csf_groups);
+        int32_t lifted_rc = -1;
         if (ctx->ko_cpu && lifted_husky_r54p1_kbasep_cs_queue_group_create_1_6) {
-            (void)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbasep_cs_queue_group_create_1_6,
-                                 (uintptr_t)ctx->sim_kctx, (uintptr_t)cg, 0, 0, 0);
+            lifted_rc = (int32_t)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbasep_cs_queue_group_create_1_6,
+                                                (uintptr_t)ctx->sim_kctx, (uintptr_t)cg, 0, 0, 0);
         }
-        if (std::atomic_load(&g_csf_groups) == before) {
-            std::atomic_fetch_add(&g_csf_groups, 1);
-            cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
-            cg->out.group_uid = 0x1000U + cg->out.group_handle;
+        if (lifted_rc == 0 && std::atomic_load(&g_csf_groups) > before) {
+            std::atomic_fetch_add(&g_ko_csf_group_create_lifted_ok, 1);
+        } else {
+            std::atomic_fetch_add(&g_ko_csf_group_create_fallbacks, 1);
+            if (stub_trace_enabled()) {
+                fprintf(stderr, "[kbase_emu_stub] CS_QUEUE_GROUP_CREATE_1_6 lifted rc=%d; using shim fallback\n",
+                        lifted_rc);
+            }
+            if (std::atomic_load(&g_csf_groups) == before) {
+                std::atomic_fetch_add(&g_csf_groups, 1);
+                cg->out.group_handle = (uint8_t)(ctx->next_csg_handle++);
+                cg->out.group_uid = 0x1000U + cg->out.group_handle;
+            }
         }
         return 0;
     }
@@ -1578,4 +1643,10 @@ extern "C" void mali_kbase_stub_rt_get_csffw_info(uint32_t *out_loaded,
     if (out_ver_minor) *out_ver_minor = (fw && fw->valid) ? fw->ver_minor : 0U;
     if (out_glb_groups) *out_glb_groups = (fw && fw->valid) ? fw->glb_group_num : 0U;
     if (out_csg_streams) *out_csg_streams = (fw && fw->valid) ? fw->csg_stream_num : 0U;
+}
+
+extern "C" void mali_kbase_stub_rt_get_csf_group_create_stats(uint64_t *out_lifted_ok,
+                                                              uint64_t *out_fallbacks) {
+    if (out_lifted_ok) *out_lifted_ok = std::atomic_load(&g_ko_csf_group_create_lifted_ok);
+    if (out_fallbacks) *out_fallbacks = std::atomic_load(&g_ko_csf_group_create_fallbacks);
 }

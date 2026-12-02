@@ -59,6 +59,9 @@ void mali_kbase_stub_rt_get_csffw_info(uint32_t *out_loaded,
                                        uint32_t *out_ver_minor,
                                        uint32_t *out_glb_groups,
                                        uint32_t *out_csg_streams);
+void mali_kbase_stub_rt_get_csf_group_create_stats(uint64_t *out_lifted_ok,
+                                                 uint64_t *out_fallbacks);
+
 
 #ifdef __cplusplus
 }

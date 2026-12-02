@@ -150,3 +150,8 @@ void mali_kbase_stub_get_csffw_info(uint32_t *out_loaded,
     mali_kbase_stub_rt_get_csffw_info(out_loaded, out_ver_major, out_ver_minor,
                                       out_glb_groups, out_csg_streams);
 }
+
+void mali_kbase_stub_get_csf_group_create_stats(uint64_t *out_lifted_ok,
+                                                uint64_t *out_fallbacks) {
+    mali_kbase_stub_rt_get_csf_group_create_stats(out_lifted_ok, out_fallbacks);
+}

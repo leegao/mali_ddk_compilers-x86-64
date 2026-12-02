@@ -1948,6 +1948,67 @@ static void test_v41_csffw_metadata_and_backend_ops() {
                 vmaj, vmin, glb_grps, csg_strms);
 }
 
+
+extern "C" void mali_kbase_stub_get_csf_group_create_stats(uint64_t *out_lifted_ok,
+                                                           uint64_t *out_fallbacks);
+
+static void test_v42_lifted_csf_queue_group_create_rc0() {
+    uint64_t ok0 = 0, fb0 = 0;
+    mali_kbase_stub_get_csf_group_create_stats(&ok0, &fb0);
+
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 0);
+
+    // 1. v1.18 queue group create (dvs_buf == 0) must invoke lifted kbase_csf_queue_group_create -> KO_SHIM_CREATE_QUEUE_GROUP with rc=0
+    union kbase_ioctl_cs_queue_group_create_1_18 cg18{};
+    cg18.in.tiler_mask = 1;
+    cg18.in.fragment_mask = 1;
+    cg18.in.compute_mask = 1;
+    cg18.in.cs_min = 1;
+    cg18.in.priority = 1;
+    cg18.in.tiler_max = 1;
+    cg18.in.fragment_max = 1;
+    cg18.in.compute_max = 1;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, &cg18) == 0);
+    VK_CHECK(cg18.out.group_handle >= 1U && cg18.out.group_uid == 0x1000U + cg18.out.group_handle);
+
+    // 2. v1.18 queue group create with page-aligned dvs_buf >= 4096 must also pass with rc=0
+    union kbase_ioctl_cs_queue_group_create_1_18 cg18_dvs{};
+    cg18_dvs.in.tiler_mask = 1;
+    cg18_dvs.in.fragment_mask = 1;
+    cg18_dvs.in.compute_mask = 1;
+    cg18_dvs.in.cs_min = 2;
+    cg18_dvs.in.priority = 1;
+    cg18_dvs.in.tiler_max = 1;
+    cg18_dvs.in.fragment_max = 1;
+    cg18_dvs.in.compute_max = 1;
+    cg18_dvs.in.dvs_buf = 0x10000ULL;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, &cg18_dvs) == 0);
+    VK_CHECK(cg18_dvs.out.group_handle >= 1U && cg18_dvs.out.group_uid == 0x1000U + cg18_dvs.out.group_handle);
+
+    // 3. v1.6 queue group create must also invoke KO_SHIM_CREATE_QUEUE_GROUP with rc=0
+    union kbase_ioctl_cs_queue_group_create_1_6 cg6{};
+    cg6.in.tiler_mask = 1;
+    cg6.in.fragment_mask = 1;
+    cg6.in.compute_mask = 1;
+    cg6.in.cs_min = 1;
+    cg6.in.priority = 1;
+    cg6.in.tiler_max = 1;
+    cg6.in.fragment_max = 1;
+    cg6.in.compute_max = 1;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &cg6) == 0);
+    VK_CHECK(cg6.out.group_handle >= 1U && cg6.out.group_uid == 0x1000U + cg6.out.group_handle);
+
+    uint64_t ok1 = 0, fb1 = 0;
+    mali_kbase_stub_get_csf_group_create_stats(&ok1, &fb1);
+    VK_CHECK(ok1 == ok0 + 3ULL);
+    VK_CHECK(fb1 == fb0);
+
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+    std::printf("[PASS] test_v42_lifted_csf_queue_group_create_rc0 (lifted_ok=%llu fallbacks=%llu)\n",
+                (unsigned long long)ok1, (unsigned long long)fb1);
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1984,5 +2045,6 @@ int main() {
     test_v39_lifted_kbase_tier1_validators();
     test_v40_full_lifted_ko_tier2_and_perfetto_bridge();
     test_v41_csffw_metadata_and_backend_ops();
+    test_v42_lifted_csf_queue_group_create_rc0();
     return 0;
 }
