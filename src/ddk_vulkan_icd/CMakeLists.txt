@@ -60,9 +60,16 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
     set(VK_AOT_DIRECT_OBJ "${VK_AOT_DIRECT_DIR}/r54p3_vk_direct.o")
     file(MAKE_DIRECTORY "${VK_AOT_UAPI_DIR}" "${VK_AOT_DIRECT_DIR}")
 
+    option(MALI_VULKAN_ICD_AOT_FULL_INSTRUMENT
+        "Keep aot_so_trace_* call/BB instrumentation enabled in MALI_VULKAN_ICD_AOT_FULL builds" OFF)
     if(MALI_VULKAN_ICD_AOT_FULL)
-        set(_vk_closure_args --closure-mode full --no-instrument-calls --no-debug-info)
-        set(_vk_mode_label "full closure (no-JIT)")
+        if(MALI_VULKAN_ICD_AOT_FULL_INSTRUMENT)
+            set(_vk_closure_args --closure-mode full --instrument-calls)
+            set(_vk_mode_label "full closure (no-JIT, instrumented)")
+        else()
+            set(_vk_closure_args --closure-mode full --no-instrument-calls --no-debug-info)
+            set(_vk_mode_label "full closure (no-JIT)")
+        endif()
     else()
         set(_vk_closure_args --closure-mode minimal --closure-depth 2 --seed-file "${MALI_VULKAN_ICD_SEED_FILE}")
         set(_vk_mode_label "seeded closure (aot_seeds_vulkan_icd.txt)")

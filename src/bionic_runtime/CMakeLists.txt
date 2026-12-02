@@ -2,6 +2,7 @@ add_library(mali_bionic_runtime STATIC
     src/mali_bionic_runtime_abi.cpp
     src/bionic_pthread_futex.cpp
     src/bionic_libc_plt_dispatch.cpp
+    src/aot_so_profiler.cpp
 )
 set_target_properties(mali_bionic_runtime PROPERTIES
     CXX_STANDARD 20
@@ -12,6 +13,9 @@ target_compile_options(mali_bionic_runtime PRIVATE -O2 -fPIC)
 target_include_directories(mali_bionic_runtime PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
+)
+target_include_directories(mali_bionic_runtime PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/ddk_compiler"
 )
 target_link_libraries(mali_bionic_runtime PUBLIC pthread ${CMAKE_DL_LIBS})
 

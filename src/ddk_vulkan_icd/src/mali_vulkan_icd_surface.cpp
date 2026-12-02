@@ -4,6 +4,7 @@
 #include <mutex>
 #include <vector>
 #include "mali_bionic_runtime_abi.h"
+#include "aot_so_profiler.hpp"
 #include "mali_kbase_uapi.h"
 #include "lifting/elf_callgraph.h"
 
@@ -1517,19 +1518,17 @@ uint64_t __mali_unhandled_plt_stub(AOTCPUState * /*cpu*/) {
     return 0;
 }
 
-__attribute__((visibility("default"), weak))
-void aot_so_trace_fn_enter(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
-
-__attribute__((visibility("default"), weak))
-void aot_so_trace_fn_exit(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
-
-__attribute__((visibility("default"), weak))
-uint64_t g_aot_so_trace_bb_target = 0;
-
-__attribute__((visibility("default"), weak))
-void aot_so_trace_bb(AOTCPUState * /*cpu*/, uint64_t /*pc*/) {}
+// Force-link the shared `aot_so_profiler` runtime from `libmali_bionic_runtime.a`
+// into the ICD DSO so dynamically loaded JIT slices and AOT objects resolve the
+// real `MALI_SO_DEBUG_FLAGS` / `AOT_SO_*` profiler symbols instead of no-op stubs.
+__attribute__((used))
+static void *const kForceLinkAotSoProfilerSyms[] = {
+    reinterpret_cast<void *>(&aot_so_trace_fn_enter),
+    reinterpret_cast<void *>(&aot_so_trace_fn_exit),
+    reinterpret_cast<void *>(&aot_so_trace_bb),
+    reinterpret_cast<void *>(&aot_so_warn_jt_miss),
+    reinterpret_cast<void *>(&aot_so_get_debug_flags),
+    reinterpret_cast<void *>(&g_aot_so_trace_bb_target),
+};
 
 } // extern "C"
-
-extern "C" __attribute__((visibility("default"), weak))
-void aot_so_warn_jt_miss(uint64_t /*fn_pc*/, uint64_t /*br_pc*/, uint64_t /*target_va*/) {}

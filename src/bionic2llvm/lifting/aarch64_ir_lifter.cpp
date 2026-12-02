@@ -1586,25 +1586,24 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
 
         const IRValue cpu = IRValue::cpu_ptr();
         IRValue bb_trace_flag;
+        const bool emit_so_instrument = instrument_calls && (!plugin || !plugin->handlesCallInstrumentation());
         if (plugin) {
             LifterEmitContext ec = makeEmitContext(ctx);
             plugin->onFunctionEntry(ec, faddr, image_view ? image_view->getFuncName(faddr) : "");
-        } else {
-            if (cfg.is_jit_module) {
-                B->CreateVoidCall("mali_jit_on_enter", {cpu, IRValue::imm_u64(faddr)});
-            }
-            if (instrument_calls) {
-                B->CreateVoidCall("aot_so_trace_fn_enter",
-                                  {cpu, IRValue::imm_u64(cfg.image_base + faddr),
-                                   IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
-                const IRValue tr_val = B->CreateLoad(
-                    IRType::Int64, IRValue::global_sym("@g_aot_so_trace_bb_target"), 8, IROpTag::RawIR, "bb_tr_v");
-                const IRValue tr_eq = B->CreateICmpEQ(
-                    IRType::Int64, tr_val, IRValue::imm_u64(cfg.image_base + faddr), "bb_tr_eq");
-                const IRValue tr_all = B->CreateICmpEQ(
-                    IRType::Int64, tr_val, IRValue::imm(IRType::Int64, -1), "bb_tr_all");
-                bb_trace_flag = B->CreateOr(IRType::Int1, tr_eq, tr_all);
-            }
+        } else if (cfg.is_jit_module) {
+            B->CreateVoidCall("mali_jit_on_enter", {cpu, IRValue::imm_u64(faddr)});
+        }
+        if (emit_so_instrument) {
+            B->CreateVoidCall("aot_so_trace_fn_enter",
+                              {cpu, IRValue::imm_u64(cfg.image_base + faddr),
+                               IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
+            const IRValue tr_val = B->CreateLoad(
+                IRType::Int64, IRValue::global_sym("@g_aot_so_trace_bb_target"), 8, IROpTag::RawIR, "bb_tr_v");
+            const IRValue tr_eq = B->CreateICmpEQ(
+                IRType::Int64, tr_val, IRValue::imm_u64(cfg.image_base + faddr), "bb_tr_eq");
+            const IRValue tr_all = B->CreateICmpEQ(
+                IRType::Int64, tr_val, IRValue::imm(IRType::Int64, -1), "bb_tr_all");
+            bb_trace_flag = B->CreateOr(IRType::Int1, tr_eq, tr_all);
         }
         B->CreateBr(bbLabel(faddr), faddr);
 
@@ -1617,7 +1616,8 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             if (plugin) {
                 LifterEmitContext ec = makeEmitContext(ctx);
                 plugin->onBasicBlockStart(ec, b_start);
-            } else if (instrument_calls) {
+            }
+            if (emit_so_instrument) {
                 const std::string tr_lbl = bbLabel(b_start) + "_tr";
                 const std::string body_lbl = bbLabel(b_start) + "_body";
                 B->CreateCondBr(bb_trace_flag, tr_lbl, body_lbl);

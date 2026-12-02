@@ -78,6 +78,12 @@ public:
         return buf;
     }
 
+    /// Returns true if the plugin emits its own function-entry/exit/BB tracing
+    /// hooks (e.g. `KoLifterPlugin`'s `lifted_ko_trace_*`) so the core lifter
+    /// should not emit default `aot_so_trace_*` calls when `instrument_calls`
+    /// is enabled.
+    virtual bool handlesCallInstrumentation() const { return false; }
+
     /// Returns the GPR mask to reload from `%c` on function entry.
     virtual uint32_t entryReloadGprMask() const {
         return ultrs::aarch64::abi::kTailCallFlushGprMask;

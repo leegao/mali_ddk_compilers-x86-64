@@ -13,6 +13,7 @@
 #include <ctime>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <mutex>
 #include <vector>
 
 #define AOT_SO_DEBUG_RECORD_STACKFRAMES (1U << 0)
@@ -45,25 +46,25 @@ struct AotSoFnProfileEntry {
     uint64_t    max_ns;
 };
 
-void aot_so_set_debug_flags(uint32_t flags);
-uint32_t aot_so_get_debug_flags(void);
-uint32_t aot_so_get_stack_depth(void);
-void aot_so_unwind_to_depth(uint32_t target_depth);
-uint32_t aot_so_get_max_stack_depth(void);
-const struct AotSoStackFrame* aot_so_get_stack_frame(uint32_t idx);
-void aot_so_reset_profile(void);
-size_t aot_so_get_profile_entries(struct AotSoFnProfileEntry* out_entries, size_t max_entries);
-void aot_so_dump_stacktrace(FILE* out);
-void aot_so_dump_profile(FILE* out);
-void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
-void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
-void aot_so_dump_ring(FILE* out);
-void aot_so_ring_reset(void);
-void aot_so_trace_bb(void* cpu_ptr, uint64_t fn_va, uint64_t bb_va);
-void aot_so_dump_bb_ring(FILE* out);
-void aot_so_bb_ring_reset(void);
-void aot_so_warn_jt_miss(uint64_t fn_va, uint64_t br_va, uint64_t target_va);
-extern uint64_t g_aot_so_trace_bb_target;
+__attribute__((visibility("default"))) void aot_so_set_debug_flags(uint32_t flags);
+__attribute__((visibility("default"))) uint32_t aot_so_get_debug_flags(void);
+__attribute__((visibility("default"))) uint32_t aot_so_get_stack_depth(void);
+__attribute__((visibility("default"))) void aot_so_unwind_to_depth(uint32_t target_depth);
+__attribute__((visibility("default"))) uint32_t aot_so_get_max_stack_depth(void);
+__attribute__((visibility("default"))) const struct AotSoStackFrame* aot_so_get_stack_frame(uint32_t idx);
+__attribute__((visibility("default"))) void aot_so_reset_profile(void);
+__attribute__((visibility("default"))) size_t aot_so_get_profile_entries(struct AotSoFnProfileEntry* out_entries, size_t max_entries);
+__attribute__((visibility("default"))) void aot_so_dump_stacktrace(FILE* out);
+__attribute__((visibility("default"))) void aot_so_dump_profile(FILE* out);
+__attribute__((visibility("default"))) void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
+__attribute__((visibility("default"))) void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name);
+__attribute__((visibility("default"))) void aot_so_dump_ring(FILE* out);
+__attribute__((visibility("default"))) void aot_so_ring_reset(void);
+__attribute__((visibility("default"))) void aot_so_trace_bb(void* cpu_ptr, uint64_t fn_va, uint64_t bb_va);
+__attribute__((visibility("default"))) void aot_so_dump_bb_ring(FILE* out);
+__attribute__((visibility("default"))) void aot_so_bb_ring_reset(void);
+__attribute__((visibility("default"))) void aot_so_warn_jt_miss(uint64_t fn_va, uint64_t br_va, uint64_t target_va);
+__attribute__((visibility("default"))) extern uint64_t g_aot_so_trace_bb_target;
 void mali_trace_on_fn_enter(uint64_t fn_va, uint64_t arg0, uint64_t arg1) __attribute__((weak));
 void mali_trace_on_fn_exit(uint64_t fn_va) __attribute__((weak));
 
@@ -100,6 +101,7 @@ static size_t g_so_profile_top_n = 0;
 static thread_local AotSoStackFrame g_so_call_frames[AOT_SO_MAX_CALL_FRAMES]{};
 static thread_local uint32_t g_so_call_depth = 0;
 static thread_local uint32_t g_so_max_call_depth = 0;
+static std::mutex g_so_profile_mu;
 static AotSoFnProfileEntry g_so_profile_table[AOT_SO_MAX_PROFILE_FUNCS]{};
 static size_t g_so_profile_count = 0;
 
@@ -302,6 +304,7 @@ const struct AotSoStackFrame* aot_so_get_stack_frame(uint32_t idx) {
 }
 
 void aot_so_reset_profile(void) {
+    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
     std::memset(aot_so_prof_detail::g_so_profile_table, 0, sizeof(aot_so_prof_detail::g_so_profile_table));
     aot_so_prof_detail::g_so_profile_count = 0;
     aot_so_prof_detail::g_so_call_depth = 0;
@@ -309,6 +312,7 @@ void aot_so_reset_profile(void) {
 }
 
 size_t aot_so_get_profile_entries(struct AotSoFnProfileEntry* out_entries, size_t max_entries) {
+    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
     size_t n = (aot_so_prof_detail::g_so_profile_count < max_entries)
                    ? aot_so_prof_detail::g_so_profile_count
                    : max_entries;
@@ -341,6 +345,7 @@ void aot_so_dump_stacktrace(FILE* out) {
 
 void aot_so_dump_profile(FILE* out) {
     if (!out) out = stderr;
+    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
     size_t total = aot_so_prof_detail::g_so_profile_count;
     std::vector<AotSoFnProfileEntry> sorted(
         aot_so_prof_detail::g_so_profile_table,
@@ -553,6 +558,7 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
     }
 
     if (flags & AOT_SO_DEBUG_PROFILE_CALLS) {
+        std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
         AotSoFnProfileEntry* target = nullptr;
         for (size_t i = 0; i < aot_so_prof_detail::g_so_profile_count; ++i) {
             if (aot_so_prof_detail::g_so_profile_table[i].fn_va == fn_va) {

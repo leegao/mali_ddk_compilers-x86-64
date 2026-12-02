@@ -1248,6 +1248,203 @@ static void test_v35_csffw_multiqueue_sync_resume() {
     std::printf("[PASS] test_v35_csffw_multiqueue_sync_resume\n");
 }
 
+
+static void test_v36_csf_ring_wraparound() {
+    std::printf("Running test_v36_csf_ring_wraparound...\n");
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0U);
+    assert(fd >= 10000);
+
+    // Allocate 64 KiB rings for Q0 (tiler-like exact-boundary wrap) and Q1 (fragment-like 0xffc0 wrap)
+    // plus a 4 KiB shared sync page.
+    auto alloc_mem = [&](uint64_t pages, void **out_ptr, uint64_t *out_va) {
+        union kbase_ioctl_mem_alloc_ex a{};
+        a.in.va_pages = pages;
+        a.in.commit_pages = pages;
+        a.in.flags = 0x3F;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &a) == 0);
+        *out_va = a.out.gpu_va;
+        *out_ptr = mali_kbase_backend_mmap(nullptr, pages * 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)a.out.gpu_va);
+        assert(*out_ptr != MAP_FAILED && *out_ptr != nullptr);
+    };
+
+    const uint32_t kRingSize = 0x10000U; // 64 KiB
+    void *q0_ptr = nullptr, *q1_ptr = nullptr, *sync_ptr = nullptr;
+    uint64_t q0_va = 0, q1_va = 0, sync_va = 0;
+    alloc_mem(16, &q0_ptr, &q0_va);
+    alloc_mem(16, &q1_ptr, &q1_va);
+    alloc_mem(1, &sync_ptr, &sync_va);
+
+    auto bind_queue = [&](uint64_t ring_va, uint8_t csi) -> uint8_t * {
+        struct kbase_ioctl_cs_queue_register qr{};
+        qr.buffer_gpu_addr = ring_va;
+        qr.buffer_size = kRingSize;
+        qr.priority = 1;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+        union kbase_ioctl_cs_queue_bind b{};
+        b.in.buffer_gpu_addr = ring_va;
+        b.in.group_handle = 1;
+        b.in.csi_index = csi;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_BIND, &b) == 0);
+        void *uio = mali_kbase_backend_mmap(nullptr, 3U * 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)b.out.mmap_handle);
+        assert(uio != MAP_FAILED && uio != nullptr);
+        return static_cast<uint8_t *>(uio);
+    };
+
+    uint8_t *q0_uio = bind_queue(q0_va, 0);
+    uint8_t *q1_uio = bind_queue(q1_va, 1);
+
+    auto set_insert = [](uint8_t *uio, uint64_t ins) {
+        __atomic_store_n(reinterpret_cast<uint64_t *>(uio + CS_USER_IO_CS_INSERT_OFFSET), ins, __ATOMIC_RELEASE);
+    };
+    auto get_extract = [](uint8_t *uio) -> uint64_t {
+        return __atomic_load_n(reinterpret_cast<const uint64_t *>(uio + CS_USER_IO_CS_EXTRACT_OFFSET), __ATOMIC_ACQUIRE);
+    };
+    auto kick_q = [&](uint64_t va) {
+        struct kbase_ioctl_cs_queue_kick k{};
+        k.buffer_gpu_addr = va;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_KICK, &k) == 0);
+    };
+
+    auto enc_move48 = [](uint8_t reg, uint64_t imm48) -> uint64_t {
+        return (0x01ULL << 56) | ((uint64_t)reg << 48) | (imm48 & 0xFFFFFFFFFFFFULL);
+    };
+    auto enc_move32 = [](uint8_t reg, uint32_t imm32) -> uint64_t {
+        return (0x02ULL << 56) | ((uint64_t)reg << 48) | (uint64_t)imm32;
+    };
+    auto enc_sync_add32 = [](uint8_t addr_reg, uint8_t data_reg) -> uint64_t {
+        return (0x25ULL << 56) | ((uint64_t)addr_reg << 40) | ((uint64_t)data_reg << 32);
+    };
+    auto enc_sync_wait32 = [](uint8_t addr_reg, uint8_t ref_reg, uint8_t cond) -> uint64_t {
+        return (0x27ULL << 56) | ((uint64_t)addr_reg << 40) | ((uint64_t)ref_reg << 32) | ((uint64_t)cond << 28);
+    };
+
+    volatile uint32_t *sync_words = static_cast<volatile uint32_t *>(sync_ptr);
+    uint64_t *q0 = static_cast<uint64_t *>(q0_ptr);
+    uint64_t *q1 = static_cast<uint64_t *>(q1_ptr);
+
+    // Case 1 (Tiler exact-0x10000 wrap): write a SYNC_ADD32(sync[0], +1) at offset 0x0 and
+    // another at offset 0xffe0 (reaching exact 0x10000). Then wrap to 0x10020 with SYNC_ADD32(sync[1], +1)
+    // while stale non-zero words remain in [0x20, 0x10000). Verify stale sync[0] is NOT re-executed!
+    q0[0] = enc_move48(0x48, sync_va);
+    q0[1] = enc_move32(0x4a, 1U);
+    q0[2] = enc_sync_add32(0x48, 0x4a);
+    set_insert(q0_uio, 0x20ULL);
+    kick_q(q0_va);
+    assert(sync_words[0] == 1U);
+    assert(get_extract(q0_uio) == 0x20ULL);
+
+    // Advance to exact 0x10000 with a SYNC_ADD32(sync[0], +1) at 0xffe0..0xfff8
+    const size_t w_end = (kRingSize - 0x20U) / 8U;
+    q0[w_end + 0] = enc_move48(0x48, sync_va);
+    q0[w_end + 1] = enc_move32(0x4a, 1U);
+    q0[w_end + 2] = enc_sync_add32(0x48, 0x4a);
+    set_insert(q0_uio, kRingSize);
+    kick_q(q0_va);
+    assert(sync_words[0] == 2U);
+    assert(get_extract(q0_uio) == kRingSize);
+
+    // Now wrap past 0x10000 -> 0x10020 (writes at ring offset 0x0, leaving stale words at 0xffe0!)
+    q0[0] = enc_move48(0x48, sync_va + 0x10ULL);
+    q0[1] = enc_move32(0x4a, 1U);
+    q0[2] = enc_sync_add32(0x48, 0x4a);
+    set_insert(q0_uio, kRingSize + 0x20ULL);
+    kick_q(q0_va);
+    assert(sync_words[4] == 1U);
+    assert(sync_words[0] == 2U); // MUST NOT re-execute stale 0xffe0!
+    assert(get_extract(q0_uio) == kRingSize + 0x20ULL);
+
+    // Case 2 (Fragment 0xffc0 wrap with trailing zeros in [0xffc0, 0x10000)):
+    // Advance Q1 to 0xffc0, leave [0xffc0, 0x10000) all zeros, then submit wrapped packet at 0x0
+    // with CS_INSERT = 0x10020 (crossing 0x10000 in a single kick!).
+    const size_t w_tail = (kRingSize - 0x60U) / 8U; // 0xffa0
+    q1[w_tail + 0] = enc_move48(0x48, sync_va + 0x20ULL);
+    q1[w_tail + 1] = enc_move32(0x4a, 1U);
+    q1[w_tail + 2] = enc_sync_add32(0x48, 0x4a);
+    set_insert(q1_uio, 0xffc0ULL);
+    kick_q(q1_va);
+    assert(sync_words[8] == 1U);
+    assert(get_extract(q1_uio) == 0xffc0ULL);
+
+    // [0xffc0, 0x10000) is zero; new wrapped command at ring offset 0x0 waits on sync[3] > 0 then adds sync[4]
+    q1[0] = enc_move48(0x48, sync_va + 0x30ULL);
+    q1[1] = enc_move32(0x4a, 0U);
+    q1[2] = enc_sync_wait32(0x48, 0x4a, 1U); // GT 0
+    q1[3] = enc_move48(0x48, sync_va + 0x40ULL);
+    q1[4] = enc_move32(0x4a, 1U);
+    q1[5] = enc_sync_add32(0x48, 0x4a);
+    set_insert(q1_uio, kRingSize + 0x30ULL);
+    kick_q(q1_va);
+    // Must advance past 0xffc0..0x10000 into wrapped 0x10000..0x10010 and block at 0x10010!
+    assert(sync_words[16] == 0U);
+    assert(get_extract(q1_uio) == kRingSize + 0x10ULL);
+
+    // Signal sync[3] = 1 via CS_EVENT_SIGNAL and verify Q1 resumes and completes to 0x10030
+    sync_words[12] = 1U;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_EVENT_SIGNAL, nullptr) == 0);
+    assert(sync_words[16] == 1U);
+    assert(get_extract(q1_uio) == kRingSize + 0x30ULL);
+
+    mali_kbase_backend_close(fd);
+    std::printf("[PASS] test_v36_csf_ring_wraparound\n");
+}
+
+static void test_v36_icd_so_profiler_parity() {
+    std::printf("Running test_v36_icd_so_profiler_parity...\n");
+    void *h = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(h != nullptr);
+
+    using SetFlagsFn = void (*)(uint32_t);
+    using GetFlagsFn = uint32_t (*)();
+    using ResetProfFn = void (*)();
+    using GetDepthFn = uint32_t (*)();
+    using TraceFn = void (*)(void *, uint64_t, const char *);
+    using GetEntriesFn = size_t (*)(void *, size_t);
+
+    auto set_flags = reinterpret_cast<SetFlagsFn>(dlsym(h, "aot_so_set_debug_flags"));
+    auto get_flags = reinterpret_cast<GetFlagsFn>(dlsym(h, "aot_so_get_debug_flags"));
+    auto reset_prof = reinterpret_cast<ResetProfFn>(dlsym(h, "aot_so_reset_profile"));
+    auto get_depth = reinterpret_cast<GetDepthFn>(dlsym(h, "aot_so_get_stack_depth"));
+    auto fn_enter = reinterpret_cast<TraceFn>(dlsym(h, "aot_so_trace_fn_enter"));
+    auto fn_exit = reinterpret_cast<TraceFn>(dlsym(h, "aot_so_trace_fn_exit"));
+    auto get_entries = reinterpret_cast<GetEntriesFn>(dlsym(h, "aot_so_get_profile_entries"));
+    auto bb_target = reinterpret_cast<uint64_t *>(dlsym(h, "g_aot_so_trace_bb_target"));
+
+    VK_CHECK(set_flags && get_flags && reset_prof && get_depth && fn_enter && fn_exit && get_entries && bb_target);
+
+    uint32_t saved = get_flags();
+    reset_prof();
+    set_flags(1U | 4U); // RECORD_STACKFRAMES | PROFILE_CALLS (no stderr spam)
+    VK_CHECK((get_flags() & (1U | 4U)) == (1U | 4U));
+
+    uint64_t fake_cpu[34]{};
+    VK_CHECK(get_depth() == 0U);
+    fn_enter(fake_cpu, 0x400976b00ULL, "sub_00976b00");
+    VK_CHECK(get_depth() == 1U);
+    fn_exit(fake_cpu, 0x400976b00ULL, "sub_00976b00");
+    VK_CHECK(get_depth() == 0U);
+
+    struct ProfEntryLocal {
+        uint64_t fn_va;
+        const char *fn_name;
+        uint64_t call_count;
+        uint64_t total_inclusive_ns;
+        uint64_t total_exclusive_ns;
+        uint64_t max_ns;
+    };
+    ProfEntryLocal entries[8]{};
+    size_t n = get_entries(entries, 8);
+    VK_CHECK(n == 1U);
+    VK_CHECK(entries[0].fn_va == 0x400976b00ULL);
+    VK_CHECK(entries[0].call_count == 1U);
+    // Verify r54p3_debug_symbols.h demangled resolution works inside the ICD too
+    VK_CHECK(entries[0].fn_name != nullptr && std::strstr(entries[0].fn_name, "mali_vulkan_instrument_frame_end") != nullptr);
+
+    reset_prof();
+    set_flags(saved);
+    dlclose(h);
+    std::printf("[PASS] test_v36_icd_so_profiler_parity\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1275,5 +1472,7 @@ int main() {
     test_v33_csffw_and_stub_mt();
     test_v34_sidecar_registry_and_plugin_lowering();
     test_v35_csffw_multiqueue_sync_resume();
+    test_v36_csf_ring_wraparound();
+    test_v36_icd_so_profiler_parity();
     return 0;
 }

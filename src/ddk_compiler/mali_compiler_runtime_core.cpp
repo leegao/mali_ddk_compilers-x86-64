@@ -1,4 +1,3 @@
-#define AOT_SO_PROFILER_IMPLEMENTATION
 #include "mali_icd_internal.h"
 #include "mali_bionic_kbase_hooks.h"
 

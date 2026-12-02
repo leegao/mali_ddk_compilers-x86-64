@@ -72,6 +72,8 @@ public:
 
     bool forceFullIndirectDispatch() const override { return full_indirect_dispatch_; }
 
+    bool handlesCallInstrumentation() const override { return true; }
+
     std::string formatBlockLabel(uint64_t pc) const override;
 
     uint32_t entryReloadGprMask() const override { return 0x7FFFFFFFU; }

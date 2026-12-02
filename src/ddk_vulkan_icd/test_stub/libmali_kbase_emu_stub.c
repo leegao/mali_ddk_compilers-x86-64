@@ -39,13 +39,16 @@ typedef struct StubMapping {
 typedef struct StubCsfQueue {
     uint64_t gpu_va;
     uint32_t ring_size;
-    size_t extract_off;
-    size_t pending_end_off;
+    uint64_t extract_off;
+    uint64_t pending_end_off;
+    uint64_t active_slice_start_off;
+    uint64_t active_slice_end_off;
     uint64_t user_io_handle;
     void *user_io_ptr;
     struct csffw_emu_state csffw;
     bool csffw_inited;
     bool blocked_sync_wait;
+    bool uses_user_io_insert;
 } StubCsfQueue;
 
 typedef struct StubContext {
@@ -144,7 +147,10 @@ static StubCsfQueue *stub_register_queue(StubContext *ctx, uint64_t va, uint32_t
         existing->ring_size = rsz;
         existing->extract_off = 0;
         existing->pending_end_off = 0;
+        existing->active_slice_start_off = 0;
+        existing->active_slice_end_off = 0;
         existing->blocked_sync_wait = false;
+        existing->uses_user_io_insert = false;
         csffw_emu_state_init(&existing->csffw);
         existing->csffw_inited = true;
         return existing;
@@ -181,49 +187,95 @@ static void stub_accumulate_csf_stats(const MaliCsfExecStats *s) {
     atomic_fetch_add(&g_csf_sync_ops, s->sync_ops);
 }
 
-static bool stub_run_queue_once(StubContext *ctx, StubCsfQueue *q) {
+static void stub_add_csf_stats(MaliCsfExecStats *dst, const MaliCsfExecStats *src) {
+    if (!dst || !src) return;
+    dst->nonzero_words += src->nonzero_words;
+    dst->move48_ops += src->move48_ops;
+    dst->call_ops += src->call_ops;
+    dst->run_compute_ops += src->run_compute_ops;
+    dst->run_tiler_idvs_ops += src->run_tiler_idvs_ops;
+    dst->run_fragment_ops += src->run_fragment_ops;
+    dst->run_fullscreen_ops += src->run_fullscreen_ops;
+    dst->run_compute_indirect_ops += src->run_compute_indirect_ops;
+    dst->flush_cache_ops += src->flush_cache_ops;
+    dst->sync_ops += src->sync_ops;
+    dst->fault_ops += src->fault_ops;
+}
+
+static bool stub_run_queue_once(StubContext *ctx, StubCsfQueue *q, MaliCsfExecStats *out_stats) {
+    if (out_stats) memset(out_stats, 0, sizeof(*out_stats));
     if (!ctx || !q) return false;
     if (!q->blocked_sync_wait && q->pending_end_off <= q->extract_off) return false;
     if (!q->csffw_inited) {
         csffw_emu_state_init(&q->csffw);
         q->csffw_inited = true;
     }
-    memset(&q->csffw.stats, 0, sizeof(q->csffw.stats));
     csffw_emu_set_va_translator(&q->csffw, stub_translate_va, ctx);
     csffw_emu_set_gpu_run_hook(&q->csffw, g_custom_gpu_run_hook, g_custom_gpu_run_user);
     q->csffw.trace_enabled = stub_trace_enabled();
 
+    uint64_t rsz = q->ring_size ? (uint64_t)q->ring_size : 4096ULL;
     bool made_progress = false;
-    if (q->blocked_sync_wait) {
-        uint64_t prev_pc = q->csffw.cshwif_pc;
-        uint8_t prev_depth = q->csffw.csi_call_depth;
-        csffw_emu_resume_ring(&q->csffw, q->gpu_va + q->pending_end_off, 8192U);
-        made_progress = (q->csffw.csi_state != CSFFW_CSI_BLOCKED_SYNC_WAIT) ||
-                        (q->csffw.cshwif_pc != prev_pc) ||
-                        (q->csffw.csi_call_depth != prev_depth);
-    } else {
-        csffw_emu_execute_ring(&q->csffw,
-                               q->gpu_va + q->extract_off,
-                               q->pending_end_off - q->extract_off,
-                               8192U);
-        made_progress = (q->csffw.stats.nonzero_words > 0) ||
-                        (q->csffw.csi_state != CSFFW_CSI_BLOCKED_SYNC_WAIT);
-    }
 
-    if (q->csffw.csi_state == CSFFW_CSI_BLOCKED_SYNC_WAIT) {
-        q->blocked_sync_wait = true;
-        if (q->csffw.csi_call_depth == 0 &&
-            q->csffw.cshwif_pc >= q->gpu_va &&
-            q->csffw.cshwif_pc <= q->gpu_va + q->pending_end_off) {
-            q->extract_off = (size_t)(q->csffw.cshwif_pc - q->gpu_va);
+    for (uint32_t slice_iter = 0; slice_iter < 4U; ++slice_iter) {
+        if (!q->blocked_sync_wait && q->pending_end_off <= q->extract_off) break;
+        memset(&q->csffw.stats, 0, sizeof(q->csffw.stats));
+        bool slice_progress = false;
+
+        if (q->blocked_sync_wait) {
+            uint64_t wrap_base = (q->active_slice_start_off / rsz) * rsz;
+            uint64_t wrap_end = wrap_base + rsz;
+            if (q->pending_end_off > q->active_slice_end_off) {
+                uint64_t extended = (q->pending_end_off < wrap_end) ? q->pending_end_off : wrap_end;
+                if (extended > q->active_slice_end_off) {
+                    q->active_slice_end_off = extended;
+                }
+            }
+            uint64_t slice_end_va = q->gpu_va + (q->active_slice_end_off - wrap_base);
+            uint64_t prev_pc = q->csffw.cshwif_pc;
+            uint8_t prev_depth = q->csffw.csi_call_depth;
+            csffw_emu_resume_ring(&q->csffw, slice_end_va, 8192U);
+            slice_progress = (q->csffw.csi_state != CSFFW_CSI_BLOCKED_SYNC_WAIT) ||
+                             (q->csffw.cshwif_pc != prev_pc) ||
+                             (q->csffw.csi_call_depth != prev_depth);
+        } else {
+            uint64_t slice_start = q->extract_off;
+            uint64_t wrap_base = (slice_start / rsz) * rsz;
+            uint64_t wrap_end = wrap_base + rsz;
+            uint64_t slice_end = (q->pending_end_off < wrap_end) ? q->pending_end_off : wrap_end;
+            q->active_slice_start_off = slice_start;
+            q->active_slice_end_off = slice_end;
+            uint64_t slice_va = q->gpu_va + (slice_start - wrap_base);
+            size_t slice_len = (size_t)(slice_end - slice_start);
+            csffw_emu_execute_ring(&q->csffw, slice_va, slice_len, 8192U);
+            slice_progress = (q->csffw.stats.nonzero_words > 0) ||
+                             (q->csffw.csi_state != CSFFW_CSI_BLOCKED_SYNC_WAIT);
         }
-    } else {
+
+        if (slice_progress) made_progress = true;
+        stub_add_csf_stats(out_stats, &q->csffw.stats);
+        stub_accumulate_csf_stats(&q->csffw.stats);
+
+        if (q->csffw.csi_state == CSFFW_CSI_BLOCKED_SYNC_WAIT) {
+            q->blocked_sync_wait = true;
+            uint64_t wrap_base = (q->active_slice_start_off / rsz) * rsz;
+            uint64_t slice_start_va = q->gpu_va + (q->active_slice_start_off - wrap_base);
+            uint64_t slice_end_va = q->gpu_va + (q->active_slice_end_off - wrap_base);
+            if (q->csffw.csi_call_depth == 0 &&
+                q->csffw.cshwif_pc >= slice_start_va &&
+                q->csffw.cshwif_pc <= slice_end_va) {
+                q->extract_off = q->active_slice_start_off + (q->csffw.cshwif_pc - slice_start_va);
+            }
+            stub_update_queue_user_io_extract(q);
+            break;
+        }
+
         q->blocked_sync_wait = false;
-        q->extract_off = q->pending_end_off;
+        q->extract_off = q->active_slice_end_off;
+        stub_update_queue_user_io_extract(q);
+        if (!slice_progress) break;
     }
 
-    stub_update_queue_user_io_extract(q);
-    stub_accumulate_csf_stats(&q->csffw.stats);
     return made_progress;
 }
 
@@ -237,7 +289,7 @@ static bool stub_drain_runnable_queues(StubContext *ctx) {
             if (!q->blocked_sync_wait && q->pending_end_off <= q->extract_off) {
                 continue;
             }
-            if (stub_run_queue_once(ctx, q)) {
+            if (stub_run_queue_once(ctx, q, NULL)) {
                 pass_progress = true;
                 any_progress_overall = true;
             }
@@ -433,8 +485,17 @@ int mali_kbase_backend_ioctl(int fd, unsigned long req, void *arg) {
 static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg) {
     atomic_fetch_add(&g_ioctl_calls, 1);
     StubContext *ctx = lookup_ctx(fd);
-    if (!ctx || !arg) {
+    if (!ctx) {
         errno = EBADF;
+        return -1;
+    }
+    if (req == KBASE_IOCTL_CS_EVENT_SIGNAL) {
+        stub_drain_runnable_queues(ctx);
+        stub_push_csf_event(ctx);
+        return 0;
+    }
+    if (!arg) {
+        errno = EFAULT;
         return -1;
     }
 
@@ -696,41 +757,75 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
         uint64_t nonzero = 0;
         size_t check_len = 0;
         uint32_t q_ring_sz = q ? q->ring_size : ctx->csf_ring_size;
-        size_t scan_start = q ? (q->pending_end_off > q->extract_off ? q->pending_end_off : q->extract_off) : 0;
-        size_t new_end_off = scan_start;
+        uint64_t prev_end_off = q ? (q->pending_end_off > q->extract_off ? q->pending_end_off : q->extract_off) : 0ULL;
+        uint64_t new_end_off = prev_end_off;
+        uint64_t user_io_ins = 0ULL;
+        if (q && q->user_io_ptr) {
+            user_io_ins = __atomic_load_n(
+                (const uint64_t *)((const uint8_t *)q->user_io_ptr + CS_USER_IO_CS_INSERT_OFFSET),
+                __ATOMIC_ACQUIRE);
+            if (user_io_ins > 0ULL) {
+                q->uses_user_io_insert = true;
+            }
+        }
+        bool crossed_wrap = false;
         for (uint32_t m = 0; m < ctx->mapping_count; ++m) {
             if (ctx->mappings[m].gpu_va == target_va && ctx->mappings[m].host_ptr) {
                 const uint8_t *p = (const uint8_t *)ctx->mappings[m].host_ptr;
                 check_len = (q_ring_sz && q_ring_sz < ctx->mappings[m].size)
                                 ? q_ring_sz
                                 : ctx->mappings[m].size;
-                if (scan_start >= check_len && q && !q->blocked_sync_wait) {
-                    q->extract_off = 0;
-                    q->pending_end_off = 0;
-                    scan_start = 0;
-                    new_end_off = 0;
-                }
-                const uint64_t *w64 = (const uint64_t *)p;
-                size_t total_words = check_len / 8U;
-                size_t first_word = scan_start / 8U;
-                size_t last_nz_word = first_word;
-                for (size_t wi = first_word; wi < total_words; ++wi) {
-                    if (w64[wi] != 0ULL) {
-                        last_nz_word = wi + 1U;
+                if (q && q->uses_user_io_insert) {
+                    if (user_io_ins > prev_end_off) {
+                        uint64_t in_flight = user_io_ins - q->extract_off;
+                        if (in_flight > (uint64_t)check_len) {
+                            if (stub_trace_enabled()) {
+                                fprintf(stderr,
+                                        "[kbase_emu_stub] WARN: CS_INSERT overflow va=0x%llx ins=0x%llx extract=0x%llx ring=0x%zx\n",
+                                        (unsigned long long)target_va, (unsigned long long)user_io_ins,
+                                        (unsigned long long)q->extract_off, check_len);
+                            }
+                            new_end_off = q->extract_off + (uint64_t)check_len;
+                        } else {
+                            new_end_off = user_io_ins;
+                        }
+                        if (check_len > 0U) {
+                            crossed_wrap = ((prev_end_off / (uint64_t)check_len) !=
+                                            ((new_end_off - 1ULL) / (uint64_t)check_len));
+                            uint64_t cur = prev_end_off;
+                            while (cur < new_end_off) {
+                                size_t off = (size_t)(cur % (uint64_t)check_len);
+                                size_t chunk = (size_t)(new_end_off - cur);
+                                if (off + chunk > check_len) chunk = check_len - off;
+                                for (size_t b = 0; b < chunk; ++b) {
+                                    if (p[off + b] != 0) nonzero++;
+                                }
+                                cur += chunk;
+                            }
+                        }
                     }
-                }
-                if (last_nz_word > first_word) {
-                    new_end_off = last_nz_word * 8U;
-                    for (size_t b = scan_start; b < new_end_off; ++b) {
-                        if (p[b] != 0) nonzero++;
+                } else {
+                    size_t scan_start = (size_t)prev_end_off;
+                    if (scan_start >= check_len && q && !q->blocked_sync_wait) {
+                        q->extract_off = 0;
+                        q->pending_end_off = 0;
+                        scan_start = 0;
+                        new_end_off = 0;
                     }
-                }
-                if (q && q->user_io_ptr) {
-                    uint64_t ins = __atomic_load_n(
-                        (const uint64_t *)((const uint8_t *)q->user_io_ptr + CS_USER_IO_CS_INSERT_OFFSET),
-                        __ATOMIC_ACQUIRE);
-                    if (ins > new_end_off && ins <= check_len) {
-                        new_end_off = (size_t)ins;
+                    const uint64_t *w64 = (const uint64_t *)p;
+                    size_t total_words = check_len / 8U;
+                    size_t first_word = scan_start / 8U;
+                    size_t last_nz_word = first_word;
+                    for (size_t wi = first_word; wi < total_words; ++wi) {
+                        if (w64[wi] != 0ULL) {
+                            last_nz_word = wi + 1U;
+                        }
+                    }
+                    if (last_nz_word > first_word) {
+                        new_end_off = (uint64_t)(last_nz_word * 8U);
+                        for (size_t b = scan_start; b < (size_t)new_end_off; ++b) {
+                            if (p[b] != 0) nonzero++;
+                        }
                     }
                 }
                 break;
@@ -746,8 +841,7 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
                 atomic_fetch_add(&g_csf_non_empty_kicks, 1);
                 atomic_store(&g_last_csf_ring_nonzero_bytes, nonzero);
             }
-            stub_run_queue_once(ctx, q);
-            kicked_stats = q->csffw.stats;
+            stub_run_queue_once(ctx, q, &kicked_stats);
             stub_drain_runnable_queues(ctx);
         }
         stub_push_csf_event(ctx);
@@ -755,7 +849,7 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
             fprintf(stderr,
                     "[kbase_emu_stub] CS_QUEUE_KICK(fd=%d, va=0x%llx, nonzero=%llu, words=%llu, "
                     "move48=%llu, call=%llu, compute=%llu, idvs=%llu, frag=%llu, flush=%llu, sync=%llu, "
-                    "blocked=%d, extract=0x%zx/0x%zx) total_kicks=%llu\n",
+                    "blocked=%d, wrap=%d, ins=0x%llx, extract=0x%llx/0x%llx) total_kicks=%llu\n",
                     fd, (unsigned long long)target_va, (unsigned long long)nonzero,
                     (unsigned long long)kicked_stats.nonzero_words,
                     (unsigned long long)kicked_stats.move48_ops,
@@ -766,8 +860,10 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
                     (unsigned long long)kicked_stats.flush_cache_ops,
                     (unsigned long long)kicked_stats.sync_ops,
                     q ? (int)q->blocked_sync_wait : 0,
-                    q ? q->extract_off : 0U,
-                    q ? q->pending_end_off : 0U,
+                    crossed_wrap ? 1 : 0,
+                    (unsigned long long)user_io_ins,
+                    q ? (unsigned long long)q->extract_off : 0ULL,
+                    q ? (unsigned long long)q->pending_end_off : 0ULL,
                     (unsigned long long)atomic_load(&g_csf_kicks));
         }
         return 0;
