@@ -1,8 +1,8 @@
-// UltraTears LLVM C++ Pass Builder Utilities (src/horizon2llvm/passes_llvm_utils.hpp)
+// bionic2llvm LLVM C++ Pass Builder Utilities (src/bionic2llvm/lowering/passes_llvm_utils.hpp)
 //
 // Provides direct `llvm::IRBuilder<llvm::NoFolder>`, `llvm::Instruction`, `llvm::SwitchInst`,
 // `llvm::AllocaInst`, `llvm::CallInst`, `llvm::LoadInst`, `llvm::StoreInst`, `llvm::ICmpInst`,
-// and `llvm::FCmpInst` helpers used across all 23 UltraTears optimization and lowering passes.
+// and `llvm::FCmpInst` helpers used across bionic2llvm optimization and lowering passes.
 #pragma once
 
 #include "llvm_ir.hpp"

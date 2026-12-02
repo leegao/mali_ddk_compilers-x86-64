@@ -1,9 +1,7 @@
 #pragma once
-// ============================================================================
 // valhall_spirv_lifter.h
 // Valhall (v9/v10/v11) 64-bit ISA & Bifrost (v7) 128-bit Clause ISA Disassembler
 // and SPIR-V 1.3 Translator (Compute, Vertex, and Fragment Pipelines)
-// ============================================================================
 #include "mali_csf_uapi_types.h"
 #include <cstdint>
 #include <cstddef>

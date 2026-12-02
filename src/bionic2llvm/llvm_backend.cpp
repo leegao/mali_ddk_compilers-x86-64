@@ -1,4 +1,4 @@
-// Unified Horizon2LLVM Static LLVM-21 Backend Bridge Implementation (src/aot/horizon2llvm/llvm_backend.cpp)
+// Unified bionic2llvm Static LLVM-21 Backend Bridge Implementation (src/bionic2llvm/llvm_backend.cpp)
 //
 // Directly calls LLVM-21 C APIs (statically linked from third_party/prebuilts/llvm-21).
 
@@ -185,7 +185,7 @@ BackendResult process_module(
     try {
         std::string opt_ll;
         LibLLVM::instance().process_ir(
-            ir_text, "horizon2llvm_module", verify, opt_pipeline,
+            ir_text, "bionic2llvm_module", verify, opt_pipeline,
             (!out_ll_path.empty() ? &opt_ll : nullptr),
             out_bc_path, out_obj_path, target_triple, "generic");
         if (!out_ll_path.empty() && !opt_ll.empty()) {

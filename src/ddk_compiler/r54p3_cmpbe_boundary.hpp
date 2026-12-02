@@ -1,10 +1,8 @@
 #pragma once
-// ============================================================================
 // r54p3_cmpbe_boundary.hpp
 // Exact Decompiled Shader Compiler Interface Boundary of r54p3-00eac0-6eda07
 // Stopping at `cmpbe_v2_compile_multiple_shaders` (RVA 0x01c9ecb0) and its
 // 21-instruction single-stage wrapper `cmpbe_v2_compile_single_shader` (RVA 0x01c9ec50).
-// ============================================================================
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
@@ -228,11 +226,9 @@ inline CmpbeStatus defaultCmpbeV2CompileMultipleShaders(
     return CMPBE_SUCCESS;
 }
 
-// ============================================================================
 // RVA 0x01c9ecb0: cmpbe_v2_compile_multiple_shaders
 // Exact shader compilation boundary requested by user. Delegates to external
 // compiler hook if registered, or uses defaultCmpbeV2CompileMultipleShaders.
-// ============================================================================
 inline CmpbeStatus cmpbe_v2_compile_multiple_shaders(
     CmpbeV2Context*                   ctx,
     uint32_t                          shader_count,
@@ -256,7 +252,6 @@ inline CmpbeStatus cmpbe_v2_compile_multiple_shaders(
         compile_flags_1, out_error_logs, out_results);
 }
 
-// ============================================================================
 // RVA 0x01c9ec50: cmpbe_v2_compile_single_shader
 // Exact decompilation of the 21-instruction wrapper at 0x01c9ec50..0x01c9eca4:
 //   0x01c9ec68: str x1, [sp, #0x40]    // options_ptr_array[0] = options
@@ -265,7 +260,6 @@ inline CmpbeStatus cmpbe_v2_compile_multiple_shaders(
 //   0x01c9ec74: stp x7, x8, [sp, #0x0] // [sp+0x00]=out_err_log, [sp+0x10]=out_result
 //   0x01c9ec8c: mov w1, #1             // shader_count = 1
 //   0x01c9ec94: bl  0x01c9ecb0         // cmpbe_v2_compile_multiple_shaders
-// ============================================================================
 inline CmpbeStatus cmpbe_v2_compile_single_shader(
     CmpbeV2Context*                ctx,
     const CmpbeV2Options*          options,

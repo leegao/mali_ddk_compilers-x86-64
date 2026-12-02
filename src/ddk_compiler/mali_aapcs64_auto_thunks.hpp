@@ -1,7 +1,5 @@
 #pragma once
-// ============================================================================
 // Function-Signature & Arity Template-Metaprogrammed SysV x86-64 <-> AAPCS64 ABI
-// ============================================================================
 // Provides both:
 //   1. `Aapcs64FnTraits<FnSig>` / `Aapcs64Invoker<FnSig>` / `callAapcs64AutoThunk<FnSig>`:
 //      Introspects a Vulkan C function prototype `Ret(Args...)` or function
@@ -20,7 +18,6 @@
 //   - Void return (`std::is_void_v<Ret>`) emits zero return-value unmarshaling.
 //   - RAII `Aapcs64StackFrameGuard` saves/restores `x19..x30` and `sp` and
 //     guarantees `cpu.x[29] == cpu.sp` before every lifted call.
-// ============================================================================
 
 #include <cstdint>
 #include <cstring>

@@ -698,6 +698,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
         const LifterConfig env_cfg = LifterConfig::fromEnvironment();
         bool instrumentCalls = env_cfg.instrument_calls;
         bool emitLlOnly = false;
+        bool emitBcOnly = false;
         bool keep_ll = env_cfg.keep_ll;
         size_t jobs = env_cfg.jobs;
         for (int i = 4; i < argc; ++i) {
@@ -724,6 +725,9 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 if (parsed >= 1) jobs = parsed;
             } else if (std::strcmp(argv[i], "--emit-ll-only") == 0) {
                 emitLlOnly = true;
+            } else if (std::strcmp(argv[i], "--emit-bc-only") == 0) {
+                emitLlOnly = true;
+                emitBcOnly = true;
             } else if (std::strcmp(argv[i], "--dump-ll") == 0) {
                 keep_ll = true;
             } else if (std::strncmp(argv[i], "--jobs=", 7) == 0) {
@@ -836,6 +840,37 @@ int mali_llvm_passes_main(int argc, char **argv) {
                                emitLlOnly ? chunkUnopt.c_str() : chunkObj.c_str());
                         std::fflush(stdout);
 
+                        if (emitBcOnly) {
+                            std::string chunkBc = outDir + "/" + cfg.prefix + "_" + tag + "_unopt.bc";
+                            LLVMMemoryBufferRef memBuf = nullptr;
+                            char *errMsg = nullptr;
+                            if (LLVMCreateMemoryBufferWithContentsOfFile(chunkUnopt.c_str(), &memBuf, &errMsg) != 0) {
+                                fprintf(stderr, "Error reading %s for bitcode: %s\n", chunkUnopt.c_str(), errMsg ? errMsg : "unknown");
+                                if (errMsg) LLVMDisposeMessage(errMsg);
+                                wrc = 1;
+                                return;
+                            }
+                            LLVMContextRef C = LLVMContextCreate();
+                            LLVMModuleRef M = nullptr;
+                            if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
+                                fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", tag.c_str(), errMsg ? errMsg : "unknown");
+                                if (errMsg) LLVMDisposeMessage(errMsg);
+                                LLVMContextDispose(C);
+                                wrc = 1;
+                                return;
+                            }
+                            int bwrc = LLVMWriteBitcodeToFile(M, chunkBc.c_str());
+                            LLVMDisposeModule(M);
+                            LLVMContextDispose(C);
+                            if (bwrc != 0) {
+                                fprintf(stderr, "Error writing bitcode %s\n", chunkBc.c_str());
+                                wrc = 1;
+                                return;
+                            }
+                            if (!keep_ll) std::remove(chunkUnopt.c_str());
+                            ll_out.push_back(chunkBc);
+                            return;
+                        }
                         if (emitLlOnly) {
                             ll_out.push_back(chunkUnopt);
                             return;

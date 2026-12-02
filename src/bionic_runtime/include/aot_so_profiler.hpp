@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "runtime_config.hpp"
 #include <ctime>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -159,52 +160,25 @@ static inline uint64_t monotonic_ns() {
     return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
 }
 
-static inline bool env_flag_on(const char* name) {
-    const char* v = std::getenv(name);
-    return v && v[0] && std::strcmp(v, "0") != 0 && std::strcmp(v, "false") != 0;
-}
-
 static inline void ensure_env_initialized() {
     if (__builtin_expect(g_so_env_checked, 1)) return;
     g_so_env_checked = true;
-    uint32_t flags = 0;
-    const char* raw_mask = std::getenv("AOT_SO_DEBUG_FLAGS");
-    if (!raw_mask || !raw_mask[0]) raw_mask = std::getenv("MALI_SO_DEBUG_FLAGS");
-    if (raw_mask && raw_mask[0]) {
-        flags |= static_cast<uint32_t>(std::strtoul(raw_mask, nullptr, 0)) & 0x7U;
+    const mali_bionic::RuntimeConfig cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+    uint32_t flags = cfg.so_debug_flags;
+    if (cfg.so_profile_top_n > 0) {
+        g_so_profile_top_n = cfg.so_profile_top_n;
     }
-    if (env_flag_on("AOT_SO_STACK_TRACE") || env_flag_on("AOT_SO_RECORD_STACKFRAMES") ||
-        env_flag_on("MALI_SO_RECORD_STACKFRAMES") || env_flag_on("MALI_LIFTED_RECORD_STACKFRAMES")) {
-        flags |= AOT_SO_DEBUG_RECORD_STACKFRAMES;
-    }
-    if (env_flag_on("AOT_SO_TRACE_CALLS") || env_flag_on("MALI_SO_TRACE_CALLS") ||
-        env_flag_on("MALI_LIFTED_TRACE_CALLS")) {
-        flags |= (AOT_SO_DEBUG_RECORD_STACKFRAMES | AOT_SO_DEBUG_TRACE_CALLS);
-    }
-    if (env_flag_on("AOT_SO_PROFILE_CALLS") || env_flag_on("MALI_SO_PROFILE_CALLS") ||
-        env_flag_on("MALI_LIFTED_PROFILE_CALLS")) {
-        flags |= (AOT_SO_DEBUG_RECORD_STACKFRAMES | AOT_SO_DEBUG_PROFILE_CALLS);
-    }
-    const char* top_n_env = std::getenv("AOT_SO_PROFILE_TOP_N");
-    if (!top_n_env || !top_n_env[0]) top_n_env = std::getenv("MALI_SO_PROFILE_TOP_N");
-    if (top_n_env && top_n_env[0]) {
-        g_so_profile_top_n = static_cast<size_t>(std::strtoull(top_n_env, nullptr, 0));
-        if (g_so_profile_top_n > 0) {
-            flags |= (AOT_SO_DEBUG_RECORD_STACKFRAMES | AOT_SO_DEBUG_PROFILE_CALLS);
-        }
-    }
-    if (env_flag_on("MALI_SO_TRACE_STD") || env_flag_on("AOT_SO_TRACE_STD")) {
+    if (cfg.so_trace_std) {
         g_so_trace_std = true;
     }
-    if (env_flag_on("AOT_SO_RING") || env_flag_on("MALI_SO_RING")) {
+    if (cfg.so_ring_enabled) {
         g_so_ring_enabled = true;
     }
-    if (env_flag_on("AOT_SO_NO_RING") || env_flag_on("MALI_SO_NO_RING")) {
+    if (cfg.so_ring_explicit_disable) {
         g_so_ring_enabled = false;
     }
-    const char* bb_env = std::getenv("AOT_SO_TRACE_BB");
-    if (!bb_env || !bb_env[0]) bb_env = std::getenv("MALI_SO_TRACE_BB");
-    if (bb_env && bb_env[0] && std::strcmp(bb_env, "0") != 0 && std::strcmp(bb_env, "false") != 0) {
+    if (!cfg.so_trace_bb.empty()) {
+        const char* bb_env = cfg.so_trace_bb.c_str();
         if (std::strcmp(bb_env, "all") == 0 || std::strcmp(bb_env, "*") == 0) {
             g_so_bb_trace_all = true;
             g_aot_so_trace_bb_target = ~0ULL;
@@ -263,7 +237,7 @@ __attribute__((constructor)) static void aot_so_profiler_ctor(void) {
 }
 
 __attribute__((destructor)) static void aot_so_profiler_dtor(void) {
-    if (aot_so_prof_detail::env_flag_on("AOT_SO_TRACE_BB_DUMP_EXIT")) {
+    if (mali_bionic::RuntimeConfig::envFlagOn("AOT_SO_TRACE_BB_DUMP_EXIT")) {
         aot_so_dump_bb_ring(stderr);
     }
 }

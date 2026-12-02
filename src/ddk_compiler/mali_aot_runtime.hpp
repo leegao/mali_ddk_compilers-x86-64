@@ -484,18 +484,14 @@ int __mali_bionic_pthread_create(uint64_t thread_out_va, uint64_t attr_va, uint6
 int __mali_bionic_pthread_join(uint64_t thread_val, uint64_t retval_out_va);
 int __mali_bionic_pthread_detach(uint64_t thread_val);
 }
-// ============================================================================
 // Section 4: Vulkan C ABI Types & ICD Dispatchable Objects
-// ============================================================================
 // Standard Vulkan C ABI structs are provided by <vulkan/vulkan.h>.
 static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
               "VkPhysicalDeviceProperties::limits must be at byte offset 296 (matching Vulkan C ABI)");
 static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
               "VkPhysicalDeviceProperties must be 824 bytes (matching Vulkan C ABI)");
 
-// ============================================================================
 // -8 Byte Offset Handle Sidecar Mechanism for Native r54p3_lifted.o Handles
-// ============================================================================
 // Every dispatchable handle allocated by r54p3_lifted.o through our
 // VkAllocationCallbacks prefix allocator has 64 bytes reserved immediately
 // before `handle` with ((uintptr_t)handle & 0xFFFULL) >= 64 (for align <= 2048):

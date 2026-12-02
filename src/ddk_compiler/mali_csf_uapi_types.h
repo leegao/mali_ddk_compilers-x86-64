@@ -1,10 +1,8 @@
 #pragma once
-// ============================================================================
 // mali_csf_uapi_types.h
 // Mali /dev/mali0 (kbase CSF & Job Manager) + /dev/dma_heap UAPI extensions
 // and Framebuffer (MFBD) / GPU Profile types for r54p3_vulkan_icd.
 // Authoritative kbase UAPI constants & ioctl structs come from mali_kbase_uapi.h.
-// ============================================================================
 #include <cstdint>
 #include <cstddef>
 #include "mali_kbase_uapi.h"
@@ -13,9 +11,7 @@
 extern "C" {
 #endif
 
-// ============================================================================
 // Section 1: Mali /dev/mali0 (kbase CSF) ICD Convenience Aliases & Ring Offsets
-// ============================================================================
 static constexpr uint64_t KBASE_PAGE_SHIFT = 12ULL;
 static constexpr uint64_t KBASE_PAGE_SIZE  = 4096ULL;
 
@@ -90,11 +86,9 @@ typedef struct kbase_ioctl_kcpu_queue_delete   KbaseIoctlKcpuQueueDelete;
 typedef struct kbase_ioctl_kcpu_queue_enqueue  KbaseIoctlKcpuQueueEnqueue;
 
 
-// ============================================================================
 // Section 1B: Mali /dev/mali0 Job Manager (JM) UAPI & Job Descriptor Structures
 //             (from gpu.zip: mali_kbase_jm_ioctl.h, mali_base_jm_kernel.h &
 //              Archive.zip: kbase_kmod.c, decode_jm.c, v7.xml, v9.xml)
-// ============================================================================
 static constexpr uint32_t BASE_JD_EVENT_DONE     = 0x01U;
 static constexpr uint32_t BASE_JD_EVENT_ERR_MASK = 0x40U;
 
@@ -171,9 +165,7 @@ struct MaliJmJobHeader {
     uint64_t next;                   // +0x18: GPU VA of next Job Descriptor in chain (or 0)
 };
 
-// ============================================================================
 // Section 2: Valhall (Mali-G615) 64-Bit ISA OBJC -> SPIR-V 1.3 Translator
-// ============================================================================
 // Matches panfrost/compiler/bifrost/valhall/ISA.xml & kraid/isa-v9-v14.xml:
 //   - Every Valhall instruction is a 64-bit word:
 //     * bits[7:0]   = src0 (0x00..0x3F = r0..r63, 0x80..0xBF = u0..u63, 0xC0..0xDF = va_immediates[0..31])
@@ -186,9 +178,7 @@ struct MaliJmJobHeader {
 //     * bits[62:59] = flow control (0=none, 1=wait0, 2=wait1, 7=wait012, 10=reconverge, 15=end)
 
 
-// ============================================================================
 // Section 1C: /dev/dma_heap/system WSI Allocation & KBASE_IOCTL_MEM_IMPORT
-// ============================================================================
 static constexpr uint32_t DMA_HEAP_IOCTL_ALLOC              = 0xc0184800U;
 
 struct DmaHeapAllocationData {
@@ -198,10 +188,8 @@ struct DmaHeapAllocationData {
     uint64_t heap_flags;
 };
 
-// ============================================================================
 // Section 1D: Multi-Target Framebuffer Descriptor (MFBD)
 // Matches panfrost/genxml/v9.xml (Valhall) & v7.xml (Bifrost) MFBD layout
-// ============================================================================
 static constexpr uint32_t MALI_MFBD_MAGIC = 0x4D464244U; // 'MFBD'
 
 struct MaliMfbdDescriptor {

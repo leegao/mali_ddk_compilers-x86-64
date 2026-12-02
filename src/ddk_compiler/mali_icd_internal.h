@@ -1,11 +1,8 @@
-// ============================================================================
 // src/aot/src/mali_icd_internal.h
 // Shared internal structures, global resource maps (g_icd_mutex, g_buffers,
 // g_images), and AOT runtime state for the modular Mali AOT Vulkan ICD.
-// ============================================================================
 #pragma once
 
-// ============================================================================
 // mali_vulkan_icd.cpp
 // Full x86-64 Khronos Vulkan ICD (libr54p3_vulkan_icd.so) that:
 //   1. Loads the AOT-translated 64-bit ARM64 Mali driver (e.g. r54p3, r49p1, r26p0)
@@ -19,7 +16,6 @@
 //   4. Emulates the Mali hardware layer (/dev/mali0 + /dev/dma_heap + CSF/JM +
 //      Valhall/Bifrost OBJC -> SPIR-V 1.3) via mali0_emu on either Mesa
 //      llvmpipe or the host Vulkan driver.
-// ============================================================================
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -62,9 +58,7 @@
 bool mali_icd_log_enabled();
 void mali_icd_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void mali_aot_icd_onload();
-// ============================================================================
 // Section 1: AOT ARM64 Runtime State & Imported Symbols from mali_mbs2_aot.o
-// ============================================================================
 static constexpr uint64_t IMAGE_BASE = 0x400000000ULL;
 static constexpr uint64_t HLE_MALLOC_MAGIC   = 0xF000FFF0ULL;
 static constexpr uint64_t HLE_TLSDESC_MAGIC  = 0xF000FFF4ULL;
@@ -189,9 +183,7 @@ extern "C" {
     __attribute__((weak)) void aot_indirect_dispatch(AOTCPUState* /*cpu*/, uint64_t /*target_va*/) {}
 }
 
-// ============================================================================
 // Section 2: Bionic AAPCS64 Bridges & /dev/mali0 (mali0_emu) Hooks
-// ============================================================================
 struct AAPCS64VaList {
     uint64_t stack;
     uint64_t gr_top;
@@ -316,9 +308,7 @@ extern "C" void libcpp_indirect_dispatch(AOTCPUState* cpu, uint64_t target_va);
 extern "C" void libcpp_run_dt_init_array(AOTCPUState* cpu);
 extern "C" void mali_init_plt_tables();
 extern "C" uint64_t mali_resolve_glob_dat_symbol(const char* sym_name, int64_t addend);
-// ============================================================================
 // Section 3: ELF64 Image Mapper & AOT Driver Context Manager
-// ============================================================================
 
 #include "mali_guest_image_mapper.hpp"
 #include "mali_aot_runtime.hpp"

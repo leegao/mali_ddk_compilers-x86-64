@@ -1,8 +1,8 @@
 // Shared AArch64 ISA Bit-Decoding, Immediate Expansion & Atomic/SIMD Classifiers
-// (src/aot/horizon2llvm/aarch64/aarch64_isa_common.hpp)
+// (src/bionic2llvm/aarch64/aarch64_isa_common.hpp)
 //
 // Shared across:
-//   - `src/aot/horizon2llvm/aarch64/aarch64_lifter.hpp` / `aarch64_lifter.cpp`
+//   - `src/bionic2llvm/aarch64/aarch64_lifter.hpp` / `aarch64_lifter.cpp`
 //   - `src/aot/src/mali_llvm_passes.cpp`
 #pragma once
 

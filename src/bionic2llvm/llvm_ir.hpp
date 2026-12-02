@@ -1,4 +1,4 @@
-// UltraTears LLVM IR Infrastructure (src/horizon2llvm/llvm_ir.hpp)
+// bionic2llvm LLVM IR Infrastructure (src/bionic2llvm/llvm_ir.hpp)
 //
 // Thin API layer on top of LLVM 21 (`llvm::LLVMContext`, `llvm::Module`, `llvm::Function`,
 // `llvm::BasicBlock`, `llvm::Instruction`, `llvm::Value`, and `llvm::IRBuilder<llvm::NoFolder>`)

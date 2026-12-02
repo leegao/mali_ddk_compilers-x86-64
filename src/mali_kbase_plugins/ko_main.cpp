@@ -1,6 +1,6 @@
 // Split-out Kernel Module (.ko ET_REL) Lifter & Native Object Recompiler CLI.
 //
-// Preserves the exact `panthor2kbase` `horizon2llvm --lift-ko / --lift-ko-dual /
+// Preserves the exact `panthor2kbase` `bionic2llvm --lift-ko / --lift-ko-dual /
 // --lift-ko-single` CLI and kernel runtime backend ABI (`struct LiftedKbaseCPU`,
 // `lifted_kbase_ko.h`, `lifted_kbase_ko.c`, `lifted_kbase_ko.ll`, `.o`) while
 // sharing `bionic2llvm`'s unified `llvm_ir`, `lowering/`, and `llvm_backend` stack.

@@ -1,4 +1,4 @@
-// UltraTears LLVM Pass Implementation: Pass 11 - GuestStackAndAlignmentPass (src/horizon2llvm/lowering/pass_guest_stack_alignment.cpp)
+// bionic2llvm Pass Implementation: Pass 11 - GuestStackAndAlignmentPass (src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp)
 //
 // Uses LLVM 21 C++ APIs (`llvm::IRBuilder<llvm::NoFolder>`, `llvm::Module`, `llvm::Function`,
 // `llvm::BasicBlock`, `llvm::Instruction`) via `PassLLVMBuilder`.

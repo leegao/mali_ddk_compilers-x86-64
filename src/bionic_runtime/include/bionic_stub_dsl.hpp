@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include "runtime_config.hpp"
 #include <utility>
 #include <vector>
 
@@ -179,9 +180,7 @@ public:
     }
 
     static bool traceEnabled() {
-        const char *e1 = std::getenv("MALI_BIONIC_STUB_TRACE");
-        const char *e2 = std::getenv("MALI_KBASE_STUB_TRACE");
-        return (e1 && e1[0] == '1') || (e2 && e2[0] == '1');
+        return RuntimeConfig::fromEnvironment().stub_trace;
     }
 
     /** Returns the process-wide default Bionic stub registry populated by `src/bionic_runtime/`. */

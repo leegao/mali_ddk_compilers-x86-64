@@ -49,8 +49,8 @@ int main(int argc, char** argv) {
 
     std::printf("bionic2llvm (Generic AArch64-Bionic -> LLVM IR -> x86-64 Lifter Core)\n"
                 "Usage:\n"
-                "  %s --lift-so <guest.so> <out_dir> [--plugin <ddk_compiler|ddk_vulkan_icd>] [--emit-ll-only] [--verify-jtables] [-j N]\n"
-                "  %s --lift-libcpp <libc++_shared.so> <out_dir> [--emit-ll-only] [-j N]\n"
+                "  %s --lift-so <guest.so> <out_dir> [--plugin <ddk_compiler|ddk_vulkan_icd>] [--emit-ll-only|--emit-bc-only] [--verify-jtables] [-j N]\n"
+                "  %s --lift-libcpp <libc++_shared.so> <out_dir> [--emit-ll-only|--emit-bc-only] [-j N]\n"
                 "  %s --dump-fn <libGLES_mali.so> <rva> [--asm-only] [--ir-only] [--opt]\n"
                 "  %s --verify-jtables <libGLES_mali.so> [--seed-file <file>] [--closure-mode minimal|full]\n"
                 "  %s --compile-ll-dir <manifest.txt> <out.o> [-j N]\n"

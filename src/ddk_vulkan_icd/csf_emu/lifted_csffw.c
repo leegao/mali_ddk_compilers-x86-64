@@ -459,12 +459,24 @@ enum csffw_opcode_ret lifted_csffw_dispatch_opcode(
             return csffw_raise_invalid_insn_fault(st);
         if (is_64) {
             uint64_t v = csffw_read_reg64(st, val_reg);
-            if (is_add) __atomic_fetch_add((uint64_t *)host_p, v, __ATOMIC_RELEASE);
-            else __atomic_store_n((uint64_t *)host_p, v, __ATOMIC_RELEASE);
+            uint64_t after = is_add
+                ? (__atomic_fetch_add((uint64_t *)host_p, v, __ATOMIC_RELEASE) + v)
+                : (__atomic_store_n((uint64_t *)host_p, v, __ATOMIC_RELEASE), v);
+            if (st->trace_enabled) {
+                fprintf(stderr, "  [csf_sync] %s va=0x%llx val=%llu -> now=%llu\n",
+                        is_add ? "SYNC_ADD64" : "SYNC_SET64",
+                        (unsigned long long)sync_va, (unsigned long long)v, (unsigned long long)after);
+            }
         } else {
             uint32_t v = st->cshwif_regs[val_reg];
-            if (is_add) __atomic_fetch_add((uint32_t *)host_p, v, __ATOMIC_RELEASE);
-            else __atomic_store_n((uint32_t *)host_p, v, __ATOMIC_RELEASE);
+            uint32_t after = is_add
+                ? (__atomic_fetch_add((uint32_t *)host_p, v, __ATOMIC_RELEASE) + v)
+                : (__atomic_store_n((uint32_t *)host_p, v, __ATOMIC_RELEASE), v);
+            if (st->trace_enabled) {
+                fprintf(stderr, "  [csf_sync] %s va=0x%llx val=%u -> now=%u\n",
+                        is_add ? "SYNC_ADD32" : "SYNC_SET32",
+                        (unsigned long long)sync_va, v, after);
+            }
         }
         return CSFFW_OP_RET_COMPLETED;
     }
@@ -501,6 +513,16 @@ enum csffw_opcode_ret lifted_csffw_dispatch_opcode(
             satisfied = (cond == 0U) ? (cur <= ref) : (cond == 1U) ? (cur > ref) : (cur >= ref);
         }
         if (!satisfied) {
+            if (st->trace_enabled) {
+                uint64_t cur_dbg = is_64 ? __atomic_load_n((const uint64_t *)host_p, __ATOMIC_RELAXED)
+                                         : (uint64_t)__atomic_load_n((const uint32_t *)host_p, __ATOMIC_RELAXED);
+                uint64_t ref_dbg = is_64 ? csffw_read_reg64(st, val_reg)
+                                         : (uint64_t)st->cshwif_regs[val_reg];
+                fprintf(stderr, "  [csf_sync] %s BLOCKED va=0x%llx cur=%llu ref=%llu cond=%u pc=0x%llx\n",
+                        is_64 ? "SYNC_WAIT64" : "SYNC_WAIT32",
+                        (unsigned long long)sync_va, (unsigned long long)cur_dbg,
+                        (unsigned long long)ref_dbg, cond, (unsigned long long)st->cshwif_pc);
+            }
             st->csi_state = CSFFW_CSI_BLOCKED_SYNC_WAIT;
             return CSFFW_OP_RET_BLOCKED_DEFERRED;
         }
@@ -610,16 +632,9 @@ enum csffw_opcode_ret lifted_csffw_dispatch_opcode(
     }
 }
 
-void csffw_emu_execute_ring(struct csffw_emu_state *st,
-                            uint64_t ring_gpu_va,
-                            size_t ring_bytes,
-                            size_t max_instructions) {
-    if (!st || !ring_gpu_va || ring_bytes < 8U) return;
+static void csffw_emu_run_loop(struct csffw_emu_state *st, size_t max_instructions) {
+    if (!st) return;
     if (max_instructions == 0) max_instructions = 8192U;
-
-    st->cshwif_pc = ring_gpu_va;
-    st->cshwif_end_pc = ring_gpu_va + (ring_bytes & ~7ULL);
-    st->csi_call_depth = 0;
 
     size_t executed = 0;
     while (executed < max_instructions) {
@@ -673,4 +688,36 @@ void csffw_emu_execute_ring(struct csffw_emu_state *st,
         }
         st->cshwif_pc += 8ULL;
     }
+}
+
+
+void csffw_emu_execute_ring(struct csffw_emu_state *st,
+                            uint64_t ring_gpu_va,
+                            size_t ring_bytes,
+                            size_t max_instructions) {
+    if (!st || !ring_gpu_va || ring_bytes < 8U) return;
+    st->csi_state = CSFFW_CSI_RUNNABLE;
+    st->cshwif_pc = ring_gpu_va;
+    st->cshwif_end_pc = ring_gpu_va + (ring_bytes & ~7ULL);
+    st->csi_call_depth = 0;
+    csffw_emu_run_loop(st, max_instructions);
+}
+
+void csffw_emu_resume_ring(struct csffw_emu_state *st,
+                           uint64_t new_top_end_pc,
+                           size_t max_instructions) {
+    if (!st || st->csi_state != CSFFW_CSI_BLOCKED_SYNC_WAIT) return;
+    if (new_top_end_pc != 0ULL) {
+        if (st->csi_call_depth == 0) {
+            if (new_top_end_pc > st->cshwif_end_pc) {
+                st->cshwif_end_pc = new_top_end_pc;
+            }
+        } else {
+            if (new_top_end_pc > st->call_stack_end[0]) {
+                st->call_stack_end[0] = new_top_end_pc;
+            }
+        }
+    }
+    st->csi_state = CSFFW_CSI_RUNNABLE;
+    csffw_emu_run_loop(st, max_instructions);
 }

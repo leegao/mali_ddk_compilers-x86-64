@@ -275,3 +275,5 @@ inline uint64_t expandVfpFloat64Imm(unsigned imm8) {
 }
 
 } // namespace mali_bionic
+
+namespace bionic2llvm = mali_bionic;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate src/horizon2llvm/aarch64/abi_aapcs64.hpp from AArch64CallingConv.td
-and UltraTears architectural register index conventions.
+"""Generate src/bionic2llvm/aarch64/abi_aapcs64.hpp from AArch64CallingConv.td
+and bionic2llvm architectural register index conventions.
 
 Standard AAPCS64 Calling Convention:
 - Argument GPRs: X0..X8 (X0..X7 parameter passing, X8 indirect result location / sret)
@@ -35,7 +35,7 @@ def generate_header():
     td_text = TD_PATH.read_text(encoding="utf-8")
     csr_regs = parse_tablegen_csr(td_text)
 
-    # Register indexing scheme in UltraTears:
+    # Register indexing scheme in bionic2llvm:
     # 0..30:  X0..X30
     # 31:     SP
     # 32:     NZCV

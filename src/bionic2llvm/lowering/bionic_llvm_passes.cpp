@@ -14,400 +14,298 @@
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/Module.h>
 
 namespace mali_bionic {
 
 namespace {
 
-LLVMValueRef getOrCreateFunction(LLVMModuleRef M,
-                                 const char *name,
-                                 LLVMTypeRef retTy,
-                                 std::vector<LLVMTypeRef> paramTys,
-                                 bool isVarArg = false) {
-    LLVMValueRef fn = LLVMGetNamedFunction(M, name);
-    if (fn) return fn;
-    LLVMTypeRef fnTy = LLVMFunctionType(retTy,
-                                        paramTys.empty() ? nullptr : paramTys.data(),
-                                        static_cast<unsigned>(paramTys.size()),
-                                        isVarArg ? 1 : 0);
-    return LLVMAddFunction(M, name, fnTy);
+llvm::FunctionCallee getOrCreateFunction(llvm::Module &M,
+                                         llvm::StringRef name,
+                                         llvm::Type *retTy,
+                                         llvm::ArrayRef<llvm::Type *> paramTys,
+                                         bool isVarArg = false) {
+    auto *fnTy = llvm::FunctionType::get(retTy, paramTys, isVarArg);
+    return M.getOrInsertFunction(name, fnTy);
 }
 
 } // namespace
 
-void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M, PassStats &stats) {
-    LLVMContextRef C = LLVMGetModuleContext(M);
-    LLVMTypeRef i1Ty = LLVMInt1TypeInContext(C);
-    LLVMTypeRef i8Ty = LLVMInt8TypeInContext(C);
-    LLVMTypeRef i64Ty = LLVMInt64TypeInContext(C);
-    LLVMTypeRef ptrTy = LLVMPointerTypeInContext(C, 0);
-    LLVMTypeRef voidTy = LLVMVoidTypeInContext(C);
+void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M_ref, PassStats &stats) {
+    llvm::Module *M = llvm::unwrap(M_ref);
+    llvm::LLVMContext &C = M->getContext();
+    llvm::Type *i1Ty = llvm::Type::getInt1Ty(C);
+    llvm::Type *i8Ty = llvm::Type::getInt8Ty(C);
+    llvm::Type *i64Ty = llvm::Type::getInt64Ty(C);
+    llvm::Type *ptrTy = llvm::PointerType::get(C, 0);
+    llvm::Type *voidTy = llvm::Type::getVoidTy(C);
 
-    LLVMBuilderRef B = LLVMCreateBuilderInContext(C);
+    llvm::IRBuilder<> B(C);
 
-    for (LLVMValueRef fn = LLVMGetFirstFunction(M); fn; fn = LLVMGetNextFunction(fn)) {
-        for (LLVMBasicBlockRef bb = LLVMGetFirstBasicBlock(fn); bb; bb = LLVMGetNextBasicBlock(bb)) {
-            for (LLVMValueRef inst = LLVMGetFirstInstruction(bb); inst;) {
-                LLVMValueRef nextInst = LLVMGetNextInstruction(inst);
-                if (!LLVMIsACallInst(inst)) {
-                    inst = nextInst;
-                    continue;
-                }
-                LLVMValueRef callee = LLVMGetCalledValue(inst);
-                if (!callee) {
-                    inst = nextInst;
-                    continue;
-                }
-                size_t nameLen = 0;
-                const char *cname = LLVMGetValueName2(callee, &nameLen);
-                if (!cname || nameLen == 0) {
-                    inst = nextInst;
-                    continue;
-                }
-                std::string name(cname, nameLen);
+    for (llvm::Function &fn : *M) {
+        for (llvm::BasicBlock &bb : fn) {
+            for (auto it = bb.begin(), end = bb.end(); it != end;) {
+                llvm::Instruction &inst = *it++;
+                auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                if (!call) continue;
+                llvm::Value *callee = call->getCalledOperand();
+                if (!callee || !callee->hasName()) continue;
+                llvm::StringRef name = callee->getName();
 
                 if (name == "llvm.mali.arm64.hint") {
-                    LLVMInstructionEraseFromParent(inst);
+                    call->eraseFromParent();
                     stats.pac_bti_stripped++;
                 } else if (name == "llvm.mali.arm64.retaa") {
-                    LLVMInstructionEraseFromParent(inst);
+                    call->eraseFromParent();
                     stats.retaa_lowered++;
                 } else if (name == "llvm.mali.arm64.mrs") {
-                    LLVMPositionBuilderBefore(B, inst);
-                    LLVMValueRef cpuArg = LLVMGetArgOperand(inst, 0);
-                    LLVMValueRef sysArg = LLVMGetArgOperand(inst, 1);
-                    unsigned long long sysreg = LLVMConstIntGetZExtValue(sysArg);
-                    LLVMValueRef repl = nullptr;
+                    B.SetInsertPoint(call);
+                    llvm::Value *cpuArg = call->getArgOperand(0);
+                    auto *sysArg = llvm::cast<llvm::ConstantInt>(call->getArgOperand(1));
+                    uint64_t sysreg = sysArg->getZExtValue();
+                    llvm::Value *repl = nullptr;
                     if (sysreg == 0xde82ULL || sysreg == 0xde83ULL) {
-                        LLVMValueRef off = LLVMConstInt(i64Ty, 264, 0);
-                        LLVMValueRef p = LLVMBuildGEP2(B, i8Ty, cpuArg, &off, 1, "tpidr_ptr");
-                        repl = LLVMBuildLoad2(B, i64Ty, p, "tpidr_el0_val");
+                        llvm::Value *off = llvm::ConstantInt::get(i64Ty, offsetof(AOTCPUState, tpidr_el0));
+                        llvm::Value *p = B.CreateGEP(i8Ty, cpuArg, off, "tpidr_ptr");
+                        repl = B.CreateLoad(i64Ty, p, "tpidr_el0_val");
                     } else if (sysreg == 0xd807ULL) {
-                        repl = LLVMConstInt(i64Ty, 4, 0);
+                        repl = llvm::ConstantInt::get(i64Ty, 4);
                     } else {
-                        repl = LLVMConstInt(i64Ty, 0, 0);
+                        repl = llvm::ConstantInt::get(i64Ty, 0);
                     }
-                    LLVMReplaceAllUsesWith(inst, repl);
-                    LLVMInstructionEraseFromParent(inst);
+                    call->replaceAllUsesWith(repl);
+                    call->eraseFromParent();
                     stats.sysreg_lowered++;
                 } else if (name == "llvm.mali.arm64.dc_zva") {
-                    LLVMPositionBuilderBefore(B, inst);
-                    LLVMValueRef addr = LLVMGetArgOperand(inst, 0);
-                    LLVMValueRef mask = LLVMConstInt(i64Ty, ~63ULL, 0);
-                    LLVMValueRef aligned = LLVMBuildAnd(B, addr, mask, "dczva_align");
-                    LLVMValueRef ptr = LLVMBuildIntToPtr(B, aligned, ptrTy, "dczva_ptr");
-                    LLVMValueRef memsetFn = getOrCreateFunction(M, "llvm.memset.p0.i64", voidTy, {ptrTy, i8Ty, i64Ty, i1Ty});
-                    LLVMTypeRef msetParams[4] = {ptrTy, i8Ty, i64Ty, i1Ty};
-                    LLVMTypeRef memsetTy = LLVMFunctionType(voidTy, msetParams, 4, 0);
-                    LLVMValueRef args[4] = {ptr, LLVMConstInt(i8Ty, 0, 0), LLVMConstInt(i64Ty, 64, 0), LLVMConstInt(i1Ty, 0, 0)};
-                    LLVMBuildCall2(B, memsetTy, memsetFn, args, 4, "");
-                    LLVMInstructionEraseFromParent(inst);
+                    B.SetInsertPoint(call);
+                    llvm::Value *addr = call->getArgOperand(0);
+                    llvm::Value *aligned = B.CreateAnd(addr, llvm::ConstantInt::get(i64Ty, ~63ULL), "dczva_align");
+                    llvm::Value *ptr = B.CreateIntToPtr(aligned, ptrTy, "dczva_ptr");
+                    auto memsetFn = getOrCreateFunction(*M, "llvm.memset.p0.i64", voidTy, {ptrTy, i8Ty, i64Ty, i1Ty});
+                    B.CreateCall(memsetFn, {ptr, llvm::ConstantInt::get(i8Ty, 0), llvm::ConstantInt::get(i64Ty, 64), llvm::ConstantInt::get(i1Ty, 0)});
+                    call->eraseFromParent();
                     stats.dc_zva_lowered++;
                 } else if (name == "llvm.mali.bionic.tlsdesc") {
-                    LLVMPositionBuilderBefore(B, inst);
-                    LLVMValueRef gotSlot = LLVMGetArgOperand(inst, 0);
-                    LLVMValueRef slotPlus8 = LLVMBuildAdd(B, gotSlot, LLVMConstInt(i64Ty, 8, 0), "tlsdesc_addend_addr");
-                    LLVMValueRef addendPtr = LLVMBuildIntToPtr(B, slotPlus8, ptrTy, "tlsdesc_addend_ptr");
-                    LLVMValueRef offsetVal = LLVMBuildLoad2(B, i64Ty, addendPtr, "tlsdesc_off");
-                    LLVMReplaceAllUsesWith(inst, offsetVal);
-                    LLVMInstructionEraseFromParent(inst);
+                    B.SetInsertPoint(call);
+                    llvm::Value *gotSlot = call->getArgOperand(0);
+                    llvm::Value *slotPlus8 = B.CreateAdd(gotSlot, llvm::ConstantInt::get(i64Ty, 8), "tlsdesc_addend_addr");
+                    llvm::Value *addendPtr = B.CreateIntToPtr(slotPlus8, ptrTy, "tlsdesc_addend_ptr");
+                    llvm::Value *offsetVal = B.CreateLoad(i64Ty, addendPtr, "tlsdesc_off");
+                    call->replaceAllUsesWith(offsetVal);
+                    call->eraseFromParent();
                     stats.tlsdesc_lowered++;
                 }
-                inst = nextInst;
             }
         }
     }
-    LLVMDisposeBuilder(B);
 }
 
-void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats, AArch64LifterPlugin *plugin) {
-    LLVMContextRef C = LLVMGetModuleContext(M);
-    LLVMTypeRef i1Ty = LLVMInt1TypeInContext(C);
-    LLVMTypeRef i8Ty = LLVMInt8TypeInContext(C);
-    LLVMTypeRef i64Ty = LLVMInt64TypeInContext(C);
-    LLVMTypeRef ptrTy = LLVMPointerTypeInContext(C, 0);
-    LLVMTypeRef voidTy = LLVMVoidTypeInContext(C);
+void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M_ref, PassStats &stats, AArch64LifterPlugin *plugin) {
+    llvm::Module *M = llvm::unwrap(M_ref);
+    llvm::LLVMContext &C = M->getContext();
+    llvm::Type *i1Ty = llvm::Type::getInt1Ty(C);
+    llvm::Type *i8Ty = llvm::Type::getInt8Ty(C);
+    llvm::Type *i32Ty = llvm::Type::getInt32Ty(C);
+    llvm::Type *i64Ty = llvm::Type::getInt64Ty(C);
+    llvm::Type *ptrTy = llvm::PointerType::get(C, 0);
+    llvm::Type *voidTy = llvm::Type::getVoidTy(C);
 
-    LLVMBuilderRef B = LLVMCreateBuilderInContext(C);
+    llvm::IRBuilder<> B(C);
 
-    auto loadReg64 = [&](LLVMValueRef cpu, unsigned idx) -> LLVMValueRef {
-        LLVMValueRef off = LLVMConstInt(i64Ty, offsetof(AOTCPUState, x) + static_cast<uint64_t>(idx) * sizeof(uint64_t), 0);
-        LLVMValueRef p = LLVMBuildGEP2(B, i8Ty, cpu, &off, 1, "");
-        return LLVMBuildLoad2(B, i64Ty, p, "");
+    auto loadReg64 = [&](llvm::Value *cpu, unsigned idx) -> llvm::Value * {
+        llvm::Value *off = llvm::ConstantInt::get(i64Ty, offsetof(AOTCPUState, x) + static_cast<uint64_t>(idx) * sizeof(uint64_t));
+        llvm::Value *p = B.CreateGEP(i8Ty, cpu, off);
+        return B.CreateLoad(i64Ty, p);
     };
-    auto storeReg64 = [&](LLVMValueRef cpu, unsigned idx, LLVMValueRef val) {
-        LLVMValueRef off = LLVMConstInt(i64Ty, offsetof(AOTCPUState, x) + static_cast<uint64_t>(idx) * sizeof(uint64_t), 0);
-        LLVMValueRef p = LLVMBuildGEP2(B, i8Ty, cpu, &off, 1, "");
-        LLVMBuildStore(B, val, p);
+    auto storeReg64 = [&](llvm::Value *cpu, unsigned idx, llvm::Value *val) {
+        llvm::Value *off = llvm::ConstantInt::get(i64Ty, offsetof(AOTCPUState, x) + static_cast<uint64_t>(idx) * sizeof(uint64_t));
+        llvm::Value *p = B.CreateGEP(i8Ty, cpu, off);
+        B.CreateStore(val, p);
     };
 
-    LLVMTypeRef memcpySig[4] = {ptrTy, ptrTy, i64Ty, i1Ty};
-    LLVMTypeRef memcpyFnTy = LLVMFunctionType(voidTy, memcpySig, 4, 0);
-    LLVMTypeRef memsetSig[4] = {ptrTy, i8Ty, i64Ty, i1Ty};
-    LLVMTypeRef memsetFnTy = LLVMFunctionType(voidTy, memsetSig, 4, 0);
+    for (llvm::Function &fn : *M) {
+        for (llvm::BasicBlock &bb : fn) {
+            for (auto it = bb.begin(), end = bb.end(); it != end;) {
+                llvm::Instruction &inst = *it++;
+                auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                if (!call) continue;
+                llvm::Value *callee = call->getCalledOperand();
+                if (!callee || !callee->hasName()) continue;
+                llvm::StringRef name = callee->getName();
 
-    for (LLVMValueRef fn = LLVMGetFirstFunction(M); fn; fn = LLVMGetNextFunction(fn)) {
-        for (LLVMBasicBlockRef bb = LLVMGetFirstBasicBlock(fn); bb; bb = LLVMGetNextBasicBlock(bb)) {
-            for (LLVMValueRef inst = LLVMGetFirstInstruction(bb); inst;) {
-                LLVMValueRef nextInst = LLVMGetNextInstruction(inst);
-                if (!LLVMIsACallInst(inst)) {
-                    inst = nextInst;
-                    continue;
-                }
-                LLVMValueRef callee = LLVMGetCalledValue(inst);
-                if (!callee) {
-                    inst = nextInst;
-                    continue;
-                }
-                size_t nameLen = 0;
-                const char *cname = LLVMGetValueName2(callee, &nameLen);
-                if (!cname || nameLen == 0) {
-                    inst = nextInst;
-                    continue;
-                }
-                std::string name(cname, nameLen);
-
-                const std::string p_direct = "llvm.bionic2llvm.direct_host.";
-                if (name.rfind(p_direct, 0) == 0) {
-                    std::string host_sym = name.substr(p_direct.size());
-                    LLVMPositionBuilderBefore(B, inst);
-                    LLVMValueRef cpu = LLVMGetArgOperand(inst, 0);
-                    LLVMTypeRef i32Ty = LLVMInt32TypeInContext(C);
+                const llvm::StringRef p_direct = "llvm.bionic2llvm.direct_host.";
+                if (name.starts_with(p_direct)) {
+                    std::string host_sym = name.drop_front(p_direct.size()).str();
+                    B.SetInsertPoint(call);
+                    llvm::Value *cpu = call->getArgOperand(0);
 
                     auto call6_i64 = [&](const char *sym_name, int nargs, bool is_vararg) {
-                        std::vector<LLVMTypeRef> ptys(nargs, i64Ty);
-                        LLVMValueRef fn_ref = getOrCreateFunction(M, sym_name, i64Ty, ptys, is_vararg);
-                        LLVMTypeRef fty = LLVMFunctionType(i64Ty, ptys.empty() ? nullptr : ptys.data(),
-                                                           static_cast<unsigned>(ptys.size()), is_vararg ? 1 : 0);
-                        std::vector<LLVMValueRef> args;
-                        args.reserve(nargs);
+                        std::vector<llvm::Type *> ptys(static_cast<size_t>(nargs), i64Ty);
+                        auto fn_ref = getOrCreateFunction(*M, sym_name, i64Ty, ptys, is_vararg);
+                        std::vector<llvm::Value *> args;
+                        args.reserve(static_cast<size_t>(nargs));
                         for (int a = 0; a < nargs; ++a) args.push_back(loadReg64(cpu, static_cast<unsigned>(a)));
-                        LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args.empty() ? nullptr : args.data(),
-                                                          static_cast<unsigned>(args.size()), "");
+                        llvm::Value *res = B.CreateCall(fn_ref, args);
                         storeReg64(cpu, 0, res);
                     };
 
                     bool lowered_by_plugin = false;
                     if (plugin) {
-                        llvm::IRBuilder<> irb(llvm::unwrap<llvm::Instruction>(inst));
-                        auto pres = plugin->tryLowerForeignPltCall(
-                            irb, *llvm::unwrap(M), host_sym, llvm::unwrap(cpu));
+                        auto pres = plugin->tryLowerForeignPltCall(B, *M, host_sym, cpu);
                         lowered_by_plugin = pres.handled;
                     }
                     if (!lowered_by_plugin) {
                         if (host_sym == "open") {
-                            LLVMValueRef x0 = LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, "");
-                            LLVMValueRef x1 = LLVMBuildTrunc(B, loadReg64(cpu, 1), i32Ty, "");
-                            LLVMValueRef x2 = LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, "");
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "open", i32Ty, {ptrTy, i32Ty}, true);
-                            LLVMTypeRef p_fixed[2] = {ptrTy, i32Ty};
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, 2, 1);
-                            LLVMValueRef args[3] = {x0, x1, x2};
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                            llvm::Value *x0 = B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy);
+                            llvm::Value *x1 = B.CreateTrunc(loadReg64(cpu, 1), i32Ty);
+                            llvm::Value *x2 = B.CreateTrunc(loadReg64(cpu, 2), i32Ty);
+                            auto fn_ref = getOrCreateFunction(*M, "open", i32Ty, {ptrTy, i32Ty}, true);
+                            llvm::Value *res = B.CreateCall(fn_ref, {x0, x1, x2});
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "openat") {
-                            LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
-                            LLVMValueRef x1 = LLVMBuildIntToPtr(B, loadReg64(cpu, 1), ptrTy, "");
-                            LLVMValueRef x2 = LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, "");
-                            LLVMValueRef x3 = LLVMBuildTrunc(B, loadReg64(cpu, 3), i32Ty, "");
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "openat", i32Ty, {i32Ty, ptrTy, i32Ty}, true);
-                            LLVMTypeRef p_fixed[3] = {i32Ty, ptrTy, i32Ty};
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, 3, 1);
-                            LLVMValueRef args[4] = {x0, x1, x2, x3};
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 4, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                            llvm::Value *x0 = B.CreateTrunc(loadReg64(cpu, 0), i32Ty);
+                            llvm::Value *x1 = B.CreateIntToPtr(loadReg64(cpu, 1), ptrTy);
+                            llvm::Value *x2 = B.CreateTrunc(loadReg64(cpu, 2), i32Ty);
+                            llvm::Value *x3 = B.CreateTrunc(loadReg64(cpu, 3), i32Ty);
+                            auto fn_ref = getOrCreateFunction(*M, "openat", i32Ty, {i32Ty, ptrTy, i32Ty}, true);
+                            llvm::Value *res = B.CreateCall(fn_ref, {x0, x1, x2, x3});
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "close") {
-                            LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "close", i32Ty, {i32Ty});
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, &i32Ty, 1, 0);
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, &x0, 1, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                            llvm::Value *x0 = B.CreateTrunc(loadReg64(cpu, 0), i32Ty);
+                            auto fn_ref = getOrCreateFunction(*M, "close", i32Ty, {i32Ty});
+                            llvm::Value *res = B.CreateCall(fn_ref, {x0});
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "ioctl") {
-                            LLVMValueRef x0 = LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, "");
-                            LLVMValueRef x1 = loadReg64(cpu, 1);
-                            LLVMValueRef x2 = LLVMBuildIntToPtr(B, loadReg64(cpu, 2), ptrTy, "");
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "ioctl", i32Ty, {i32Ty, i64Ty}, true);
-                            LLVMTypeRef p_fixed[2] = {i32Ty, i64Ty};
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, p_fixed, 2, 1);
-                            LLVMValueRef args[3] = {x0, x1, x2};
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                            llvm::Value *x0 = B.CreateTrunc(loadReg64(cpu, 0), i32Ty);
+                            llvm::Value *x1 = loadReg64(cpu, 1);
+                            llvm::Value *x2 = B.CreateIntToPtr(loadReg64(cpu, 2), ptrTy);
+                            auto fn_ref = getOrCreateFunction(*M, "ioctl", i32Ty, {i32Ty, i64Ty}, true);
+                            llvm::Value *res = B.CreateCall(fn_ref, {x0, x1, x2});
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "mmap") {
-                            LLVMValueRef args[6] = {
-                                LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            auto fn_ref = getOrCreateFunction(*M, "mmap", ptrTy, {ptrTy, i64Ty, i32Ty, i32Ty, i32Ty, i64Ty});
+                            llvm::Value *res = B.CreateCall(fn_ref, {
+                                B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy),
                                 loadReg64(cpu, 1),
-                                LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, ""),
-                                LLVMBuildTrunc(B, loadReg64(cpu, 3), i32Ty, ""),
-                                LLVMBuildTrunc(B, loadReg64(cpu, 4), i32Ty, ""),
+                                B.CreateTrunc(loadReg64(cpu, 2), i32Ty),
+                                B.CreateTrunc(loadReg64(cpu, 3), i32Ty),
+                                B.CreateTrunc(loadReg64(cpu, 4), i32Ty),
                                 loadReg64(cpu, 5),
-                            };
-                            LLVMTypeRef ptys[6] = {ptrTy, i64Ty, i32Ty, i32Ty, i32Ty, i64Ty};
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "mmap", ptrTy,
-                                                                      {ptrTy, i64Ty, i32Ty, i32Ty, i32Ty, i64Ty});
-                            LLVMTypeRef fty = LLVMFunctionType(ptrTy, ptys, 6, 0);
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 6, "");
-                            storeReg64(cpu, 0, LLVMBuildPtrToInt(B, res, i64Ty, ""));
+                            });
+                            storeReg64(cpu, 0, B.CreatePtrToInt(res, i64Ty));
                         } else if (host_sym == "munmap") {
-                            LLVMValueRef args[2] = {
-                                LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            auto fn_ref = getOrCreateFunction(*M, "munmap", i32Ty, {ptrTy, i64Ty});
+                            llvm::Value *res = B.CreateCall(fn_ref, {
+                                B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy),
                                 loadReg64(cpu, 1),
-                            };
-                            LLVMTypeRef ptys[2] = {ptrTy, i64Ty};
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "munmap", i32Ty, {ptrTy, i64Ty});
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, ptys, 2, 0);
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 2, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                            });
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "poll") {
-                            LLVMValueRef args[3] = {
-                                LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, ""),
+                            auto fn_ref = getOrCreateFunction(*M, "poll", i32Ty, {ptrTy, i64Ty, i32Ty});
+                            llvm::Value *res = B.CreateCall(fn_ref, {
+                                B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy),
                                 loadReg64(cpu, 1),
-                                LLVMBuildTrunc(B, loadReg64(cpu, 2), i32Ty, ""),
-                            };
-                            LLVMTypeRef ptys[3] = {ptrTy, i64Ty, i32Ty};
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "poll", i32Ty, {ptrTy, i64Ty, i32Ty});
-                            LLVMTypeRef fty = LLVMFunctionType(i32Ty, ptys, 3, 0);
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
-                            storeReg64(cpu, 0, LLVMBuildSExt(B, res, i64Ty, ""));
+                                B.CreateTrunc(loadReg64(cpu, 2), i32Ty),
+                            });
+                            storeReg64(cpu, 0, B.CreateSExt(res, i64Ty));
                         } else if (host_sym == "read") {
-                            LLVMValueRef args[3] = {
-                                LLVMBuildTrunc(B, loadReg64(cpu, 0), i32Ty, ""),
-                                LLVMBuildIntToPtr(B, loadReg64(cpu, 1), ptrTy, ""),
+                            auto fn_ref = getOrCreateFunction(*M, "read", i64Ty, {i32Ty, ptrTy, i64Ty});
+                            llvm::Value *res = B.CreateCall(fn_ref, {
+                                B.CreateTrunc(loadReg64(cpu, 0), i32Ty),
+                                B.CreateIntToPtr(loadReg64(cpu, 1), ptrTy),
                                 loadReg64(cpu, 2),
-                            };
-                            LLVMTypeRef ptys[3] = {i32Ty, ptrTy, i64Ty};
-                            LLVMValueRef fn_ref = getOrCreateFunction(M, "read", i64Ty, {i32Ty, ptrTy, i64Ty});
-                            LLVMTypeRef fty = LLVMFunctionType(i64Ty, ptys, 3, 0);
-                            LLVMValueRef res = LLVMBuildCall2(B, fty, fn_ref, args, 3, "");
+                            });
                             storeReg64(cpu, 0, res);
                         } else {
                             call6_i64(host_sym.c_str(), 6, false);
                         }
                     }
-                    LLVMInstructionEraseFromParent(inst);
+                    call->eraseFromParent();
                     stats.kbase_uapi_lowered++;
                     stats.bionic_plt_lowered++;
-                    inst = nextInst;
                     continue;
                 }
 
-                const std::string p64 = "llvm.mali.bionic.plt64.";
-                if (name.rfind(p64, 0) == 0) {
-                    std::string sym = name.substr(p64.size());
-                    LLVMPositionBuilderBefore(B, inst);
-                    LLVMValueRef cpu = LLVMGetArgOperand(inst, 0);
+                const llvm::StringRef p64 = "llvm.mali.bionic.plt64.";
+                if (name.starts_with(p64)) {
+                    llvm::StringRef sym = name.drop_front(p64.size());
+                    B.SetInsertPoint(call);
+                    llvm::Value *cpu = call->getArgOperand(0);
 
                     if (sym == "memcpy" || sym == "__memcpy_chk") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef x2 = loadReg64(cpu, 2);
-                        LLVMValueRef dst = LLVMBuildIntToPtr(B, x0, ptrTy, "");
-                        LLVMValueRef src = LLVMBuildIntToPtr(B, x1, ptrTy, "");
-                        LLVMValueRef fnIntr = getOrCreateFunction(M, "llvm.memcpy.p0.p0.i64", voidTy, {ptrTy, ptrTy, i64Ty, i1Ty});
-                        LLVMValueRef args[4] = {dst, src, x2, LLVMConstInt(i1Ty, 0, 0)};
-                        LLVMBuildCall2(B, memcpyFnTy, fnIntr, args, 4, "");
+                        llvm::Value *x0 = loadReg64(cpu, 0);
+                        llvm::Value *dst = B.CreateIntToPtr(x0, ptrTy);
+                        llvm::Value *src = B.CreateIntToPtr(loadReg64(cpu, 1), ptrTy);
+                        auto fnIntr = getOrCreateFunction(*M, "llvm.memcpy.p0.p0.i64", voidTy, {ptrTy, ptrTy, i64Ty, i1Ty});
+                        B.CreateCall(fnIntr, {dst, src, loadReg64(cpu, 2), llvm::ConstantInt::get(i1Ty, 0)});
                         storeReg64(cpu, 0, x0);
                     } else if (sym == "memmove" || sym == "__memmove_chk") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef x2 = loadReg64(cpu, 2);
-                        LLVMValueRef dst = LLVMBuildIntToPtr(B, x0, ptrTy, "");
-                        LLVMValueRef src = LLVMBuildIntToPtr(B, x1, ptrTy, "");
-                        LLVMValueRef fnIntr = getOrCreateFunction(M, "llvm.memmove.p0.p0.i64", voidTy, {ptrTy, ptrTy, i64Ty, i1Ty});
-                        LLVMValueRef args[4] = {dst, src, x2, LLVMConstInt(i1Ty, 0, 0)};
-                        LLVMBuildCall2(B, memcpyFnTy, fnIntr, args, 4, "");
+                        llvm::Value *x0 = loadReg64(cpu, 0);
+                        llvm::Value *dst = B.CreateIntToPtr(x0, ptrTy);
+                        llvm::Value *src = B.CreateIntToPtr(loadReg64(cpu, 1), ptrTy);
+                        auto fnIntr = getOrCreateFunction(*M, "llvm.memmove.p0.p0.i64", voidTy, {ptrTy, ptrTy, i64Ty, i1Ty});
+                        B.CreateCall(fnIntr, {dst, src, loadReg64(cpu, 2), llvm::ConstantInt::get(i1Ty, 0)});
                         storeReg64(cpu, 0, x0);
                     } else if (sym == "memset" || sym == "__memset_chk") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef x2 = loadReg64(cpu, 2);
-                        LLVMValueRef dst = LLVMBuildIntToPtr(B, x0, ptrTy, "");
-                        LLVMValueRef val8 = LLVMBuildTrunc(B, x1, i8Ty, "");
-                        LLVMValueRef fnIntr = getOrCreateFunction(M, "llvm.memset.p0.i64", voidTy, {ptrTy, i8Ty, i64Ty, i1Ty});
-                        LLVMValueRef args[4] = {dst, val8, x2, LLVMConstInt(i1Ty, 0, 0)};
-                        LLVMBuildCall2(B, memsetFnTy, fnIntr, args, 4, "");
+                        llvm::Value *x0 = loadReg64(cpu, 0);
+                        llvm::Value *dst = B.CreateIntToPtr(x0, ptrTy);
+                        llvm::Value *val8 = B.CreateTrunc(loadReg64(cpu, 1), i8Ty);
+                        auto fnIntr = getOrCreateFunction(*M, "llvm.memset.p0.i64", voidTy, {ptrTy, i8Ty, i64Ty, i1Ty});
+                        B.CreateCall(fnIntr, {dst, val8, loadReg64(cpu, 2), llvm::ConstantInt::get(i1Ty, 0)});
                         storeReg64(cpu, 0, x0);
                     } else if (sym == "malloc" || sym == "_Znwm" || sym == "_ZnwmRKSt9nothrow_t" ||
                                sym == "_Znam" || sym == "_ZnamRKSt9nothrow_t") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef guestMallocFn = getOrCreateFunction(M, "__mali_guest_malloc", ptrTy, {i64Ty});
-                        LLVMTypeRef gmParams[1] = {i64Ty};
-                        LLVMTypeRef gmTy = LLVMFunctionType(ptrTy, gmParams, 1, 0);
-                        LLVMValueRef args[1] = {x0};
-                        LLVMValueRef resPtr = LLVMBuildCall2(B, gmTy, guestMallocFn, args, 1, "");
-                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
+                        auto fnAlloc = getOrCreateFunction(*M, "__mali_guest_malloc", ptrTy, {i64Ty});
+                        llvm::Value *resPtr = B.CreateCall(fnAlloc, {loadReg64(cpu, 0)});
+                        storeReg64(cpu, 0, B.CreatePtrToInt(resPtr, i64Ty));
                     } else if (sym == "_ZnwmSt11align_val_t" || sym == "_ZnamSt11align_val_t") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef fnAlloc = getOrCreateFunction(M, "__mali_guest_aligned_alloc", ptrTy, {i64Ty, i64Ty});
-                        LLVMTypeRef params[2] = {i64Ty, i64Ty};
-                        LLVMTypeRef fTy = LLVMFunctionType(ptrTy, params, 2, 0);
-                        LLVMValueRef args[2] = {x0, x1};
-                        LLVMValueRef resPtr = LLVMBuildCall2(B, fTy, fnAlloc, args, 2, "");
-                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
+                        auto fnAlloc = getOrCreateFunction(*M, "__mali_guest_aligned_alloc", ptrTy, {i64Ty, i64Ty});
+                        llvm::Value *resPtr = B.CreateCall(fnAlloc, {loadReg64(cpu, 0), loadReg64(cpu, 1)});
+                        storeReg64(cpu, 0, B.CreatePtrToInt(resPtr, i64Ty));
                     } else if (sym == "calloc") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef guestCallocFn = getOrCreateFunction(M, "__mali_guest_calloc", ptrTy, {i64Ty, i64Ty});
-                        LLVMTypeRef gcParams[2] = {i64Ty, i64Ty};
-                        LLVMTypeRef gcTy = LLVMFunctionType(ptrTy, gcParams, 2, 0);
-                        LLVMValueRef args[2] = {x0, x1};
-                        LLVMValueRef resPtr = LLVMBuildCall2(B, gcTy, guestCallocFn, args, 2, "");
-                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
+                        auto fnAlloc = getOrCreateFunction(*M, "__mali_guest_calloc", ptrTy, {i64Ty, i64Ty});
+                        llvm::Value *resPtr = B.CreateCall(fnAlloc, {loadReg64(cpu, 0), loadReg64(cpu, 1)});
+                        storeReg64(cpu, 0, B.CreatePtrToInt(resPtr, i64Ty));
                     } else if (sym == "realloc") {
-                        LLVMValueRef p0 = LLVMBuildIntToPtr(B, loadReg64(cpu, 0), ptrTy, "");
-                        LLVMValueRef x1 = loadReg64(cpu, 1);
-                        LLVMValueRef guestReallocFn = getOrCreateFunction(M, "__mali_guest_realloc", ptrTy, {ptrTy, i64Ty});
-                        LLVMTypeRef grParams[2] = {ptrTy, i64Ty};
-                        LLVMTypeRef grTy = LLVMFunctionType(ptrTy, grParams, 2, 0);
-                        LLVMValueRef args[2] = {p0, x1};
-                        LLVMValueRef resPtr = LLVMBuildCall2(B, grTy, guestReallocFn, args, 2, "");
-                        storeReg64(cpu, 0, LLVMBuildPtrToInt(B, resPtr, i64Ty, ""));
+                        llvm::Value *p0 = B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy);
+                        auto fnAlloc = getOrCreateFunction(*M, "__mali_guest_realloc", ptrTy, {ptrTy, i64Ty});
+                        llvm::Value *resPtr = B.CreateCall(fnAlloc, {p0, loadReg64(cpu, 1)});
+                        storeReg64(cpu, 0, B.CreatePtrToInt(resPtr, i64Ty));
                     } else if (sym == "free" || sym == "_ZdlPv" || sym == "_ZdlPvm" ||
                                sym == "_ZdaPv" || sym == "_ZdaPvm" ||
                                sym == "_ZdlPvSt11align_val_t" || sym == "_ZdlPvmSt11align_val_t" ||
                                sym == "_ZdaPvSt11align_val_t" || sym == "_ZdaPvmSt11align_val_t") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef guestFreeFn = getOrCreateFunction(M, "__mali_guest_free", voidTy, {i64Ty});
-                        LLVMTypeRef gfParams[1] = {i64Ty};
-                        LLVMTypeRef gfTy = LLVMFunctionType(voidTy, gfParams, 1, 0);
-                        LLVMValueRef args[1] = {x0};
-                        LLVMBuildCall2(B, gfTy, guestFreeFn, args, 1, "");
+                        auto fnFree = getOrCreateFunction(*M, "__mali_guest_free", voidTy, {i64Ty});
+                        B.CreateCall(fnFree, {loadReg64(cpu, 0)});
                     } else if (sym == "strlen" || sym == "__strlen_chk") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef ptr = LLVMBuildIntToPtr(B, x0, ptrTy, "");
-                        LLVMValueRef strlenFn = getOrCreateFunction(M, "strlen", i64Ty, {ptrTy});
-                        LLVMTypeRef strlenTy = LLVMFunctionType(i64Ty, &ptrTy, 1, 0);
-                        LLVMValueRef res = LLVMBuildCall2(B, strlenTy, strlenFn, &ptr, 1, "");
+                        llvm::Value *ptr = B.CreateIntToPtr(loadReg64(cpu, 0), ptrTy);
+                        auto strlenFn = getOrCreateFunction(*M, "strlen", i64Ty, {ptrTy});
+                        llvm::Value *res = B.CreateCall(strlenFn, {ptr});
                         storeReg64(cpu, 0, res);
                     } else if (sym == "__cxa_guard_acquire") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef fnGuard = getOrCreateFunction(M, "__mali_cxa_guard_acquire", i64Ty, {i64Ty});
-                        LLVMTypeRef fTy = LLVMFunctionType(i64Ty, &i64Ty, 1, 0);
-                        LLVMValueRef res = LLVMBuildCall2(B, fTy, fnGuard, &x0, 1, "");
+                        auto fnGuard = getOrCreateFunction(*M, "__mali_cxa_guard_acquire", i64Ty, {i64Ty});
+                        llvm::Value *res = B.CreateCall(fnGuard, {loadReg64(cpu, 0)});
                         storeReg64(cpu, 0, res);
                     } else if (sym == "__cxa_guard_release") {
-                        LLVMValueRef x0 = loadReg64(cpu, 0);
-                        LLVMValueRef fnGuard = getOrCreateFunction(M, "__mali_cxa_guard_release", voidTy, {i64Ty});
-                        LLVMTypeRef fTy = LLVMFunctionType(voidTy, &i64Ty, 1, 0);
-                        LLVMBuildCall2(B, fTy, fnGuard, &x0, 1, "");
-                        storeReg64(cpu, 0, LLVMConstInt(i64Ty, 0, 0));
+                        auto fnGuard = getOrCreateFunction(*M, "__mali_cxa_guard_release", voidTy, {i64Ty});
+                        B.CreateCall(fnGuard, {loadReg64(cpu, 0)});
+                        storeReg64(cpu, 0, llvm::ConstantInt::get(i64Ty, 0));
                     } else if (sym == "__cxa_guard_abort") {
-                        storeReg64(cpu, 0, LLVMConstInt(i64Ty, 0, 0));
+                        storeReg64(cpu, 0, llvm::ConstantInt::get(i64Ty, 0));
                     } else {
-                        LLVMValueRef stubFn = getOrCreateFunction(M, "__mali_unhandled_plt_stub", i64Ty, {ptrTy});
-                        LLVMTypeRef sTy = LLVMFunctionType(i64Ty, &ptrTy, 1, 0);
-                        LLVMValueRef res = LLVMBuildCall2(B, sTy, stubFn, &cpu, 1, "");
+                        auto stubFn = getOrCreateFunction(*M, "__mali_unhandled_plt_stub", i64Ty, {ptrTy});
+                        llvm::Value *res = B.CreateCall(stubFn, {cpu});
                         storeReg64(cpu, 0, res);
                         stats.external_stubs_lowered++;
                     }
-                    LLVMInstructionEraseFromParent(inst);
+                    call->eraseFromParent();
                     stats.bionic_plt_lowered++;
                 }
-                inst = nextInst;
             }
         }
     }
-    LLVMDisposeBuilder(B);
 }
 
 int runLoweringAndCodegenOnModule(

@@ -1077,6 +1077,177 @@ static void test_v34_sidecar_registry_and_plugin_lowering() {
     std::printf("[PASS] test_v34_sidecar_registry_and_plugin_lowering\n");
 }
 
+
+static void test_v35_csffw_multiqueue_sync_resume() {
+    std::printf("Running test_v35_csffw_multiqueue_sync_resume...\n");
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    assert(fd >= 0);
+
+    // Helper to allocate+mmap a 4KB buffer in stub kbase
+    auto alloc_buf = [&](uint64_t &gpu_va) -> uint64_t * {
+        union kbase_ioctl_mem_alloc_ex a{};
+        a.in.va_pages = 1;
+        a.in.commit_pages = 1;
+        a.in.flags = 0xFULL;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &a) == 0);
+        gpu_va = a.out.gpu_va;
+        void *p = mali_kbase_backend_mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (int64_t)gpu_va);
+        assert(p != MAP_FAILED && p != nullptr);
+        std::memset(p, 0, 4096);
+        return reinterpret_cast<uint64_t *>(p);
+    };
+
+    uint64_t tiler_va = 0, frag_va = 0, sync_buf_va = 0;
+    uint64_t *tiler_ring = alloc_buf(tiler_va);
+    uint64_t *frag_ring = alloc_buf(frag_va);
+    uint32_t *sync_mem = reinterpret_cast<uint32_t *>(alloc_buf(sync_buf_va));
+
+    uint64_t tiler_to_frag_va = sync_buf_va + 0x00;
+    uint64_t frame_done_va    = sync_buf_va + 0x10;
+    uint64_t kcpu_sync_va     = sync_buf_va + 0x20;
+    uint64_t kcpu_done_va     = sync_buf_va + 0x30;
+    uint64_t cpu_sync_va      = sync_buf_va + 0x40;
+    uint64_t cpu_done_va      = sync_buf_va + 0x50;
+    uint64_t reg_iso_va       = sync_buf_va + 0x60;
+
+    // Register and bind both queues with USER_IO pages
+    auto reg_and_bind = [&](uint64_t ring_va, uint8_t csi) -> uint8_t * {
+        struct kbase_ioctl_cs_queue_register qr{};
+        qr.buffer_gpu_addr = ring_va;
+        qr.buffer_size = 4096;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+        union kbase_ioctl_cs_queue_bind b{};
+        b.in.buffer_gpu_addr = ring_va;
+        b.in.group_handle = 1;
+        b.in.csi_index = csi;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_BIND, &b) == 0);
+        void *uio = mali_kbase_backend_mmap(nullptr, 3 * 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (int64_t)b.out.mmap_handle);
+        assert(uio != MAP_FAILED && uio != nullptr);
+        return reinterpret_cast<uint8_t *>(uio);
+    };
+    uint8_t *tiler_uio = reg_and_bind(tiler_va, 0);
+    uint8_t *frag_uio = reg_and_bind(frag_va, 1);
+
+    auto enc_move48 = [](uint8_t dst, uint64_t imm48) -> uint64_t {
+        return (0x01ULL << 56) | (uint64_t(dst) << 48) | (imm48 & 0x0000FFFFFFFFFFFFULL);
+    };
+    auto enc_move32 = [](uint8_t dst, uint32_t imm32) -> uint64_t {
+        return (0x02ULL << 56) | (uint64_t(dst) << 48) | uint64_t(imm32);
+    };
+    auto enc_sync_add32 = [](uint8_t addr_reg, uint8_t val_reg) -> uint64_t {
+        return (0x25ULL << 56) | (uint64_t(addr_reg) << 40) | (uint64_t(val_reg) << 32);
+    };
+    auto enc_sync_wait32_gt = [](uint8_t addr_reg, uint8_t val_reg) -> uint64_t {
+        // cond = 1 (GT) in bits [31:28]
+        return (0x27ULL << 56) | (uint64_t(addr_reg) << 40) | (uint64_t(val_reg) << 32) | (1ULL << 28);
+    };
+    auto enc_branch_eq0 = [](uint8_t val_reg, int16_t rel_words) -> uint64_t {
+        // cond = 2 (EQ 0) in bits [31:28], imm16 in [15:0]
+        return (0x17ULL << 56) | (uint64_t(val_reg) << 32) | (2ULL << 28) | (uint64_t(uint16_t(rel_words)));
+    };
+    auto kick = [&](uint64_t ring_va) {
+        struct kbase_ioctl_cs_queue_kick k{};
+        k.buffer_gpu_addr = ring_va;
+        assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_KICK, &k) == 0);
+    };
+
+    // Part A: Per-queue register isolation (reproduces Kick 12/13 r[0x31] clobber in freeze.txt)
+    size_t ti = 0, fi = 0;
+    tiler_ring[ti++] = enc_move32(0x31, 1);
+    kick(tiler_va);
+
+    frag_ring[fi++] = enc_move32(0x31, 0);
+    kick(frag_va);
+
+    // If tiler's r[0x31] was clobbered to 0, branch(+3) would skip MOVE48/MOVE32/SYNC_ADD32!
+    tiler_ring[ti++] = enc_branch_eq0(0x31, 3);
+    tiler_ring[ti++] = enc_move48(0x40, reg_iso_va);
+    tiler_ring[ti++] = enc_move32(0x42, 1);
+    tiler_ring[ti++] = enc_sync_add32(0x40, 0x42);
+    kick(tiler_va);
+    assert(sync_mem[0x60 / 4] == 1U);
+
+    // Part B: Fragment blocks on SYNC_WAIT32 without dropping tail, then Tiler unblocks it
+    size_t frag_wait_off = (fi + 2) * 8U;
+    frag_ring[fi++] = enc_move48(0x48, tiler_to_frag_va);
+    frag_ring[fi++] = enc_move32(0x4a, 0);
+    frag_ring[fi++] = enc_sync_wait32_gt(0x48, 0x4a); // blocks here while *tiler_to_frag_va == 0
+    frag_ring[fi++] = (0x07ULL << 56);                // RUN_FRAGMENT
+    frag_ring[fi++] = enc_move48(0x44, frame_done_va);
+    frag_ring[fi++] = enc_move32(0x46, 1);
+    frag_ring[fi++] = enc_sync_add32(0x44, 0x46);
+    kick(frag_va);
+
+    // Verify frag blocked at SYNC_WAIT32 and did NOT drop the tail
+    uint64_t frag_extract = *reinterpret_cast<uint64_t *>(frag_uio + CS_USER_IO_CS_EXTRACT_OFFSET);
+    assert(frag_extract == frag_wait_off);
+    assert(sync_mem[0x10 / 4] == 0U);
+
+    // Now Tiler signals tiler_to_frag_va -> must automatically resume Fragment queue!
+    tiler_ring[ti++] = enc_move48(0x48, tiler_to_frag_va);
+    tiler_ring[ti++] = enc_move32(0x4a, 1);
+    tiler_ring[ti++] = enc_sync_add32(0x48, 0x4a);
+    kick(tiler_va);
+
+    assert(sync_mem[0x00 / 4] == 1U);
+    assert(sync_mem[0x10 / 4] == 1U);
+    frag_extract = *reinterpret_cast<uint64_t *>(frag_uio + CS_USER_IO_CS_EXTRACT_OFFSET);
+    assert(frag_extract == fi * 8U);
+
+    // Part C: KCPU CQS_SET unblocks Fragment SYNC_WAIT32
+    frag_ring[fi++] = enc_move48(0x48, kcpu_sync_va);
+    frag_ring[fi++] = enc_move32(0x4a, 0);
+    frag_ring[fi++] = enc_sync_wait32_gt(0x48, 0x4a);
+    frag_ring[fi++] = enc_move48(0x44, kcpu_done_va);
+    frag_ring[fi++] = enc_move32(0x46, 1);
+    frag_ring[fi++] = enc_sync_add32(0x44, 0x46);
+    kick(frag_va);
+    assert(sync_mem[0x30 / 4] == 0U);
+
+    uint64_t cqs_objs[1] = {kcpu_sync_va};
+    struct base_kcpu_command kcmd{};
+    kcmd.type = BASE_KCPU_COMMAND_TYPE_CQS_SET;
+    kcmd.info.cqs_wait_operation.objs = reinterpret_cast<uint64_t>(cqs_objs);
+    kcmd.info.cqs_wait_operation.nr_objs = 1;
+    struct kbase_ioctl_kcpu_queue_enqueue enq{};
+    enq.addr = reinterpret_cast<uint64_t>(&kcmd);
+    enq.nr_commands = 1;
+    enq.id = 1;
+    assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_KCPU_QUEUE_ENQUEUE, &enq) == 0);
+    assert(sync_mem[0x20 / 4] == 1U);
+    assert(sync_mem[0x30 / 4] == 1U);
+
+    // Part D: CPU thread writes syncobj while guest thread is in mali_kbase_backend_poll()
+    frag_ring[fi++] = enc_move48(0x48, cpu_sync_va);
+    frag_ring[fi++] = enc_move32(0x4a, 0);
+    frag_ring[fi++] = enc_sync_wait32_gt(0x48, 0x4a);
+    frag_ring[fi++] = enc_move48(0x44, cpu_done_va);
+    frag_ring[fi++] = enc_move32(0x46, 1);
+    frag_ring[fi++] = enc_sync_add32(0x44, 0x46);
+    kick(frag_va);
+    assert(sync_mem[0x50 / 4] == 0U);
+
+    // Drain any queued event bytes before polling
+    char drain[256];
+    while (mali_kbase_backend_read(fd, drain, sizeof(drain)) > 0) {}
+
+    std::thread cpu_signaler([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(6));
+        __atomic_store_n(&sync_mem[0x40 / 4], 1U, __ATOMIC_RELEASE);
+    });
+    struct pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    int pr = mali_kbase_backend_poll(&pfd, 1, 500);
+    cpu_signaler.join();
+    assert(pr == 1);
+    assert(sync_mem[0x50 / 4] == 1U);
+
+    (void)tiler_uio;
+    assert(mali_kbase_backend_close(fd) == 0);
+    std::printf("[PASS] test_v35_csffw_multiqueue_sync_resume\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1103,5 +1274,6 @@ int main() {
     test_vulkan_icd_p0_regressions();
     test_v33_csffw_and_stub_mt();
     test_v34_sidecar_registry_and_plugin_lowering();
+    test_v35_csffw_multiqueue_sync_resume();
     return 0;
 }

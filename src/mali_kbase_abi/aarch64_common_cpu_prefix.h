@@ -13,7 +13,7 @@
  *
  * Because both `AOTCPUState` and `LiftedKbaseCPU` embed this exact 256-byte prefix at
  * offset 0 and enforce it via `AARCH64_STATIC_ASSERT_CPU_PREFIX(Type)`, every unified
- * `horizon2llvm` pass that operates on `x[0..30]` and `sp` works identically across
+ * `bionic2llvm` pass that operates on `x[0..30]` and `sp` works identically across
  * `LoweringMode::UserspaceBionicSo` and `LoweringMode::KernelModuleKo` without offset
  * translation.
  */

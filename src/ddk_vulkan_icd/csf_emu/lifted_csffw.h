@@ -258,6 +258,15 @@ void csffw_emu_execute_ring(struct csffw_emu_state *st,
                             size_t ring_bytes,
                             size_t max_instructions);
 
+/**
+ * Resumes a ring previously paused in `CSFFW_CSI_BLOCKED_SYNC_WAIT`,
+ * preserving its call stack and register file. If `new_top_end_pc` is non-zero
+ * and advances the top-level ring end address, the top-level bound is extended.
+ */
+void csffw_emu_resume_ring(struct csffw_emu_state *st,
+                           uint64_t new_top_end_pc,
+                           size_t max_instructions);
+
 #ifdef __cplusplus
 }
 #endif

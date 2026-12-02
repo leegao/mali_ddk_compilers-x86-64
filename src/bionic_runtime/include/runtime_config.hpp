@@ -1,0 +1,82 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+namespace mali_bionic {
+
+/**
+ * Centralized runtime configuration parsed once from environment variables
+ * for `bionic_runtime` (stub tracing, guest ELF mapper logging, and AOT
+ * call/BB profiler controls).
+ */
+struct RuntimeConfig {
+    bool stub_trace = false;
+    bool icd_log = false;
+
+    uint32_t so_debug_flags = 0;
+    size_t so_profile_top_n = 0;
+    bool so_trace_std = false;
+    bool so_ring_enabled = false;
+    bool so_ring_explicit_disable = false;
+    std::string so_trace_bb;
+
+    static bool envFlagOn(const char *name) {
+        const char *v = std::getenv(name);
+        return v && v[0] && std::strcmp(v, "0") != 0 && std::strcmp(v, "false") != 0;
+    }
+
+    static const char *firstNonEmptyEnv(const char *primary, const char *fallback = nullptr) {
+        if (const char *v = std::getenv(primary); v && v[0]) return v;
+        if (fallback) {
+            if (const char *v = std::getenv(fallback); v && v[0]) return v;
+        }
+        return nullptr;
+    }
+
+    static RuntimeConfig fromEnvironment() {
+        RuntimeConfig cfg;
+        const char *e1 = std::getenv("MALI_BIONIC_STUB_TRACE");
+        const char *e2 = std::getenv("MALI_KBASE_STUB_TRACE");
+        cfg.stub_trace = (e1 && e1[0] == '1') || (e2 && e2[0] == '1');
+
+        const char *icd = std::getenv("MALI_AOT_ICD_LOG");
+        cfg.icd_log = (icd && icd[0] && icd[0] != '0');
+
+        if (const char *raw_mask = firstNonEmptyEnv("AOT_SO_DEBUG_FLAGS", "MALI_SO_DEBUG_FLAGS")) {
+            cfg.so_debug_flags |= static_cast<uint32_t>(std::strtoul(raw_mask, nullptr, 0)) & 0x7U;
+        }
+        if (envFlagOn("AOT_SO_STACK_TRACE") || envFlagOn("AOT_SO_RECORD_STACKFRAMES") ||
+            envFlagOn("MALI_SO_RECORD_STACKFRAMES") || envFlagOn("MALI_LIFTED_RECORD_STACKFRAMES")) {
+            cfg.so_debug_flags |= 1U;
+        }
+        if (envFlagOn("AOT_SO_TRACE_CALLS") || envFlagOn("MALI_SO_TRACE_CALLS") ||
+            envFlagOn("MALI_LIFTED_TRACE_CALLS")) {
+            cfg.so_debug_flags |= (1U | 2U);
+        }
+        if (envFlagOn("AOT_SO_PROFILE_CALLS") || envFlagOn("MALI_SO_PROFILE_CALLS") ||
+            envFlagOn("MALI_LIFTED_PROFILE_CALLS")) {
+            cfg.so_debug_flags |= (1U | 4U);
+        }
+        if (const char *top_n_env = firstNonEmptyEnv("AOT_SO_PROFILE_TOP_N", "MALI_SO_PROFILE_TOP_N")) {
+            cfg.so_profile_top_n = static_cast<size_t>(std::strtoull(top_n_env, nullptr, 0));
+            if (cfg.so_profile_top_n > 0) {
+                cfg.so_debug_flags |= (1U | 4U);
+            }
+        }
+        cfg.so_trace_std = envFlagOn("MALI_SO_TRACE_STD") || envFlagOn("AOT_SO_TRACE_STD");
+        cfg.so_ring_enabled = envFlagOn("AOT_SO_RING") || envFlagOn("MALI_SO_RING");
+        cfg.so_ring_explicit_disable = envFlagOn("AOT_SO_NO_RING") || envFlagOn("MALI_SO_NO_RING");
+        if (const char *bb = firstNonEmptyEnv("AOT_SO_TRACE_BB", "MALI_SO_TRACE_BB")) {
+            if (std::strcmp(bb, "0") != 0 && std::strcmp(bb, "false") != 0) {
+                cfg.so_trace_bb = bb;
+            }
+        }
+        return cfg;
+    }
+};
+
+} // namespace mali_bionic

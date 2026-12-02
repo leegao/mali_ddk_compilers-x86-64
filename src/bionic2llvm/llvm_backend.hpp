@@ -1,4 +1,4 @@
-// Unified Horizon2LLVM Static LLVM-21 Backend Bridge (src/aot/horizon2llvm/llvm_backend.hpp)
+// Unified bionic2llvm Static LLVM-21 Backend Bridge (src/bionic2llvm/llvm_backend.hpp)
 //
 // Directly links against pinned LLVM-21 static libraries to invoke LLVM's in-process
 // IR Parser, Verifier, New Pass Manager optimizer (`LLVMRunPasses`), Bitcode Writer,

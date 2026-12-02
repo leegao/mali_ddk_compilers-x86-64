@@ -37,3 +37,5 @@ int runLoweringAndCodegenOnModule(
     AArch64LifterPlugin *plugin = nullptr);
 
 } // namespace mali_bionic
+
+namespace bionic2llvm = mali_bionic;
