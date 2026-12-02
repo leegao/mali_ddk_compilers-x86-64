@@ -6,6 +6,7 @@
 #include "lifted_csffw.h"
 #include "generated/csffw_genxml_decode.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,15 +40,19 @@ bool csffw_parse_binary_file(const char *path, struct csffw_parsed_image *out_im
 
     const char *cands[] = {
         path,
+#ifdef MALI_CSFFW_BIN_DEFAULT
+        MALI_CSFFW_BIN_DEFAULT,
+#endif
         "kernel/mali_csffw.bin",
         "../kernel/mali_csffw.bin",
         "../../kernel/mali_csffw.bin",
+        "../../../kernel/mali_csffw.bin",
         "mali_csffw.bin",
         NULL
     };
 
     FILE *fp = NULL;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; cands[i] != NULL || i == 0; ++i) {
         if (!cands[i] || !cands[i][0]) continue;
         fp = fopen(cands[i], "rb");
         if (fp) break;
@@ -182,6 +187,20 @@ void default_valhall_gpu_run_stub(struct csffw_emu_state *st,
                 (unsigned long long)info->spd_va,
                 (unsigned long long)info->fbd_va);
     }
+}
+
+
+static pthread_once_t g_csffw_img_once = PTHREAD_ONCE_INIT;
+static struct csffw_parsed_image g_csffw_img;
+
+static void csffw_load_default_image_once(void) {
+    const char *env_path = getenv("MALI_CSFFW_BIN");
+    (void)csffw_parse_binary_file(env_path, &g_csffw_img);
+}
+
+const struct csffw_parsed_image *csffw_get_loaded_image(void) {
+    pthread_once(&g_csffw_img_once, csffw_load_default_image_once);
+    return &g_csffw_img;
 }
 
 void csffw_emu_state_init(struct csffw_emu_state *st) {

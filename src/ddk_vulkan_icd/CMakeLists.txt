@@ -40,14 +40,18 @@ set(MALI_VULKAN_ICD_COMPILE_JOBS 4 CACHE STRING "Parallel workers for bionic2llv
 
 add_library(mali_kbase_emu_stub SHARED
     test_stub/libmali_kbase_emu_stub.c
+    test_stub/mali_kbase_emu_stub_runtime.cpp
     csf_emu/lifted_csffw.c
 )
 set_target_properties(mali_kbase_emu_stub PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
 target_compile_options(mali_kbase_emu_stub PRIVATE -O2 -fPIC)
+target_compile_definitions(mali_kbase_emu_stub PRIVATE MALI_CSFFW_BIN_DEFAULT="${CMAKE_SOURCE_DIR}/kernel/mali_csffw.bin")
 target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/csf_emu"

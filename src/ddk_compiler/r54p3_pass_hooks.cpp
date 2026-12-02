@@ -598,24 +598,72 @@ static mali_trace::CompilerLayer hook_kind_to_layer(HookKind k) {
     return mali_trace::CompilerLayer::Unknown;
 }
 
-static void sample_lir_counts_fast(const PassHookSlot& slot, const void* ctx,
-                                   uint32_t& out_bbs, uint32_t& out_nodes) {
-    out_bbs = 0;
-    out_nodes = 0;
+/* Collects all cmpbe_function* LIR function pointers reachable from a pass context.
+ * - kind==1 (function pass): reads ctx->func (+0x28) -> +0xc8 -> *r12, falling back to
+ *   cmpbe_program* traversal if ctx->func is null or empty.
+ * - kind==0 (module/program pass): reads cmpbe_program* = *(ctx + 0x20), then walks the
+ *   sentinel-headed intrusive function list at *(prog + 0x2a8) (node = *head, fobj = *(node+8),
+ *   r12 = *(fobj+0xc8), lir_func = *r12). */
+static void collect_lir_functions_from_program(const void* prog, std::vector<const void*>& out_funcs) {
+    if (!is_plausible_guest_ptr(prog)) return;
+    // cmpbe_program+0x2a8 points directly to the first intrusive list node:
+    //   node+0x00 = next node (nullptr at tail)
+    //   node+0x08 = cmpbe_function* fobj  ->  *(fobj+0xc8) = r12  ->  *r12 = lir_func
+    const void* node = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(prog) + 0x2a8);
+    int fguard = 0;
+    while (is_plausible_guest_ptr(node) && fguard++ < 256) {
+        const void* fobj = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(node) + 0x08);
+        if (is_plausible_guest_ptr(fobj)) {
+            const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(fobj) + 0xc8);
+            if (is_plausible_guest_ptr(r12)) {
+                const void* lir_func = *reinterpret_cast<const void* const*>(r12);
+                if (is_plausible_guest_ptr(lir_func)) {
+                    out_funcs.push_back(lir_func);
+                }
+            }
+        }
+        const void* next = *reinterpret_cast<const void* const*>(node);
+        if (next == node) break;
+        node = next;
+    }
+}
+static void collect_lir_functions(const PassHookSlot& slot, const void* ctx,
+                                  std::vector<const void*>& out_funcs) {
+    out_funcs.clear();
     if (!is_plausible_guest_ptr(ctx)) return;
-    int bbs = 0, nodes = 0;
-    std::map<uint32_t, int> ops;
+    if (slot.lir_kind == 2u) {
+        out_funcs.push_back(ctx);
+        return;
+    }
     if (slot.lir_kind == 1u) {
         const void* p28 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x28);
         if (is_plausible_guest_ptr(p28)) {
             const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p28) + 0xc8);
             if (is_plausible_guest_ptr(r12)) {
                 const void* lir_func = *reinterpret_cast<const void* const*>(r12);
-                inspect_lir_function(lir_func, bbs, nodes, ops);
+                if (is_plausible_guest_ptr(lir_func)) {
+                    out_funcs.push_back(lir_func);
+                    return;
+                }
             }
         }
-    } else if (slot.lir_kind == 2u) {
-        inspect_lir_function(ctx, bbs, nodes, ops);
+    }
+    // Module/program pass (kind==0) or function pass whose ctx->func wasn't populated:
+    // walk cmpbe_program* at *(ctx + 0x20) -> list head at +0x2a8.
+    const void* p20 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x20);
+    collect_lir_functions_from_program(p20, out_funcs);
+}
+
+static void sample_lir_counts_fast(const PassHookSlot& slot, const void* ctx,
+                                   uint32_t& out_bbs, uint32_t& out_nodes) {
+    out_bbs = 0;
+    out_nodes = 0;
+    std::vector<const void*> funcs;
+    collect_lir_functions(slot, ctx, funcs);
+    int bbs = 0, nodes = 0;
+    std::map<uint32_t, int> ops;
+    for (const void* lir_func : funcs) {
+        inspect_lir_function(lir_func, bbs, nodes, ops);
     }
     out_bbs = static_cast<uint32_t>(bbs);
     out_nodes = static_cast<uint32_t>(nodes);
@@ -627,37 +675,13 @@ void emit_lir_stats(const PassHookState& st, const PassHookSlot& slot, const voi
     if (!force_stop && mode != "lir" && mode != "lir-full" && mode != "bisect" && mode != "all") return;
     if (!force_stop && !st.cfg.filter_pass.empty() && st.cfg.filter_pass != slot.name && st.cfg.filter_pass != "lir") return;
 
+    std::vector<const void*> funcs;
+    collect_lir_functions(slot, ctx, funcs);
     int bbs = 0;
     int nodes = 0;
     std::map<uint32_t, int> op_counts;
-    if (is_plausible_guest_ptr(ctx)) {
-        if (slot.lir_kind == 1u) {
-            const void* p28 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x28);
-            if (is_plausible_guest_ptr(p28)) {
-                const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p28) + 0xc8);
-                if (is_plausible_guest_ptr(r12)) {
-                    const void* lir_func = *reinterpret_cast<const void* const*>(r12);
-                    inspect_lir_function(lir_func, bbs, nodes, op_counts);
-                }
-            }
-        } else {
-            const void* p20 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x20);
-            if (is_plausible_guest_ptr(p20)) {
-                const void* flist = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p20) + 0x2a0);
-                int fguard = 0;
-                while (is_plausible_guest_ptr(flist) && fguard++ < 256) {
-                    const void* fobj = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(flist) + 0x08);
-                    if (is_plausible_guest_ptr(fobj)) {
-                        const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(fobj) + 0xc8);
-                        if (is_plausible_guest_ptr(r12)) {
-                            const void* lir_func = *reinterpret_cast<const void* const*>(r12);
-                            inspect_lir_function(lir_func, bbs, nodes, op_counts);
-                        }
-                    }
-                    flist = *reinterpret_cast<const void* const*>(flist);
-                }
-            }
-        }
+    for (const void* lir_func : funcs) {
+        inspect_lir_function(lir_func, bbs, nodes, op_counts);
     }
     std::vector<std::pair<int, uint32_t>> sorted;
     for (const auto& kv : op_counts) sorted.push_back({-kv.second, kv.first});
@@ -676,31 +700,12 @@ void emit_lir_stats(const PassHookState& st, const PassHookSlot& slot, const voi
                      st.lir_step, slot.name, bbs, nodes, hss.str().c_str());
         const bool dump_raw = (std::getenv("MALI_LIR_DUMP_RAW") != nullptr);
         const bool dump_full = (mode == "lir-full") || dump_raw || (std::getenv("MALI_LIR_DUMP_FULL") != nullptr);
-        if (dump_full && bbs > 0 && is_plausible_guest_ptr(ctx)) {
-            if (slot.lir_kind == 1u) {
-                const void* p28 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x28);
-                if (is_plausible_guest_ptr(p28)) {
-                    const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p28) + 0xc8);
-                    if (is_plausible_guest_ptr(r12)) {
-                        dump_lir_function_full(out, *reinterpret_cast<const void* const*>(r12), dump_raw);
-                    }
+        if (dump_full && bbs > 0) {
+            for (size_t fi = 0; fi < funcs.size(); ++fi) {
+                if (funcs.size() > 1) {
+                    std::fprintf(out, "  -- [cmpbe_program function %zu/%zu] --\n", fi + 1, funcs.size());
                 }
-            } else {
-                const void* p20 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(ctx) + 0x20);
-                if (is_plausible_guest_ptr(p20)) {
-                    const void* flist = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(p20) + 0x2a0);
-                    int fguard = 0;
-                    while (is_plausible_guest_ptr(flist) && fguard++ < 256) {
-                        const void* fobj = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(flist) + 0x08);
-                        if (is_plausible_guest_ptr(fobj)) {
-                            const void* r12 = *reinterpret_cast<const void* const*>(static_cast<const uint8_t*>(fobj) + 0xc8);
-                            if (is_plausible_guest_ptr(r12)) {
-                                dump_lir_function_full(out, *reinterpret_cast<const void* const*>(r12), dump_raw);
-                            }
-                        }
-                        flist = *reinterpret_cast<const void* const*>(flist);
-                    }
-                }
+                dump_lir_function_full(out, funcs[fi], dump_raw);
             }
         }
     }

@@ -80,3 +80,4 @@ archive-oracles.zip*
 !mali_offline_compiler/graphics/*.so
 *.pyc
 predownloaded/
+.mali_vk_icd_jit_cache/

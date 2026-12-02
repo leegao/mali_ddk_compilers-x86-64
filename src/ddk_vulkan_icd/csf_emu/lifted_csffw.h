@@ -223,6 +223,9 @@ struct csffw_emu_state {
 
 bool csffw_parse_binary_file(const char *path, struct csffw_parsed_image *out_img);
 
+/** Returns the cached process-wide parsed mali_csffw.bin image (loaded once via pthread_once). */
+const struct csffw_parsed_image *csffw_get_loaded_image(void);
+
 /** Initializes a clean Cortex-M7 + CSHWIF state with `default_valhall_gpu_run_stub`. */
 void csffw_emu_state_init(struct csffw_emu_state *st);
 

@@ -1881,6 +1881,58 @@ static void test_v40_full_lifted_ko_tier2_and_perfetto_bridge() {
                 bytes.size());
 }
 
+
+extern "C" void mali_kbase_stub_get_csffw_info(uint32_t *out_loaded,
+                                               uint32_t *out_ver_major,
+                                               uint32_t *out_ver_minor,
+                                               uint32_t *out_glb_groups,
+                                               uint32_t *out_csg_streams);
+
+static void test_v41_csffw_metadata_and_backend_ops() {
+    // 1. Verify mali_csffw.bin metadata is parsed and loaded into the CSF emulator.
+    uint32_t loaded = 0, vmaj = 0, vmin = 0, glb_grps = 0, csg_strms = 0;
+    mali_kbase_stub_get_csffw_info(&loaded, &vmaj, &vmin, &glb_grps, &csg_strms);
+    VK_CHECK(loaded == 1U && (vmaj > 0U || vmin >= 3U) && glb_grps >= 1U && csg_strms >= 1U);
+
+    // 2. Verify all 17 MaliKbaseBackendOps pointers are populated on g_stub_ops.
+    const MaliKbaseBackendOps *ops = mali_kbase_backend_default_ops();
+    VK_CHECK(ops != nullptr && ops->abi_version == MALI_KBASE_BACKEND_ABI_VERSION);
+    VK_CHECK(ops->open_mali && ops->close_mali && ops->ioctl_mali && ops->mmap_mali &&
+             ops->munmap_mali && ops->poll_mali && ops->read_mali &&
+             ops->dmabuf_create_allocator && ops->dmabuf_alloc &&
+             ops->sync_wait && ops->sync_merge && ops->get_stats && ops->reset_stats &&
+             ops->is_mali_fd && ops->fstat_mali && ops->stat_mali && ops->access_mali);
+
+    // 3. Exercise dmabuf allocator, sync_wait/sync_merge, and stat/access/is_mali_fd hooks.
+    uint64_t a1 = ops->dmabuf_create_allocator();
+    uint64_t a2 = ops->dmabuf_create_allocator();
+    VK_CHECK(a1 != 0ULL && a2 == a1 + 1ULL);
+    errno = 0;
+    VK_CHECK(ops->dmabuf_alloc(a1, "system", 0, 0, 0) == -1 && errno == EINVAL);
+    int dmabuf_fd = ops->dmabuf_alloc(a1, "system", 4096, 0, 0);
+    VK_CHECK(dmabuf_fd >= 0);
+
+    errno = 0;
+    VK_CHECK(ops->sync_wait(-1, 0) == -1 && errno == EBADF);
+    int merged_fd = ops->sync_merge("v41_merge", dmabuf_fd, dmabuf_fd);
+    VK_CHECK(merged_fd >= 0);
+    VK_CHECK(ops->sync_wait(merged_fd, 0) == 0);
+    close(merged_fd);
+    close(dmabuf_fd);
+
+    int mfd = ops->open_mali("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(mfd >= 0 && ops->is_mali_fd(mfd) == 1 && ops->is_mali_fd(-1) == 0);
+    struct stat sb{};
+    VK_CHECK(ops->fstat_mali(mfd, &sb) == 0 && S_ISCHR(sb.st_mode));
+    VK_CHECK(ops->stat_mali("/dev/mali0", &sb) == 0 && S_ISCHR(sb.st_mode));
+    VK_CHECK(ops->access_mali("/dev/mali0", R_OK | W_OK) == 0);
+    VK_CHECK(ops->access_mali("/nonexistent", R_OK) == -1);
+    VK_CHECK(ops->close_mali(mfd) == 0);
+
+    std::printf("[PASS] test_v41_csffw_metadata_and_backend_ops (csffw v%u.%u groups=%u streams=%u)\n",
+                vmaj, vmin, glb_grps, csg_strms);
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1916,5 +1968,6 @@ int main() {
     test_v39_phase_u5_unified_kbase_heap_and_trace();
     test_v39_lifted_kbase_tier1_validators();
     test_v40_full_lifted_ko_tier2_and_perfetto_bridge();
+    test_v41_csffw_metadata_and_backend_ops();
     return 0;
 }
