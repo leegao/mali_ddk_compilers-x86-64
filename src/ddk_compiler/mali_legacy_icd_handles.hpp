@@ -3,113 +3,7 @@
 // Quarantined legacy Vulkan ICD handle wrappers still referenced by
 // generated/mali_aot_forwarders_autogen.cpp and mali_compiler_runtime_core.cpp.
 
-static inline bool icdHasSidecarSlot(const void* handle) {
-    if (!handle) return false;
-    const uintptr_t addr = reinterpret_cast<uintptr_t>(handle);
-    if (addr < 0x10000ULL || (addr & 0x7ULL) != 0ULL) return false;
-    if ((addr & 0xFFFULL) < 64ULL) return false;
-    const auto* meta = reinterpret_cast<const uint64_t*>(addr);
-    return meta[-3] == MALI_SIDECAR_MAGIC;
-}
-
-static inline void icdSetSidecar(void* handle, uint64_t tag, void* sidecar) {
-    if (!icdHasSidecarSlot(handle)) return;
-    auto* meta = reinterpret_cast<uint64_t*>(handle);
-    meta[-2] = tag;
-    meta[-1] = reinterpret_cast<uintptr_t>(sidecar);
-}
-
-template <typename T>
-static inline T* icdGetSidecar(const void* handle, uint64_t tag) {
-    if (!icdHasSidecarSlot(handle)) return nullptr;
-    const auto* meta = reinterpret_cast<const uint64_t*>(handle);
-    if (meta[-2] != tag) return nullptr;
-    return reinterpret_cast<T*>(meta[-1]);
-}
-
-static inline void* VKAPI_PTR icdSidecarVkAlloc(
-    void* pUserData, size_t size, size_t alignment, VkSystemAllocationScope scope) {
-    const auto* up = static_cast<const VkAllocationCallbacks*>(pUserData);
-    size_t eff_align = (alignment == 0) ? 16 : alignment;
-    if ((eff_align & (eff_align - 1)) != 0) {
-        size_t p = 16;
-        while (p < eff_align) p <<= 1;
-        eff_align = p;
-    }
-    const size_t prefix_step = std::max<size_t>(eff_align, 64);
-    const size_t extra = (eff_align <= 2048) ? (prefix_step * 2 + 64) : (eff_align + 64);
-    const size_t req_sz = size + extra;
-    void* raw = nullptr;
-    if (up && up->pfnAllocation) {
-        raw = up->pfnAllocation(up->pUserData, req_sz, eff_align, scope);
-    } else {
-        const size_t aligned_sz = (req_sz + eff_align - 1) & ~(eff_align - 1);
-        raw = std::aligned_alloc(eff_align, aligned_sz ? aligned_sz : eff_align);
-    }
-    if (!raw) return nullptr;
-    uintptr_t addr = (reinterpret_cast<uintptr_t>(raw) + 64 + eff_align - 1) &
-                     ~static_cast<uintptr_t>(eff_align - 1);
-    if (eff_align <= 2048 && (addr & 0xFFFULL) < 64ULL) {
-        addr += prefix_step;
-    }
-    void* ptr = reinterpret_cast<void*>(addr);
-    auto* meta = reinterpret_cast<uint64_t*>(ptr);
-    meta[-5] = static_cast<uint64_t>(size);
-    meta[-4] = reinterpret_cast<uintptr_t>(raw);
-    meta[-3] = MALI_SIDECAR_MAGIC;
-    meta[-2] = 0ULL;
-    meta[-1] = 0ULL;
-    return ptr;
-}
-
-static inline void VKAPI_PTR icdSidecarVkFree(void* pUserData, void* pMemory) {
-    if (!pMemory) return;
-    const auto* up = static_cast<const VkAllocationCallbacks*>(pUserData);
-    if (icdHasSidecarSlot(pMemory)) {
-        auto* meta = reinterpret_cast<uint64_t*>(pMemory);
-        void* raw = reinterpret_cast<void*>(meta[-4]);
-        meta[-3] = 0ULL;
-        if (up && up->pfnFree) {
-            up->pfnFree(up->pUserData, raw);
-        } else {
-            std::free(raw);
-        }
-        return;
-    }
-    if (up && up->pfnFree) {
-        up->pfnFree(up->pUserData, pMemory);
-    } else {
-        std::free(pMemory);
-    }
-}
-
-static inline void* VKAPI_PTR icdSidecarVkRealloc(
-    void* pUserData, void* pOriginal, size_t size, size_t alignment, VkSystemAllocationScope scope) {
-    if (!pOriginal) return icdSidecarVkAlloc(pUserData, size, alignment, scope);
-    if (size == 0) {
-        icdSidecarVkFree(pUserData, pOriginal);
-        return nullptr;
-    }
-    if (!icdHasSidecarSlot(pOriginal)) {
-        const auto* up = static_cast<const VkAllocationCallbacks*>(pUserData);
-        if (up && up->pfnReallocation) {
-            return up->pfnReallocation(up->pUserData, pOriginal, size, alignment, scope);
-        }
-        return std::realloc(pOriginal, size);
-    }
-    const auto* old_meta = reinterpret_cast<const uint64_t*>(pOriginal);
-    const size_t old_size = static_cast<size_t>(old_meta[-5]);
-    const uint64_t old_tag = old_meta[-2];
-    const uint64_t old_sidecar = old_meta[-1];
-    void* next = icdSidecarVkAlloc(pUserData, size, alignment, scope);
-    if (!next) return nullptr;
-    std::memcpy(next, pOriginal, std::min(old_size, size));
-    auto* new_meta = reinterpret_cast<uint64_t*>(next);
-    new_meta[-2] = old_tag;
-    new_meta[-1] = old_sidecar;
-    icdSidecarVkFree(pUserData, pOriginal);
-    return next;
-}
+#include "mali_icd_sidecar.hpp"
 
 static inline const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks* upstream) {
     static std::mutex s_alloc_mtx;
@@ -535,53 +429,6 @@ struct MaliIcdDescriptorSet {
     MaliIcdSampler*   bound_sampler[64]{};
 };
 
-struct MaliIcdRecordedCmd {
-    enum Type {
-        CMD_DISPATCH = 0,
-        CMD_DRAW = 1,
-        CMD_DRAW_INDEXED = 2,
-        CMD_COPY_BUFFER = 3,
-        CMD_COPY_BUFFER_TO_IMAGE = 4,
-        CMD_BLIT_IMAGE = 5,
-        CMD_CLEAR_COLOR_IMAGE = 6,
-        CMD_CLEAR_ATTACHMENTS = 7,
-        CMD_WRITE_TIMESTAMP = 8,
-        CMD_PIPELINE_BARRIER = 9,
-        CMD_SET_EVENT = 10,
-        CMD_RESET_EVENT = 11,
-        CMD_WAIT_EVENTS = 12
-    } type;
-    uint32_t              rp_draw_idx = 0;
-    MaliIcdPipeline*      pipeline = nullptr;
-    MaliIcdDescriptorSet* desc_set = nullptr;
-    MaliIcdFramebuffer*   framebuffer = nullptr;
-    uint32_t              dynamic_offset = 0;
-    uint32_t              wg_x = 1, wg_y = 1, wg_z = 1;
-    uint32_t              index_count = 0, instance_count = 1;
-    uint32_t              first_vertex = 0;
-    uint32_t              first_index = 0;
-    int32_t               vertex_offset = 0;
-    uint32_t              first_instance = 0;
-    uint64_t              vertex_bo_va = 0;
-    uint64_t              vertex_bo_size = 0;
-    uint64_t              vertex_bo_vas[8]{};
-    uint64_t              vertex_bo_sizes[8]{};
-    uint64_t              index_bo_va = 0;
-    uint64_t              index_bo_size = 0;
-    uint32_t              index_type = 1; // 0 = UINT16, 1 = UINT32
-    uint8_t               push_constants[256]{};
-    uint64_t              src_va = 0, dst_va = 0, copy_bytes = 0;
-    MaliIcdImage*         src_image = nullptr;
-    MaliIcdImage*         dst_image = nullptr;
-    uint32_t              clear_rgba8 = 0xFF000000U;
-    MaliIcdQueryPool*     query_pool = nullptr;
-    uint32_t              query_index = 0;
-    uint64_t              event_handle = 0;
-    std::vector<uint64_t> wait_events;
-    uint32_t              src_stage_mask = 0;
-    uint32_t              dst_stage_mask = 0;
-};
-
 struct MaliIcdCommandBuffer {
     uintptr_t                        loader_magic = ICD_LOADER_MAGIC;
     uint64_t                         sidecar_tag = MALI_SIDECAR_TAG_CMDBUF;
@@ -614,7 +461,6 @@ struct MaliIcdCommandBuffer {
     uint32_t                         stencil_ref        = 0;
     bool                             conditional_active = true;
     uint32_t                         rp_draw_counter    = 0;
-    std::vector<MaliIcdRecordedCmd>  cmds;
 };
 
 static inline MaliIcdCommandBuffer* icdGetCommandBuffer(const void* handle) {
@@ -663,58 +509,6 @@ static inline void* resolveAotHandle(void* handle) {
     }
 }
 
-// ============================================================================
-// Global ICD Resource Tracking (Buffers & Images)
-// ============================================================================
-struct IcdBufferRecord {
-    uint64_t bound_gpu_va = 0;
-    uint64_t size         = 0;
-};
-
-struct IcdImageRecord {
-    uint64_t bound_gpu_va = 0;
-    uint32_t width        = 0;
-    uint32_t height       = 0;
-};
-
-static inline bool is_probable_icd_ptr(uint64_t ptr) {
-    return (ptr >= 0x10000ULL && ptr <= 0x00007fffffffffffULL && (ptr & 0x7ULL) == 0);
-}
-
-struct IcdBufferMap : public std::unordered_map<uint64_t, IcdBufferRecord> {
-    iterator find(uint64_t handle) {
-        auto it = std::unordered_map<uint64_t, IcdBufferRecord>::find(handle);
-        if (it != end()) return it;
-        if (is_probable_icd_ptr(handle)) {
-            const auto* buf = reinterpret_cast<const MaliIcdBuffer*>(handle);
-            (*this)[handle] = {buf->bound_gpu_va, buf->size_bytes ? buf->size_bytes : buf->size};
-            return std::unordered_map<uint64_t, IcdBufferRecord>::find(handle);
-        }
-        return end();
-    }
-    const_iterator find(uint64_t handle) const {
-        return std::unordered_map<uint64_t, IcdBufferRecord>::find(handle);
-    }
-};
-
-struct IcdImageMap : public std::unordered_map<uint64_t, IcdImageRecord> {
-    iterator find(uint64_t handle) {
-        auto it = std::unordered_map<uint64_t, IcdImageRecord>::find(handle);
-        if (it != end()) return it;
-        if (is_probable_icd_ptr(handle)) {
-            const auto* img = reinterpret_cast<const MaliIcdImage*>(handle);
-            (*this)[handle] = {img->bound_gpu_va, img->width, img->height};
-            return std::unordered_map<uint64_t, IcdImageRecord>::find(handle);
-        }
-        return end();
-    }
-    const_iterator find(uint64_t handle) const {
-        return std::unordered_map<uint64_t, IcdImageRecord>::find(handle);
-    }
-};
-
 extern std::mutex   g_icd_mutex;
-extern IcdBufferMap g_buffers;
-extern IcdImageMap  g_images;
 
 uint64_t icdAllocKbaseBo(MaliIcdDevice* dev, uint64_t pages, uint64_t flags);

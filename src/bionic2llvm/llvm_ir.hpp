@@ -468,16 +468,7 @@ struct Module {
     llvm::LLVMContext& context() const { return *llvm_ctx; }
     llvm::Module& raw_module() const { return *llvm_mod; }
 
-    // Synchronize the underlying llvm::Module with all current pass transformations
-    llvm::Module* sync_llvm_module() {
-        std::string ir_str = serialize();
-        llvm::SMDiagnostic diag;
-        auto parsed = llvm::parseAssemblyString(ir_str, diag, *llvm_ctx);
-        if (parsed) {
-            llvm_mod = std::move(parsed);
-        }
-        return llvm_mod.get();
-    }
+    // Legacy sync_llvm_module() removed in v34 (unused text re-parse path).
 
     void init_runtime_declarations() {
         auto& ctx = *llvm_ctx;

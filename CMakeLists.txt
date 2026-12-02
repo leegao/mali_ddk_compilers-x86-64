@@ -793,14 +793,18 @@ add_test(NAME test_mali_trace COMMAND test_mali_trace)
 add_executable(test_driver_image_locator
     tests/test_driver_image_locator.cpp
 )
-target_include_directories(test_driver_image_locator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler")
+target_include_directories(test_driver_image_locator PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic_runtime/include")
 target_link_libraries(test_driver_image_locator PRIVATE dl)
 add_test(NAME test_driver_image_locator COMMAND test_driver_image_locator)
 
 add_executable(test_embedded_guest_image
     tests/test_embedded_guest_image.cpp
 )
-target_include_directories(test_embedded_guest_image PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler")
+target_include_directories(test_embedded_guest_image PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic_runtime/include")
 target_compile_definitions(test_embedded_guest_image PRIVATE
     MALI_EMBED_SCRIPT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py"
 )

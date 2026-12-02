@@ -224,4 +224,87 @@ inline constexpr bool decode_rcpc_unscaled(uint32_t w, RcpcUnscaledInsn& out) {
     return true;
 }
 
+/// Lightweight, zero-allocation control-flow and PC-relative target decoder
+/// shared by call-graph discovery, jump-table recovery, and MC decoding.
+enum class ControlFlowHintKind : uint8_t {
+    None = 0,
+    BranchUncond,     // B imm26
+    BranchLink,       // BL imm26
+    BranchCond,       // B.cond imm19
+    CompareBranch,    // CBZ / CBNZ imm19
+    TestBranch,       // TBZ / TBNZ imm14
+    IndirectBranch,   // BR Xn
+    IndirectCall,     // BLR Xn
+    Return,           // RET [Xn]
+    Adr,              // ADR Xd, imm21
+    Adrp,             // ADRP Xd, imm21<<12
+};
+
+struct ControlFlowHint {
+    ControlFlowHintKind kind = ControlFlowHintKind::None;
+    uint64_t target = 0;
+    unsigned reg = 0;
+    bool has_target = false;
+};
+
+inline constexpr ControlFlowHint decodeControlFlowHint(uint32_t w, uint64_t pc) {
+    ControlFlowHint h{};
+    // B (000101 imm26) / BL (100101 imm26)
+    if ((w & 0x7C000000u) == 0x14000000u) {
+        h.kind = ((w >> 31) != 0u) ? ControlFlowHintKind::BranchLink : ControlFlowHintKind::BranchUncond;
+        h.target = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext(bits(w, 0, 26), 26) << 2));
+        h.has_target = true;
+        return h;
+    }
+    // B.cond (01010100 imm19 0 cond)
+    if ((w & 0xFF000010u) == 0x54000000u) {
+        h.kind = ControlFlowHintKind::BranchCond;
+        h.target = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext(bits(w, 5, 19), 19) << 2));
+        h.has_target = true;
+        return h;
+    }
+    // CBZ / CBNZ (sf 011010 op imm19 rt)
+    if ((w & 0x7E000000u) == 0x34000000u) {
+        h.kind = ControlFlowHintKind::CompareBranch;
+        h.reg = bits(w, 0, 5);
+        h.target = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext(bits(w, 5, 19), 19) << 2));
+        h.has_target = true;
+        return h;
+    }
+    // TBZ / TBNZ (b5 011011 op b40 imm14 rt)
+    if ((w & 0x7E000000u) == 0x36000000u) {
+        h.kind = ControlFlowHintKind::TestBranch;
+        h.reg = bits(w, 0, 5);
+        h.target = static_cast<uint64_t>(static_cast<int64_t>(pc) + (sext(bits(w, 5, 14), 14) << 2));
+        h.has_target = true;
+        return h;
+    }
+    // BR / BLR / RET (1101011 00 op 11111 000000 rn 00000)
+    if ((w & 0xFF9FFC1Fu) == 0xD61F0000u) {
+        unsigned op = bits(w, 21, 2);
+        h.reg = bits(w, 5, 5);
+        if (op == 0u) h.kind = ControlFlowHintKind::IndirectBranch;
+        else if (op == 1u) h.kind = ControlFlowHintKind::IndirectCall;
+        else if (op == 2u) h.kind = ControlFlowHintKind::Return;
+        return h;
+    }
+    // ADR / ADRP (op immlo 10000 immhi rd)
+    if ((w & 0x1F000000u) == 0x10000000u) {
+        bool is_adrp = ((w >> 31) != 0u);
+        uint64_t imm21 = (static_cast<uint64_t>(bits(w, 5, 19)) << 2) | bits(w, 29, 2);
+        int64_t simm = sext(imm21, 21);
+        h.reg = bits(w, 0, 5);
+        h.has_target = true;
+        if (is_adrp) {
+            h.kind = ControlFlowHintKind::Adrp;
+            h.target = static_cast<uint64_t>(static_cast<int64_t>(pc & ~0xFFFULL) + (simm << 12));
+        } else {
+            h.kind = ControlFlowHintKind::Adr;
+            h.target = static_cast<uint64_t>(static_cast<int64_t>(pc) + simm);
+        }
+        return h;
+    }
+    return h;
+}
+
 } // namespace ultrs::aarch64_isa

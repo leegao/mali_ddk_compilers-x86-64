@@ -38,6 +38,8 @@
 #include <llvm-c/Core.h>
 #include <llvm-c/Disassembler.h>
 #include <llvm-c/Error.h>
+#include <llvm-c/BitReader.h>
+#include <llvm-c/BitWriter.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
@@ -109,18 +111,9 @@ std::string computeChunkCacheKey(const std::string &llPath, const std::string &l
         hasher.update(llvm::ArrayRef<uint8_t>(&sep, 1));
     };
     feedStr(kChunkCacheVersionTag);
-    static const char *kOptEnvVars[] = {
-        "MALI_AOT_FULL_O2",
-        "MALI_AOT_DISABLE_OPT_PASSES",
-        "MALI_AOT_DISABLE_NZCV_FUSION",
-        "MALI_AOT_DISABLE_LR_ELISION",
-        "MALI_AOT_DISABLE_TAIL_CALL",
-    };
-    for (const char *var : kOptEnvVars) {
-        const char *val = std::getenv(var);
-        feedStr(var);
-        feedStr(val ? val : "");
-    }
+    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+    const uint64_t fp = env_cfg.codegenCacheFingerprint();
+    hasher.update(llvm::ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(&fp), sizeof(fp)));
     feedStr(leafSafeHash.c_str());
     hashFileInto(hasher, llPath);
     return bytesToHex(hasher.final());
@@ -145,13 +138,13 @@ bool loadLeafSafeFile(const std::string &path,
 }
 
 bool chunkCacheEnabled() {
-    const char *v = std::getenv("MALI_AOT_NO_CHUNK_CACHE");
-    return !(v && (std::strcmp(v, "1") == 0 || std::strcmp(v, "true") == 0));
+    return LifterConfig::fromEnvironment().enable_chunk_cache;
 }
 
 std::string resolveChunkCacheDir(const std::string &objPath) {
-    if (const char *envDir = std::getenv("MALI_AOT_CHUNK_CACHE_DIR")) {
-        if (envDir[0] != '\0') return std::string(envDir);
+    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+    if (!env_cfg.chunk_cache_dir.empty()) {
+        return env_cfg.chunk_cache_dir;
     }
     return parentDirOf(objPath) + "/.chunk_cache";
 }
@@ -324,11 +317,8 @@ int mali_llvm_passes_main(int argc, char **argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--compile-ll-dir") == 0) {
         std::string manifestPath = argv[2];
         std::string objPath = argv[3];
-        size_t jobs = 1;
-        if (const char *env_j = std::getenv("MALI_AOT_JOBS")) {
-            size_t parsed = static_cast<size_t>(std::strtoull(env_j, nullptr, 10));
-            if (parsed >= 1) jobs = parsed;
-        }
+        const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+        size_t jobs = env_cfg.jobs;
         std::string leafSafePath;
         for (int i = 4; i < argc; ++i) {
             if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {
@@ -343,8 +333,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 leafSafePath = argv[i] + 12;
             }
         }
-        const char *keep_ll_env = std::getenv("MALI_AOT_KEEP_LL");
-        bool keep_ll = (keep_ll_env && std::strcmp(keep_ll_env, "1") == 0);
+        bool keep_ll = env_cfg.keep_ll;
 
         std::ifstream mf(manifestPath);
         if (!mf) {
@@ -433,14 +422,26 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 }
                 LLVMContextRef C = LLVMContextCreate();
                 LLVMModuleRef M = nullptr;
-                if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-                    fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
-                    LLVMContextDispose(C);
-                    _exit(1);
+                const bool isBitcode = (llPath.size() >= 3 && llPath.compare(llPath.size() - 3, 3, ".bc") == 0);
+                if (isBitcode) {
+                    if (LLVMParseBitcodeInContext2(C, memBuf, &M) != 0) {
+                        fprintf(stderr, "LLVM Bitcode Parse Error (%s)\n", llPath.c_str());
+                        LLVMDisposeMemoryBuffer(memBuf);
+                        LLVMContextDispose(C);
+                        _exit(1);
+                    }
+                    LLVMDisposeMemoryBuffer(memBuf);
+                } else {
+                    if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
+                        fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
+                        LLVMContextDispose(C);
+                        _exit(1);
+                    }
                 }
                 std::string emitTarget = useCache
                                              ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
                                              : chunkObj;
+                DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
                 int crc = runLoweringAndCodegenOnModule(
                     M,
                     emitTarget.c_str(),
@@ -449,7 +450,8 @@ int mali_llvm_passes_main(int argc, char **argv) {
                     keep_ll ? chunkOpt.c_str() : nullptr,
                     false,
                     false,
-                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
+                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe,
+                    &vk_lower_plugin);
                 LLVMDisposeModule(M);
                 LLVMContextDispose(C);
                 if (crc == 0 && useCache) {
@@ -601,7 +603,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
             }
         }
         if (!is_libcpp) {
-            std::string closureRvaPath = outDir + "/r54p3_aot_closure_rvas.txt";
+            std::string closureRvaPath = outDir + "/" + cfg.output_prefix + "_aot_closure_rvas.txt";
             std::ofstream cf(closureRvaPath);
             cf << "# AOT closure RVAs (" << loader.closure_funcs.size() << " functions, mode=" << loader.closure_mode << ")\n";
             for (uint64_t rva : loader.closure_funcs) {
@@ -646,7 +648,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
 
         // Emit PLT & GLOB_DAT manifest (.inc)
         {
-            std::string incPath = outDir + "/" + (is_libcpp ? "r54p3_libcpp_plt_imports.inc" : "r54p3_plt_imports.inc");
+            std::string incPath = outDir + "/" + cfg.output_prefix + (is_libcpp ? "_libcpp_plt_imports.inc" : "_plt_imports.inc");
             std::ofstream inc(incPath);
             std::string macroPrefix = is_libcpp ? "LIBCPP" : "MALI";
             inc << "// Auto-generated by mali_llvm_pass_driver from " << soPath << "\n";
@@ -669,7 +671,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
         }
 
         if (is_libcpp) {
-            std::string expPath = outDir + "/r54p3_libcpp_exports.inc";
+            std::string expPath = outDir + "/" + cfg.output_prefix + "_libcpp_exports.inc";
             std::ofstream exp(expPath);
             std::set<uint64_t> closure_set(loader.closure_funcs.begin(), loader.closure_funcs.end());
             exp << "// Auto-generated by mali_llvm_pass_driver from " << soPath << "\n";
@@ -693,19 +695,11 @@ int mali_llvm_passes_main(int argc, char **argv) {
                    expPath.c_str(), fn_cnt, loader.exported_data.size());
         }
 
-        bool instrumentCalls = true;
+        const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+        bool instrumentCalls = env_cfg.instrument_calls;
         bool emitLlOnly = false;
-        if (const char *envInst = std::getenv("MALI_AOT_INSTRUMENT_CALLS")) {
-            if (std::strcmp(envInst, "0") == 0 || std::strcmp(envInst, "false") == 0) instrumentCalls = false;
-        }
-        if (const char *envH2l = std::getenv("HORIZON2LLVM_INSTRUMENT_CALLS")) {
-            if (std::strcmp(envH2l, "0") == 0 || std::strcmp(envH2l, "false") == 0) instrumentCalls = false;
-        }
-        size_t jobs = 1;
-        if (const char *env_j = std::getenv("MALI_AOT_JOBS")) {
-            size_t parsed = static_cast<size_t>(std::strtoull(env_j, nullptr, 10));
-            if (parsed >= 1) jobs = parsed;
-        }
+        bool keep_ll = env_cfg.keep_ll;
+        size_t jobs = env_cfg.jobs;
         for (int i = 4; i < argc; ++i) {
             if (std::strcmp(argv[i], "--instrument-calls") == 0 ||
                 std::strcmp(argv[i], "--record-stackframes") == 0 ||
@@ -730,19 +724,20 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 if (parsed >= 1) jobs = parsed;
             } else if (std::strcmp(argv[i], "--emit-ll-only") == 0) {
                 emitLlOnly = true;
+            } else if (std::strcmp(argv[i], "--dump-ll") == 0) {
+                keep_ll = true;
             } else if (std::strncmp(argv[i], "--jobs=", 7) == 0) {
                 size_t parsed = static_cast<size_t>(std::strtoull(argv[i] + 7, nullptr, 10));
                 if (parsed >= 1) jobs = parsed;
+            } else if (std::strcmp(argv[i], "--output-prefix") == 0 && i + 1 < argc) {
+                cfg.output_prefix = argv[++i];
+            } else if (std::strncmp(argv[i], "--output-prefix=", 16) == 0) {
+                cfg.output_prefix = argv[i] + 16;
             }
         }
-        size_t chunk_mb = 40;
-        if (const char *env_cmb = std::getenv("MALI_AOT_CHUNK_MB")) {
-            chunk_mb = static_cast<size_t>(std::strtoull(env_cmb, nullptr, 10));
-        }
+        size_t chunk_mb = env_cfg.chunk_mb;
         size_t chunk_limit_bytes = chunk_mb * 1024ULL * 1024ULL;
-        const char *keep_ll_env = std::getenv("MALI_AOT_KEEP_LL");
-        bool keep_ll = (keep_ll_env && std::strcmp(keep_ll_env, "1") == 0);
-        std::string objPath = outDir + "/" + (!cfg.out_obj_name.empty() ? cfg.out_obj_name : (is_libcpp ? "r54p3_libcpp_lifted.o" : "r54p3_lifted.o"));
+        std::string objPath = outDir + "/" + (!cfg.out_obj_name.empty() ? cfg.out_obj_name : (cfg.output_prefix + (is_libcpp ? "_libcpp_lifted.o" : "_lifted.o")));
 
         // Remove stale monolithic/chunk artifacts before lifting
         std::remove((outDir + "/mali_mbs2_unopt.ll").c_str());
@@ -794,6 +789,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
                     LLVMContextDispose(C);
                     return 1;
                 }
+                DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
                 int crc = runLoweringAndCodegenOnModule(
                     M,
                     chunkObj.c_str(),
@@ -802,7 +798,8 @@ int mali_llvm_passes_main(int argc, char **argv) {
                     keep_ll ? chunkOpt.c_str() : nullptr,
                     false,
                     false,
-                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
+                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe,
+                    &vk_lower_plugin);
                 LLVMDisposeModule(M);
                 LLVMContextDispose(C);
                 return crc;

@@ -20,6 +20,11 @@
 #include <vector>
 
 #include "ddk_vulkan_icd_plugin.h"
+#include "mali_icd_sidecar.hpp"
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/Verifier.h>
 #include "mali_kbase_backend_abi.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_vulkan_aapcs64_trampolines.h"
@@ -1029,6 +1034,49 @@ static void test_v33_csffw_and_stub_mt() {
     std::printf("[PASS] test_v33_csffw_and_stub_mt (BRANCH, PROGRESS_LOAD OOB, FAULT halt, 4-thread stub mmap/munmap)\n");
 }
 
+
+static void test_v34_sidecar_registry_and_plugin_lowering() {
+    // 1. Arbitrary stack/heap pointers must never be misclassified as sidecar slots.
+    alignas(64) uint64_t fake_buf[16]{};
+    fake_buf[5] = MALI_SIDECAR_MAGIC; // Forged magic at meta[-3] relative to &fake_buf[8]
+    void *forged_ptr = &fake_buf[8];
+    assert(!icdHasSidecarSlot(forged_ptr));
+
+    void *owned = icdSidecarVkAlloc(nullptr, 128, 16, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+    assert(owned != nullptr);
+    assert(icdHasSidecarSlot(owned));
+    int tag_payload = 0x1234;
+    icdSetSidecar(owned, 0xCAFEBABEULL, &tag_payload);
+    assert(icdGetSidecar<int>(owned, 0xCAFEBABEULL) == &tag_payload);
+    assert(icdGetSidecar<int>(owned, 0xDEADBEEFULL) == nullptr);
+    icdSidecarVkFree(nullptr, owned);
+    assert(!icdHasSidecarSlot(owned));
+
+    // 2. Verify DdkVulkanIcdLifterPlugin::tryLowerForeignPltCall emits valid LLVM IR.
+    mali_bionic::DdkVulkanIcdLifterPlugin plugin({
+        mali_bionic::VulkanBackendLoweringMode::KbaseEmuDirect, true
+    });
+    llvm::LLVMContext ctx;
+    llvm::Module mod("v34_vk_plugin_test", ctx);
+    auto *ptr_ty = llvm::PointerType::get(ctx, 0);
+    auto *fty = llvm::FunctionType::get(llvm::Type::getVoidTy(ctx), {ptr_ty}, false);
+    auto *fn = llvm::Function::Create(fty, llvm::Function::ExternalLinkage, "test_vk_lower", mod);
+    auto *bb = llvm::BasicBlock::Create(ctx, "entry", fn);
+    llvm::IRBuilder<> irb(bb);
+    auto r1 = plugin.tryLowerForeignPltCall(irb, mod, "mali_kbase_backend_open", fn->getArg(0));
+    assert(r1.handled && r1.return_val != nullptr);
+    auto r2 = plugin.tryLowerForeignPltCall(irb, mod, "mali_kbase_backend_ioctl", fn->getArg(0));
+    assert(r2.handled && r2.return_val != nullptr);
+    auto r3 = plugin.tryLowerForeignPltCall(irb, mod, "mali_kbase_backend_dmabuf_alloc", fn->getArg(0));
+    assert(r3.handled && r3.return_val != nullptr);
+    auto r_unknown = plugin.tryLowerForeignPltCall(irb, mod, "unknown_posix_sym", fn->getArg(0));
+    assert(!r_unknown.handled);
+    irb.CreateRetVoid();
+    assert(!llvm::verifyModule(mod, &llvm::errs()));
+
+    std::printf("[PASS] test_v34_sidecar_registry_and_plugin_lowering\n");
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -1054,5 +1102,6 @@ int main() {
         test_csffw_v31_va_hook_and_event_pipe();
     test_vulkan_icd_p0_regressions();
     test_v33_csffw_and_stub_mt();
+    test_v34_sidecar_registry_and_plugin_lowering();
     return 0;
 }

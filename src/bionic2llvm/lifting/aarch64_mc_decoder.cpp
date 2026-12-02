@@ -739,7 +739,16 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
         }
         if (out.kind == AArch64OpcodeKind::Barrier || name == "CLREX") {
             out.kind = AArch64OpcodeKind::Barrier;
-            out.sub_op = (name == "CLREX") ? 2U : (name == "ISB" ? 1U : 0U);
+            out.barrier_opt = static_cast<uint8_t>((out.raw_word >> 8) & 0xFU);
+            if (name == "CLREX") {
+                out.sub_op = 2U;
+            } else if (name == "ISB") {
+                out.sub_op = 1U;
+            } else if (name == "DSB") {
+                out.sub_op = 3U;
+            } else {
+                out.sub_op = 0U; // DMB
+            }
             return;
         }
         return;

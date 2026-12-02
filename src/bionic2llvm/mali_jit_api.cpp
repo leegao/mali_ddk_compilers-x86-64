@@ -5,6 +5,7 @@
 #include "lowering/bionic_llvm_passes.h"
 #include "lifting/elf_callgraph.h"
 #include "lifting/lifter_config.h"
+#include "ddk_vulkan_icd_plugin.h"
 
 #include <algorithm>
 #include <chrono>
@@ -67,7 +68,7 @@ JitLiftResult liftOneFunction(const ELF64LoaderAndCallGraphPass &loader,
     fn->synthetic_ssa_vals.clear();
     std::set<uint64_t> def_set = {faddr};
     lifter.populateModuleHeader(M, def_set, false);
-    AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(M);
+    AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(M);
     res.ir = M.serialize();
     res.ok = !res.ir.empty();
     return res;
@@ -128,7 +129,7 @@ int mali_jit_init_session_ex(
     }
 
     // Validate persistent JIT cache against current libGLES_mali.so + host binary.
-    // Using /proc/self/exe ensures rebuilding panthor_r54p3_oracle (e.g. with new
+    // Using /proc/self/exe ensures rebuilding the host driver (e.g. with new
     // aot_seeds.txt) invalidates stale batches while repeated invocations of the
     // same binary reuse the cache cleanly.
     {
@@ -265,7 +266,7 @@ int mali_jit_get_func_info(uint64_t rva, const char **out_name, uint32_t *out_si
 // query_rva_status(rva, user) returns:
 //   0 = not compiled yet (neither AOT nor JIT)
 //   1 = already JIT-compiled in a previous batch
-//   2 = already AOT-compiled in r54p3_lifted.o
+//   2 = already AOT-compiled in <prefix>_lifted.o
 __attribute__((visibility("default")))
 int mali_jit_compile_subgraph(
     uint64_t root_rva,
@@ -283,12 +284,9 @@ int mali_jit_compile_subgraph(
     if (max_depth < 0) max_depth = 0;
 
     // Fast path: reuse persistent cached .so via direct root_rva or reverse member index.
-    const char *no_cache_env = std::getenv("MALI_AOT_JIT_NO_CACHE");
-    const char *jit_log_env = std::getenv("MALI_AOT_JIT_LOG");
-    const char *icd_log_env = std::getenv("MALI_AOT_ICD_LOG");
-    const bool log_jit = (jit_log_env && jit_log_env[0] && std::strcmp(jit_log_env, "0") != 0) ||
-                         (icd_log_env && icd_log_env[0] && std::strcmp(icd_log_env, "0") != 0);
-    if (!no_cache_env || std::strcmp(no_cache_env, "1") != 0) {
+    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+    const bool log_jit = env_cfg.jit_log || env_cfg.icd_log;
+    if (!env_cfg.jit_no_cache) {
         std::vector<std::string> candidate_bases;
         std::string direct_base = sess.cache_dir + "/jit_rva_" + AArch64ToLLVMIRLiftingPass::hex8(root_rva);
         candidate_bases.push_back(direct_base);
@@ -501,8 +499,8 @@ int mali_jit_compile_subgraph(
     }
 
     // Only coalesce immediate neighbors if explicitly requested via MALI_AOT_JIT_SPATIAL=1
-    if (const char *sp_env = std::getenv("MALI_AOT_JIT_SPATIAL")) {
-        if (sp_env[0] == '1' && max_batch_funcs > 1) {
+    if (env_cfg.jit_spatial) {
+        if (max_batch_funcs > 1) {
             uint64_t anchor = root_fst ? root_fst : root_rva;
             const auto &fstarts = sess.loader.sorted_fstarts;
             auto it = std::lower_bound(fstarts.begin(), fstarts.end(), anchor);
@@ -527,15 +525,8 @@ int mali_jit_compile_subgraph(
     cfg.is_jit_module = true;
     cfg.aot_known_funcs = std::move(aot_known);
 
-    bool inst_calls = true;
-    if (const char *env_ic = std::getenv("MALI_AOT_INSTRUMENT_CALLS")) {
-        if (std::strcmp(env_ic, "0") == 0) inst_calls = false;
-    }
-
-    bool verbose = false;
-    if (const char *v_env = std::getenv("MALI_AOT_JIT_VERBOSE")) {
-        if (v_env[0] && std::strcmp(v_env, "0") != 0) verbose = true;
-    }
+    bool inst_calls = env_cfg.instrument_calls;
+    bool verbose = env_cfg.jit_verbose;
 
     // Partition batch_funcs across up to 8 parallel codegen slices for multi-core JIT speed
     size_t n_slices = 1;
@@ -571,7 +562,7 @@ int mali_jit_compile_subgraph(
             fn->synthetic_ssa_vals.clear();
         }
         lifter.populateModuleHeader(M, sub_set, false);
-        AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(M);
+        AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(M);
         slice_irs[s] = M.serialize();
         slice_objs[s] = sess.cache_dir + "/" + mod_name + ".p" + std::to_string(::getpid()) + ".o";
         total_lifted_insns += lifter.stats.total_instructions;
@@ -591,7 +582,8 @@ int mali_jit_compile_subgraph(
             LLVMContextDispose(C);
             return 1;
         }
-        int crc = runLoweringAndCodegenOnModule(llvm_mod, slice_objs[s].c_str(), false, true, nullptr, !verbose, true);
+        DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
+        int crc = runLoweringAndCodegenOnModule(llvm_mod, slice_objs[s].c_str(), false, true, nullptr, !verbose, true, nullptr, &vk_lower_plugin);
         LLVMDisposeModule(llvm_mod);
         LLVMContextDispose(C);
         return crc;
@@ -641,8 +633,7 @@ int mali_jit_compile_subgraph(
         fprintf(stderr, "[MALI_JIT] ld -shared failed for %s\n", so_path.c_str());
         return -1;
     }
-    const char *keep_o = std::getenv("MALI_AOT_JIT_KEEP_OBJ");
-    if (!keep_o || std::strcmp(keep_o, "1") != 0) {
+    if (!env_cfg.jit_keep_obj) {
         for (const auto &o : slice_objs) std::remove(o.c_str());
     }
     if (std::rename(so_tmp.c_str(), so_path.c_str()) != 0) {
@@ -683,9 +674,7 @@ int mali_jit_compile_subgraph(
 
     auto t1 = std::chrono::steady_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-    const char *jit_log = std::getenv("MALI_AOT_JIT_LOG");
-    const char *icd_log = std::getenv("MALI_AOT_ICD_LOG");
-    if ((jit_log && jit_log[0] != '0') || (icd_log && icd_log[0] != '0')) {
+    if (log_jit) {
         fprintf(stderr, "[MALI_JIT] Compiled batch #%u (root=0x%08" PRIx64 ", %d funcs, %d insns, %zu slices) -> %s in %.2f ms\n",
                 bid, root_rva, registered, total_lifted_insns, n_slices, so_path.c_str(), ms);
     }

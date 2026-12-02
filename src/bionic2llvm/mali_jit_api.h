@@ -13,7 +13,7 @@ int mali_jit_init_session(const char *so_path, const char *cache_dir);
 
 /**
  * Initializes the on-demand JIT session with an explicit caller-supplied PLT
- * slot table (e.g. `ddk_vulkan_icd`'s 397-slot `r54p3_plt_imports.inc`) and
+ * slot table (e.g. `ddk_vulkan_icd`'s 397-slot `<prefix>_plt_imports.inc`) and
  * target PLT global symbol name. When `plt_slot_names` is non-null and
  * `plt_slot_count > 0`, JIT-compiled functions dispatch through the exact
  * `plt_table_name[i]` slots matching the host AOT binary.

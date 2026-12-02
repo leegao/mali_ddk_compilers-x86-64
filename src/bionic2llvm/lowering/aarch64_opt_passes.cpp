@@ -11,10 +11,12 @@
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Transforms/Scalar/DCE.h>
 
-#include <cstdlib>
 #include <cstring>
 #include <unordered_set>
 #include <vector>
+
+#include "lifting/lifter_config.h"
+#include "../../mali_kbase_abi/aot_cpu_state.h"
 
 namespace mali_bionic {
 namespace {
@@ -22,12 +24,9 @@ namespace {
 using namespace llvm;
 using namespace llvm::PatternMatch;
 
-constexpr int64_t kAotCpuX30Offset = 30 * 8;
+constexpr int64_t kAotCpuX30Offset = static_cast<int64_t>(offsetof(AOTCPUState, x) + 30 * sizeof(uint64_t));
 
-bool envFlagEnabled(const char *name) {
-    const char *v = std::getenv(name);
-    return v && std::strcmp(v, "1") == 0;
-}
+// Environment toggles are centralized in LifterConfig::fromEnvironment().
 
 /// Checks if `V` is the exact two's-complement signed subtraction overflow bit
 /// for `R = sub A, B`:
@@ -532,13 +531,14 @@ private:
 int runAArch64OptimizationPasses(LLVMModuleRef MRef,
                                  const AArch64OptPassConfig &cfg,
                                  AArch64OptPassStats &stats) {
-    if (!MRef || envFlagEnabled("MALI_AOT_DISABLE_OPT_PASSES"))
+    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+    if (!MRef || env_cfg.disable_opt_passes)
         return 0;
 
     Module *M = unwrap(MRef);
-    const bool run_nzcv = cfg.enable_nzcv_fusion && !envFlagEnabled("MALI_AOT_DISABLE_NZCV_FUSION");
-    const bool run_lr = cfg.enable_lr_elision && !envFlagEnabled("MALI_AOT_DISABLE_LR_ELISION");
-    const bool run_tail = cfg.enable_tail_call_devirt && !envFlagEnabled("MALI_AOT_DISABLE_TAIL_CALL");
+    const bool run_nzcv = cfg.enable_nzcv_fusion && !env_cfg.disable_nzcv_fusion;
+    const bool run_lr = cfg.enable_lr_elision && !env_cfg.disable_lr_elision;
+    const bool run_tail = cfg.enable_tail_call_devirt && !env_cfg.disable_tail_call;
 
     if (!run_nzcv && !run_lr && !run_tail)
         return 0;

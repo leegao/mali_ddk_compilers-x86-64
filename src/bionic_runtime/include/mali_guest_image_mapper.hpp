@@ -1,8 +1,57 @@
 #pragma once
 
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <elf.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include "driver_image_locator.hpp"
+#include "embedded_guest_image.h"
+
+extern char **environ;
+
+static constexpr uint64_t kMaliGuestDefaultImageBase = 0x400000000ULL;
+static constexpr uint64_t kMaliGuestHleTlsDescMagic  = 0xF000FFF4ULL;
+
+uint64_t mali_resolve_glob_dat_symbol(const char *sym_name, int64_t addend) __attribute__((weak));
+
 // Extracted from mali_icd_internal.h: ELF64 guest image & relocation mapper.
 
 struct MaliIcdImageMapper {
+    /// Maps a pre-flattened ELF image buffer at `target_base` (with optional minimum size
+    /// for static BSS tail seeding). Shared by both `ddk_compiler` and `ddk_vulkan_icd`.
+    static void *mapLinearImage(uint64_t target_base, const std::vector<uint8_t> &elf_bytes, size_t min_map_size = 0) {
+        const size_t img_sz = elf_bytes.size();
+        const size_t map_sz = (min_map_size > img_sz) ? min_map_size : img_sz;
+        void *mapped = ::mmap(reinterpret_cast<void *>(target_base), map_sz,
+                              PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (mapped == MAP_FAILED) {
+            if (errno == EEXIST) {
+                mapped = reinterpret_cast<void *>(target_base);
+            } else {
+                mapped = ::mmap(reinterpret_cast<void *>(target_base), map_sz,
+                                PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+            }
+        }
+        if (mapped == MAP_FAILED) return nullptr;
+        std::memset(mapped, 0, map_sz);
+        std::memcpy(mapped, elf_bytes.data(), img_sz);
+        return mapped;
+    }
+
     uint8_t* base = nullptr;
     size_t   image_size = 0x04000000;
     std::vector<uint8_t> elf;
@@ -34,7 +83,7 @@ struct MaliIcdImageMapper {
         }
     }
 
-    bool loadAndRelocate(const char* so_path, uint64_t fixed_base = IMAGE_BASE, size_t map_size = 0x04000000) {
+    bool loadAndRelocate(const char* so_path, uint64_t fixed_base = kMaliGuestDefaultImageBase, size_t map_size = 0x04000000) {
         std::ifstream in(so_path, std::ios::binary);
         if (!in) return false;
         std::vector<uint8_t> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -51,7 +100,7 @@ struct MaliIcdImageMapper {
                                      const char* expected_build_id_short,
                                      bool allow_mismatch,
                                      bool materialize_for_jit,
-                                     uint64_t fixed_base = IMAGE_BASE,
+                                     uint64_t fixed_base = kMaliGuestDefaultImageBase,
                                      size_t map_size = 0x04000000,
                                      std::string* err_out = nullptr) {
         std::vector<uint8_t> buf;
@@ -100,7 +149,7 @@ struct MaliIcdImageMapper {
 
     bool loadAndRelocateFromElfBuffer(std::vector<uint8_t>&& elf_buf,
                                       const char* source_label,
-                                      uint64_t fixed_base = IMAGE_BASE,
+                                      uint64_t fixed_base = kMaliGuestDefaultImageBase,
                                       size_t map_size = 0x04000000) {
         so_path_loaded = source_label ? source_label : "";
         image_size = map_size;
@@ -216,7 +265,7 @@ struct MaliIcdImageMapper {
                     if (r_type == 1027) {
                         *target = reinterpret_cast<uint64_t>(base) + static_cast<uint64_t>(cur_addend);
                     } else if (r_type == 1031) {
-                        target[0] = HLE_TLSDESC_MAGIC;
+                        target[0] = kMaliGuestHleTlsDescMagic;
                         target[1] = static_cast<uint64_t>(cur_addend);
                     } else if (dynsym_off != 0) {
                         const uint8_t* s = &elf[dynsym_off + sym_idx * 24];
@@ -227,7 +276,7 @@ struct MaliIcdImageMapper {
                         } else if (shndx == 0 && (r_type == 1025 || r_type == 257)) {
                             uint32_t st_name = *reinterpret_cast<const uint32_t*>(s + 0);
                             const char* sym_name = dynstr_off ? reinterpret_cast<const char*>(&elf[dynstr_off + st_name]) : "";
-                            if (uint64_t resolved = mali_resolve_glob_dat_symbol(sym_name, cur_addend)) {
+                            if (uint64_t resolved = mali_resolve_glob_dat_symbol ? mali_resolve_glob_dat_symbol(sym_name, cur_addend) : 0ULL) {
                                 *target = resolved;
                             } else if (std::strcmp(sym_name, "__progname") == 0) {
                                 static const char* s_mali_progname = "mali_icd";
@@ -263,7 +312,7 @@ struct MaliIcdImageMapper {
                 if (r_type == 1027) {
                     *target = reinterpret_cast<uint64_t>(base) + static_cast<uint64_t>(r_addend);
                 } else if (r_type == 1031) {
-                    target[0] = HLE_TLSDESC_MAGIC;
+                    target[0] = kMaliGuestHleTlsDescMagic;
                     target[1] = static_cast<uint64_t>(r_addend);
                 } else if (dynsym_off && sym_idx > 0) {
                     const uint8_t* s = &elf[dynsym_off + sym_idx * 24];
@@ -274,7 +323,7 @@ struct MaliIcdImageMapper {
                     } else if (shndx == 0 && (r_type == 1025 || r_type == 257)) {
                         uint32_t st_name = *reinterpret_cast<const uint32_t*>(s + 0);
                         const char* sym_name = dynstr_off ? reinterpret_cast<const char*>(&elf[dynstr_off + st_name]) : "";
-                        if (uint64_t resolved = mali_resolve_glob_dat_symbol(sym_name, r_addend)) {
+                        if (uint64_t resolved = mali_resolve_glob_dat_symbol ? mali_resolve_glob_dat_symbol(sym_name, r_addend) : 0ULL) {
                             *target = resolved;
                         } else if (std::strcmp(sym_name, "__progname") == 0) {
                             static const char* s_mali_progname = "mali_icd";

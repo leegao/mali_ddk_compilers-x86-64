@@ -863,7 +863,5 @@ uint64_t __mali_unhandled_plt_stub(AOTCPUState* /*cpu*/) {
 } // extern "C"
 
 std::mutex   g_icd_mutex;
-IcdBufferMap g_buffers;
-IcdImageMap  g_images;
 
 // Helper: Allocate a /dev/mali0 BO via AOT aot_kbase_mem_alloc or ioctl

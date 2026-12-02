@@ -36,6 +36,11 @@
 #include "lifting/lifter_config.h"
 #include "llvm_backend.hpp"
 #include "llvm_ir.hpp"
+#include "lifting/lifter_ir_helper.h"
+#include <llvm-c/Core.h>
+#include <llvm-c/BitReader.h>
+#include <llvm-c/BitWriter.h>
+#include <llvm/IR/Verifier.h>
 
 namespace {
 
@@ -1020,6 +1025,18 @@ std::vector<DiffCase> buildConformanceCorpus() {
         c.push_back(0x1e260003U); // fmov w3, s0
         c.push_back(0x9e660044U); // fmov x4, d2
         cases.push_back({"v33_p1_fcvt_s_d_roundtrip", c, false});
+    // v34a: fine-grained DMB (ISHLD=acquire, ISHST=release, ISH=seq_cst), DSB SY, ISB
+    cases.push_back({"v34a_fine_grained_barriers", {
+        0xd2800540U, // mov x0, #42
+        0xd50339bfU, // dmb ishld (acquire)
+        0x91002801U, // add x1, x0, #10
+        0xd5033abfU, // dmb ishst (release)
+        0x91005022U, // add x2, x1, #20
+        0xd5033bbfU, // dmb ish   (seq_cst)
+        0xd5033f9fU, // dsb sy    (seq_cst)
+        0xd5033fdfU, // isb       (acq_rel)
+        0x8b020023U, // add x3, x1, x2
+    }, false});
     }
 
     QDIFF_CHECK(cases.size() >= 150);
@@ -1634,6 +1651,100 @@ static void runMtExclusiveAtomicsTest() {
     std::printf("[PASS] mt_ldaxr_stlxr_contention: 4 threads x 25000 = %u\n", counter);
 }
 
+
+static void runV34UnitTests() {
+    // 1. Verify decodeControlFlowHint across branch & PC-relative encodings.
+    {
+        auto h_b = ultrs::aarch64_isa::decodeControlFlowHint(0x14000004U, 0x1000ULL);
+        QDIFF_CHECK(h_b.kind == ultrs::aarch64_isa::ControlFlowHintKind::BranchUncond);
+        QDIFF_CHECK(h_b.has_target && h_b.target == 0x1010ULL);
+
+        auto h_bl = ultrs::aarch64_isa::decodeControlFlowHint(0x94000008U, 0x2000ULL);
+        QDIFF_CHECK(h_bl.kind == ultrs::aarch64_isa::ControlFlowHintKind::BranchLink);
+        QDIFF_CHECK(h_bl.has_target && h_bl.target == 0x2020ULL);
+
+        auto h_ret = ultrs::aarch64_isa::decodeControlFlowHint(0xd65f03c0U, 0x3000ULL);
+        QDIFF_CHECK(h_ret.kind == ultrs::aarch64_isa::ControlFlowHintKind::Return);
+        QDIFF_CHECK(h_ret.reg == 30U);
+
+        auto h_adrp = ultrs::aarch64_isa::decodeControlFlowHint(0x90000021U, 0x1234ULL);
+        QDIFF_CHECK(h_adrp.kind == ultrs::aarch64_isa::ControlFlowHintKind::Adrp);
+        QDIFF_CHECK(h_adrp.reg == 1U && h_adrp.target == 0x5000ULL);
+    }
+
+    // 2. Verify LifterConfig::codegenCacheFingerprint() sensitivity.
+    {
+        mali_bionic::LifterConfig c1;
+        mali_bionic::LifterConfig c2 = c1;
+        QDIFF_CHECK(c1.codegenCacheFingerprint() == c2.codegenCacheFingerprint());
+        c2.full_o2 = true;
+        QDIFF_CHECK(c1.codegenCacheFingerprint() != c2.codegenCacheFingerprint());
+        mali_bionic::LifterConfig c3 = c1;
+        c3.instrument_calls = false;
+        QDIFF_CHECK(c1.codegenCacheFingerprint() != c3.codegenCacheFingerprint());
+        mali_bionic::LifterConfig c4 = c1;
+        c4.disable_nzcv_fusion = true;
+        QDIFF_CHECK(c1.codegenCacheFingerprint() != c4.codegenCacheFingerprint());
+    }
+
+    // 3. Verify fine-grained DMB/DSB/ISB IR fence orderings directly.
+    {
+        const auto &dec = mali_bionic::AArch64MCDecoder::instance();
+        auto d_ld  = dec.decode(0x100, 0xd50339bfU); // dmb ishld
+        auto d_st  = dec.decode(0x104, 0xd5033abfU); // dmb ishst
+        auto d_ish = dec.decode(0x108, 0xd5033bbfU); // dmb ish
+        auto d_dsb = dec.decode(0x10c, 0xd5033f9fU); // dsb sy
+        auto d_isb = dec.decode(0x110, 0xd5033fdfU); // isb
+        QDIFF_CHECK(d_ld.kind == mali_bionic::AArch64OpcodeKind::Barrier && d_ld.sub_op == 0U && (d_ld.barrier_opt & 3U) == 1U);
+        QDIFF_CHECK(d_st.kind == mali_bionic::AArch64OpcodeKind::Barrier && d_st.sub_op == 0U && (d_st.barrier_opt & 3U) == 2U);
+        QDIFF_CHECK(d_ish.kind == mali_bionic::AArch64OpcodeKind::Barrier && d_ish.sub_op == 0U && (d_ish.barrier_opt & 3U) == 3U);
+        QDIFF_CHECK(d_dsb.kind == mali_bionic::AArch64OpcodeKind::Barrier && d_dsb.sub_op == 3U);
+        QDIFF_CHECK(d_isb.kind == mali_bionic::AArch64OpcodeKind::Barrier && d_isb.sub_op == 1U);
+    }
+
+    // 4. Verify LifterIRHelper (offsetof GEPs + DIBuilder + binary .bc bitcode round-trip).
+    {
+        llvm::LLVMContext ctx;
+        llvm::Module mod("v34_helper_test", ctx);
+        llvm::IRBuilder<> irb(ctx);
+        mali_bionic::LifterIRHelper helper(irb, mod);
+        helper.beginDebugCompileUnit("v34_unit_test.c", "/tmp");
+
+        auto *fty = llvm::FunctionType::get(llvm::Type::getVoidTy(ctx), {helper.ptrTy()}, false);
+        auto *fn = llvm::Function::Create(fty, llvm::Function::ExternalLinkage, "test_helper_fn", mod);
+        auto *sp = helper.createDebugSubprogram(fn, "v34_unit_test.c", 10);
+        auto *bb = llvm::BasicBlock::Create(ctx, "entry", fn);
+        irb.SetInsertPoint(bb);
+        helper.setDebugLocation(sp, 12, 4);
+        llvm::Value *x0 = helper.loadX(fn->getArg(0), 0, "x0");
+        llvm::Value *sum = irb.CreateAdd(x0, irb.getInt64(7), "sum");
+        helper.storeX(fn->getArg(0), 1, sum);
+        irb.CreateRetVoid();
+        helper.finalizeDebugInfo();
+
+        QDIFF_CHECK(!llvm::verifyModule(mod, &llvm::errs()));
+        QDIFF_CHECK(fn->getSubprogram() != nullptr);
+        QDIFF_CHECK(bb->front().getDebugLoc().getLine() == 12U);
+
+        // Round-trip via binary LLVM bitcode (.bc)
+        const char *bc_path = "/tmp/v34_helper_roundtrip.bc";
+        QDIFF_CHECK(LLVMWriteBitcodeToFile(llvm::wrap(&mod), bc_path) == 0);
+        LLVMMemoryBufferRef mb = nullptr;
+        char *err = nullptr;
+        QDIFF_CHECK(LLVMCreateMemoryBufferWithContentsOfFile(bc_path, &mb, &err) == 0);
+        LLVMContextRef c2 = LLVMContextCreate();
+        LLVMModuleRef m2 = nullptr;
+        QDIFF_CHECK(LLVMParseBitcodeInContext2(c2, mb, &m2) == 0);
+        QDIFF_CHECK(LLVMGetNamedFunction(m2, "test_helper_fn") != nullptr);
+        LLVMDisposeMemoryBuffer(mb);
+        LLVMDisposeModule(m2);
+        LLVMContextDispose(c2);
+        std::remove(bc_path);
+    }
+
+    std::printf("[PASS] v34 unit tests (decodeControlFlowHint, LifterConfig fingerprint, DMB/DSB/ISB CRm, LifterIRHelper + DIBuilder + .bc round-trip)\n");
+}
+
 int main() {
     std::vector<DiffCase> cases = buildConformanceCorpus();
     addExpandedV25Cases(cases);
@@ -1739,5 +1850,6 @@ int main() {
     if (const char *eb = std::getenv("MALI_DIFF_FUZZ_BLOCKS")) fuzz_blocks = static_cast<size_t>(std::strtoull(eb, nullptr, 0));
     runSeededRandomFuzzer(fuzz_seed, fuzz_blocks);
     runMtExclusiveAtomicsTest();
+    runV34UnitTests();
     return 0;
 }

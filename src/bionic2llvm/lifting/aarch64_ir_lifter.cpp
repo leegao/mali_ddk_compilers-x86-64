@@ -644,7 +644,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_imm(IRBuilder &builder, const DecodedAA
     }
 }
 
-bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst) {
+bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst, const FunctionLiftContext &ctx) {
     const IRValue cpu = IRValue::cpu_ptr();
     switch (inst.kind) {
         case AArch64OpcodeKind::Hint:
@@ -667,9 +667,26 @@ bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAA
             if (inst.sub_op == 2U) {
                 // CLREX clears the per-thread exclusive reservation monitor.
                 builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 0), "__aot_excl_valid", 1);
-            } else if (inst.sub_op == 0U) {
-                // DMB / DSB memory barrier -> full hardware fence.
+            } else if (inst.sub_op == 3U) {
+                // DSB always enforces full system/shareability completion ordering.
                 builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
+            } else if (inst.sub_op == 0U) {
+                // DMB: map CRm[1:0] (LD=1, ST=2, SY/full=3) to the tightest sound LLVM fence.
+                const uint8_t access_bits = inst.barrier_opt & 0x3U;
+                if (access_bits == 0x1U) {
+                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::Acquire);
+                } else if (access_bits == 0x2U) {
+                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::Release);
+                } else {
+                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
+                }
+            } else if (inst.sub_op == 1U) {
+                // ISB: prevent compiler hoisting of sysreg reads and notify any active plugin.
+                builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::AcquireRelease);
+                if (plugin) {
+                    auto ectx = makeEmitContext(ctx);
+                    plugin->onIsb(ectx, inst);
+                }
             }
             return true;
         case AArch64OpcodeKind::Msr:
@@ -851,7 +868,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
         return true;
     }
 
-    return lift_system(builder, inst);
+    return lift_system(builder, inst, ctx);
 }
 
 bool AArch64ToLLVMIRLiftingPass::lift_ldst(IRBuilder &builder, const DecodedAArch64Insn &inst) {
@@ -1568,7 +1585,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         ctx.valid_pcs = &valid_pcs;
 
         const IRValue cpu = IRValue::cpu_ptr();
-        std::string bb_trace_flag_reg;
+        IRValue bb_trace_flag;
         if (plugin) {
             LifterEmitContext ec = makeEmitContext(ctx);
             plugin->onFunctionEntry(ec, faddr, image_view ? image_view->getFuncName(faddr) : "");
@@ -1580,14 +1597,13 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                 B->CreateVoidCall("aot_so_trace_fn_enter",
                                   {cpu, IRValue::imm_u64(cfg.image_base + faddr),
                                    IRValue::global_sym("@." + cfg.prefix + "_fn_str_" + hex8(faddr))});
-                const std::string tr_val = fn->next_reg("bb_tr_v");
-                const std::string tr_eq  = fn->next_reg("bb_tr_eq");
-                const std::string tr_all = fn->next_reg("bb_tr_all");
-                bb_trace_flag_reg  = fn->next_reg("bb_tr_on");
-                B->emit_raw(tr_val + " = load i64, ptr @g_aot_so_trace_bb_target, align 8");
-                B->emit_raw(tr_eq + " = icmp eq i64 " + tr_val + ", " + std::to_string(cfg.image_base + faddr));
-                B->emit_raw(tr_all + " = icmp eq i64 " + tr_val + ", -1");
-                B->emit_raw(bb_trace_flag_reg + " = or i1 " + tr_eq + ", " + tr_all);
+                const IRValue tr_val = B->CreateLoad(
+                    IRType::Int64, IRValue::global_sym("@g_aot_so_trace_bb_target"), 8, IROpTag::RawIR, "bb_tr_v");
+                const IRValue tr_eq = B->CreateICmpEQ(
+                    IRType::Int64, tr_val, IRValue::imm_u64(cfg.image_base + faddr), "bb_tr_eq");
+                const IRValue tr_all = B->CreateICmpEQ(
+                    IRType::Int64, tr_val, IRValue::imm(IRType::Int64, -1), "bb_tr_all");
+                bb_trace_flag = B->CreateOr(IRType::Int1, tr_eq, tr_all);
             }
         }
         B->CreateBr(bbLabel(faddr), faddr);
@@ -1604,7 +1620,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
             } else if (instrument_calls) {
                 const std::string tr_lbl = bbLabel(b_start) + "_tr";
                 const std::string body_lbl = bbLabel(b_start) + "_body";
-                B->emit_raw("br i1 " + bb_trace_flag_reg + ", label %" + tr_lbl + ", label %" + body_lbl, IROpTag::CondBranch);
+                B->CreateCondBr(bb_trace_flag, tr_lbl, body_lbl);
                 IRBasicBlock *tr_bb = fn->create_block(tr_lbl, b_start);
                 B->set_insert_point(tr_bb);
                 flushState(*B, abi::kTraceGprMask, true, 0, used_gpr_mask);
@@ -1868,7 +1884,7 @@ void AArch64ToLLVMIRLiftingPass::buildWrappersAndRuntime(IRModule &M) {
     if (so_loader) mali_bionic::buildWrappersAndRuntime(M, *so_loader, cfg, func_set);
 }
 
-void AArch64ToLLVMIRLiftingPass::runHorizonLoweringPasses(IRModule &M) {
+void AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(IRModule &M) {
         ultrs::passes::ModulePassManager mpm;
         mpm.addPass(std::make_unique<ultrs::passes::AArch64SysBarrierLoweringPass>(
             ultrs::passes::LoweringMode::UserspaceBionicSo));
@@ -1896,7 +1912,7 @@ void AArch64ToLLVMIRLiftingPass::generateChunkedModulesRange(const std::vector<u
         auto flush_func_chunk = [&]() {
             if (chunk_funcs.empty()) return;
             populateModuleHeader(*cur_mod, chunk_funcs, false);
-            runHorizonLoweringPasses(*cur_mod);
+            runLifterLoweringPasses(*cur_mod);
             char tag[64];
             std::snprintf(tag, sizeof(tag), "%schunk_%02zu", tag_prefix.c_str(), chunk_idx++);
             on_chunk(tag, *cur_mod, funcs_done, total_funcs);
@@ -1937,7 +1953,7 @@ void AArch64ToLLVMIRLiftingPass::generateChunkedModulesRange(const std::vector<u
             IRModule wrap_mod(cfg.prefix + "_wrappers", "x86_64-pc-linux-gnu");
             populateModuleHeader(wrap_mod, empty_defs, true);
             buildWrappersAndRuntime(wrap_mod);
-            runHorizonLoweringPasses(wrap_mod);
+            runLifterLoweringPasses(wrap_mod);
             on_chunk("wrappers", wrap_mod, total_funcs, total_funcs);
         }
     }

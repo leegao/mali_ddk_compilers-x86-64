@@ -9,13 +9,19 @@
 
 namespace mali_bionic {
 
+class AArch64LifterPlugin;
+
 /// Lowers ARM64 Bionic intrinsic markers (@llvm.mali.arm64.hint, retaa, mrs,
 /// dc_zva, and @llvm.mali.bionic.tlsdesc) into host-compatible LLVM IR.
 void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M, PassStats &stats);
 
-/// Rewrites @llvm.mali.bionic.plt64.<sym> calls into LLVM intrinsics, guest heap
-/// allocator calls, glibc calls, or opaque unhandled-PLT stubs.
-void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M, PassStats &stats);
+/// Rewrites @llvm.mali.bionic.plt64.<sym> and @llvm.bionic2llvm.direct_host.<sym>
+/// calls into LLVM intrinsics, guest heap allocator calls, glibc/POSIX calls, or
+/// plugin-provided target-specific host calls.
+void runBionicToGlibcLibcLoweringPass(
+    LLVMModuleRef M,
+    PassStats &stats,
+    AArch64LifterPlugin *plugin = nullptr);
 
 /// Runs Bionic lowering passes, verifies the module, optionally executes the LLVM
 /// optimization pipeline, and emits either textual LLVM IR or an x86-64 ELF object.
@@ -27,6 +33,7 @@ int runLoweringAndCodegenOnModule(
     const char *optIrOut = nullptr,
     bool quiet = false,
     bool fastJitMode = false,
-    const std::unordered_set<std::string> *externalLeafSafeFuncs = nullptr);
+    const std::unordered_set<std::string> *externalLeafSafeFuncs = nullptr,
+    AArch64LifterPlugin *plugin = nullptr);
 
 } // namespace mali_bionic

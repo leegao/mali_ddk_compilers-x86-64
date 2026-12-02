@@ -105,7 +105,6 @@ bool ELF64LoaderAndCallGraphPass::loadAndPrepareOnly(const std::string &so_path,
 
         discoverVulkanAndKbaseEntries();
         detectCtxMallocOffset();
-        loadDwarfDebugLines();
         return true;
     }
 
@@ -676,21 +675,12 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
             }
         }
 
-        // Check environment overrides for closure_mode, closure_depth, and seed_file
+        const LifterConfig env_cfg = LifterConfig::fromEnvironment();
         if (!seed_all_dynsyms) {
-            if (const char *env_cm = std::getenv("MALI_AOT_CLOSURE_MODE")) {
-                if (env_cm[0] != '\0') closure_mode = env_cm;
-            } else if (const char *env_fc = std::getenv("MALI_AOT_FULL_CLOSURE")) {
-                if (std::strcmp(env_fc, "1") == 0) closure_mode = "full";
-                else if (std::strcmp(env_fc, "0") == 0) closure_mode = "minimal";
-            }
-            if (const char *env_cd = std::getenv("MALI_AOT_CLOSURE_DEPTH")) {
-                if (env_cd[0] != '\0') closure_depth = std::atoi(env_cd);
-            }
-            if (seed_file.empty()) {
-                if (const char *env_sf = std::getenv("MALI_AOT_SEED_FILE")) {
-                    if (env_sf[0] != '\0') seed_file = env_sf;
-                }
+            if (env_cfg.closure_mode_from_env) closure_mode = env_cfg.closure_mode;
+            if (env_cfg.closure_depth_from_env) closure_depth = env_cfg.closure_depth;
+            if (seed_file.empty() && !env_cfg.seed_file.empty()) {
+                seed_file = env_cfg.seed_file;
             }
         } else {
             closure_mode = "full";
@@ -757,11 +747,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
                 }
             }
 
-            // 3. Load incremental seed profile (unhandled_jit.txt / aot_seeds.txt) if provided
-            int seed_extra_depth = 0;
-            if (const char *env_sd = std::getenv("MALI_AOT_SEED_DEPTH")) {
-                if (env_sd[0] != '\0') seed_extra_depth = std::atoi(env_sd);
-            }
+            int seed_extra_depth = env_cfg.seed_depth;
             if (!seed_file.empty()) {
                 std::ifstream sf(seed_file);
                 std::string line;
@@ -825,6 +811,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
                 }
             }
             closure_funcs.assign(visited.begin(), visited.end());
+            loadDwarfDebugLines();
             return;
         }
 
@@ -947,8 +934,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
                               : (addr_by_name.count("mali_gpu_props_get") ? addr_by_name["mali_gpu_props_get"] : 0ULL);
         uint64_t kb_lo = (kbase_anchor > 0x20000ULL) ? (kbase_anchor - 0x20000ULL) : 0ULL;
         uint64_t kb_hi = kbase_anchor ? (kbase_anchor + 0x30000ULL) : 0ULL;
-        const char *env_full = std::getenv("MALI_AOT_FULL_CLOSURE");
-        bool lift_full_closure = (!env_full || std::strcmp(env_full, "0") != 0);
+        bool lift_full_closure = (env_cfg.full_closure_override != 0);
         while (!vk_q.empty()) {
             uint64_t faddr = vk_q.front();
             vk_q.pop_front();
@@ -1000,6 +986,7 @@ void ELF64LoaderAndCallGraphPass::computeClosure() {
             }
         }
         closure_funcs.assign(visited.begin(), visited.end());
+        loadDwarfDebugLines();
     }
 
 void ELF64LoaderAndCallGraphPass::computeLeafSafeFunctions() {
@@ -1044,6 +1031,9 @@ void ELF64LoaderAndCallGraphPass::computeLeafSafeFunctions() {
 
 
 void ELF64LoaderAndCallGraphPass::loadDwarfDebugLines() {
+        dwarf_lines.clear();
+        has_dwarf_lines = false;
+        if (closure_funcs.empty()) return;
         if (raw.size() < sizeof(Elf64_Ehdr)) return;
         const auto *eh = reinterpret_cast<const Elf64_Ehdr *>(raw.data());
         if (eh->e_shoff == 0 || eh->e_shstrndx >= eh->e_shnum) return;

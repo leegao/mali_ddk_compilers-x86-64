@@ -144,6 +144,35 @@ public:
         return false;
     }
 
+    /// Result of plugin-driven foreign PLT/host call lowering.
+    struct ForeignCallLoweringResult {
+        bool handled = false;
+        llvm::Value *return_val = nullptr;
+    };
+
+    /// Optional hook invoked by `runBionicToGlibcLibcLoweringPass` for target-specific
+    /// `@llvm.bionic2llvm.direct_host.<host_sym>(ptr %cpu)` intrinsics (e.g. Mali kbase
+    /// UAPI/backend calls). When `handled == true`, the plugin has emitted the host call
+    /// and stored any return value into `AOTCPUState::x[0]`.
+    virtual ForeignCallLoweringResult tryLowerForeignPltCall(
+        llvm::IRBuilder<> &irb,
+        llvm::Module &mod,
+        llvm::StringRef host_sym,
+        llvm::Value *cpu_ptr) {
+        (void)irb;
+        (void)mod;
+        (void)host_sym;
+        (void)cpu_ptr;
+        return {};
+    }
+
+    /// Optional hook invoked when lifting an ARMv8 `ISB` instruction after emitting
+    /// `fence acq_rel` (e.g. for JIT code-cache synchronization).
+    virtual void onIsb(LifterEmitContext &ctx, const DecodedAArch64Insn &inst) {
+        (void)ctx;
+        (void)inst;
+    }
+
     /// Overrides emission of the `exit_ret` epilogue block. Returns true if handled.
     virtual bool tryEmitFunctionExit(LifterEmitContext &ctx, uint64_t faddr, uint64_t end_addr) {
         (void)ctx;

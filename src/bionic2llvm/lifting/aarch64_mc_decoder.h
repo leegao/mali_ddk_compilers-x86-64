@@ -183,6 +183,7 @@ struct DecodedAArch64Insn {
     bool atomic_release = false;
 
     uint8_t mem_access_bytes = 0; // 1, 2, 4, 8, 16
+    uint8_t barrier_opt = 0;      // 4-bit CRm barrier option field for DMB/DSB/ISB
     AArch64MemAddrMode addr_mode = AArch64MemAddrMode::None;
 
     // Architectural register operands (0..30 for GPR, 31 for SP/ZR, 0..31 for Vec).

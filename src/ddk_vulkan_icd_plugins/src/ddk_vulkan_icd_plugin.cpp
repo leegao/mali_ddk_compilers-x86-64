@@ -1,6 +1,9 @@
 #include "ddk_vulkan_icd_plugin.h"
 
+#include <cstddef>
 #include <utility>
+
+#include "lifting/lifter_ir_helper.h"
 
 namespace mali_bionic {
 
@@ -95,6 +98,135 @@ std::vector<std::string> DdkVulkanIcdLifterPlugin::vulkanSeedSymbols() {
         "kbase_cs_queue_group_terminate", "kbase_cs_tiler_heap_init", "kbase_cs_tiler_heap_term",
         "kbase_kcpu_queue_create", "kbase_kcpu_queue_delete", "kbase_kcpu_queue_enqueue",
     };
+}
+
+
+AArch64LifterPlugin::ForeignCallLoweringResult DdkVulkanIcdLifterPlugin::tryLowerForeignPltCall(
+    llvm::IRBuilder<> &irb,
+    llvm::Module &mod,
+    llvm::StringRef host_sym,
+    llvm::Value *cpu_ptr) {
+    LifterIRHelper helper(irb, mod);
+    llvm::Type *i32_ty = helper.i32Ty();
+    llvm::Type *i64_ty = helper.i64Ty();
+    llvm::Type *ptr_ty = helper.ptrTy();
+
+    auto loadReg64 = [&](unsigned idx) -> llvm::Value * {
+        return helper.loadX(cpu_ptr, idx);
+    };
+    auto storeReg64 = [&](unsigned idx, llvm::Value *val) {
+        helper.storeX(cpu_ptr, idx, val);
+    };
+    auto callI64 = [&](llvm::StringRef sym_name, int nargs) -> llvm::Value * {
+        std::vector<llvm::Type *> ptys(static_cast<size_t>(nargs), i64_ty);
+        auto *fty = llvm::FunctionType::get(i64_ty, ptys, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(sym_name, fty);
+        std::vector<llvm::Value *> args;
+        args.reserve(static_cast<size_t>(nargs));
+        for (int a = 0; a < nargs; ++a) args.push_back(loadReg64(static_cast<unsigned>(a)));
+        llvm::Value *res = irb.CreateCall(fn, args);
+        storeReg64(0, res);
+        return res;
+    };
+
+    if (host_sym == "mali_kbase_backend_open") {
+        auto *fty = llvm::FunctionType::get(i32_ty, {ptr_ty, i32_ty, i32_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateIntToPtr(loadReg64(0), ptr_ty),
+            irb.CreateTrunc(loadReg64(1), i32_ty),
+            irb.CreateTrunc(loadReg64(2), i32_ty),
+        });
+        llvm::Value *sext = irb.CreateSExt(res, i64_ty);
+        storeReg64(0, sext);
+        return {true, sext};
+    }
+    if (host_sym == "mali_kbase_backend_close") {
+        auto *fty = llvm::FunctionType::get(i32_ty, {i32_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {irb.CreateTrunc(loadReg64(0), i32_ty)});
+        llvm::Value *sext = irb.CreateSExt(res, i64_ty);
+        storeReg64(0, sext);
+        return {true, sext};
+    }
+    if (host_sym == "mali_kbase_backend_ioctl") {
+        auto *fty = llvm::FunctionType::get(i32_ty, {i32_ty, i64_ty, ptr_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateTrunc(loadReg64(0), i32_ty),
+            loadReg64(1),
+            irb.CreateIntToPtr(loadReg64(2), ptr_ty),
+        });
+        llvm::Value *sext = irb.CreateSExt(res, i64_ty);
+        storeReg64(0, sext);
+        return {true, sext};
+    }
+    if (host_sym == "mali_kbase_backend_mmap") {
+        auto *fty = llvm::FunctionType::get(ptr_ty, {ptr_ty, i64_ty, i32_ty, i32_ty, i32_ty, i64_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateIntToPtr(loadReg64(0), ptr_ty),
+            loadReg64(1),
+            irb.CreateTrunc(loadReg64(2), i32_ty),
+            irb.CreateTrunc(loadReg64(3), i32_ty),
+            irb.CreateTrunc(loadReg64(4), i32_ty),
+            loadReg64(5),
+        });
+        llvm::Value *p2i = irb.CreatePtrToInt(res, i64_ty);
+        storeReg64(0, p2i);
+        return {true, p2i};
+    }
+    if (host_sym == "mali_kbase_backend_munmap") {
+        auto *fty = llvm::FunctionType::get(i32_ty, {ptr_ty, i64_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateIntToPtr(loadReg64(0), ptr_ty),
+            loadReg64(1),
+        });
+        llvm::Value *sext = irb.CreateSExt(res, i64_ty);
+        storeReg64(0, sext);
+        return {true, sext};
+    }
+    if (host_sym == "mali_kbase_backend_poll") {
+        auto *fty = llvm::FunctionType::get(i32_ty, {ptr_ty, i64_ty, i32_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateIntToPtr(loadReg64(0), ptr_ty),
+            loadReg64(1),
+            irb.CreateTrunc(loadReg64(2), i32_ty),
+        });
+        llvm::Value *sext = irb.CreateSExt(res, i64_ty);
+        storeReg64(0, sext);
+        return {true, sext};
+    }
+    if (host_sym == "mali_kbase_backend_read") {
+        auto *fty = llvm::FunctionType::get(i64_ty, {i32_ty, ptr_ty, i64_ty}, false);
+        llvm::FunctionCallee fn = mod.getOrInsertFunction(host_sym, fty);
+        llvm::Value *res = irb.CreateCall(fn, {
+            irb.CreateTrunc(loadReg64(0), i32_ty),
+            irb.CreateIntToPtr(loadReg64(1), ptr_ty),
+            loadReg64(2),
+        });
+        storeReg64(0, res);
+        return {true, res};
+    }
+    if (host_sym == "mali_kbase_backend_dmabuf_create" ||
+        host_sym == "mali_kbase_uapi_hook_CreateDmabufHeapAllocator") {
+        return {true, callI64(host_sym, 0)};
+    }
+    if (host_sym == "mali_kbase_backend_dmabuf_alloc" ||
+        host_sym == "mali_kbase_uapi_hook_DmabufHeapAlloc2") {
+        return {true, callI64(host_sym, 5)};
+    }
+    if (host_sym == "mali_kbase_backend_sync_wait" ||
+        host_sym == "mali_kbase_uapi_hook_sync_wait") {
+        return {true, callI64(host_sym, 2)};
+    }
+    if (host_sym == "mali_kbase_backend_sync_merge" ||
+        host_sym == "mali_kbase_uapi_hook_sync_merge") {
+        return {true, callI64(host_sym, 3)};
+    }
+    return {};
 }
 
 } // namespace mali_bionic

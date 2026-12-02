@@ -66,6 +66,13 @@ public:
     /** Lists all canonical UAPI/FFI guest symbols intercepted by this plugin. */
     static std::vector<std::string> interceptedGuestSymbols();
 
+    /** Lowers Mali kbase backend / UAPI hook foreign calls via native LLVM IRBuilder. */
+    ForeignCallLoweringResult tryLowerForeignPltCall(
+        llvm::IRBuilder<> &irb,
+        llvm::Module &mod,
+        llvm::StringRef host_sym,
+        llvm::Value *cpu_ptr) override;
+
     /** Returns the full Vulkan + kbase + cmpbe seed & wrapper symbol list. */
     static std::vector<std::string> vulkanSeedSymbols();
 

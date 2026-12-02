@@ -127,7 +127,7 @@ public:
     void liftFunction(uint64_t faddr, IRModule &M, IRFunction *fn);
     void populateModuleHeader(IRModule &M, const std::set<uint64_t> &defined_funcs, bool is_runtime_chunk);
     void buildWrappersAndRuntime(IRModule &M);
-    static void runHorizonLoweringPasses(IRModule &M);
+    static void runLifterLoweringPasses(IRModule &M);
 
     using ChunkCallback = std::function<void(const std::string &, IRModule &, size_t, size_t)>;
 
@@ -173,7 +173,7 @@ private:
     bool lift_dp_imm(IRBuilder &builder, const DecodedAArch64Insn &inst);
     bool lift_branch_sys(IRBuilder &builder, const DecodedAArch64Insn &inst,
                          const FunctionLiftContext &ctx, bool &terminated);
-    bool lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst);
+    bool lift_system(IRBuilder &builder, const DecodedAArch64Insn &inst, const FunctionLiftContext &ctx);
     bool lift_ldst(IRBuilder &builder, const DecodedAArch64Insn &inst);
     bool lift_ldst_atomic(IRBuilder &builder, const DecodedAArch64Insn &inst);
     bool lift_ldst_pair(IRBuilder &builder, const DecodedAArch64Insn &inst);

@@ -3,6 +3,7 @@
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
 #include "mali_ddk_r54p3_bss_seed.hpp"
+#include "mali_guest_image_mapper.hpp"
 #include "mali_bionic_kbase_hooks.h"
 #include "bionic_stub_dsl.hpp"
 #include "lifting/elf_callgraph.h"
@@ -573,24 +574,7 @@ std::string resolveLibcppPath(const char *ddk_so_path) {
 }
 
 void *mapGuestElfImage(uint64_t target_base, const std::vector<uint8_t> &elf_bytes, size_t min_map_size = 0) {
-    const size_t img_sz = elf_bytes.size();
-    const size_t map_sz = (min_map_size > img_sz) ? min_map_size : img_sz;
-    void *mapped = ::mmap(reinterpret_cast<void *>(target_base), map_sz,
-                          PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (mapped == MAP_FAILED) {
-        if (errno == EEXIST) {
-            mapped = reinterpret_cast<void *>(target_base);
-        } else {
-            mapped = ::mmap(reinterpret_cast<void *>(target_base), map_sz,
-                            PROT_READ | PROT_WRITE,
-                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-        }
-    }
-    if (mapped == MAP_FAILED) return nullptr;
-    std::memset(mapped, 0, map_sz);
-    std::memcpy(mapped, elf_bytes.data(), img_sz);
-    return mapped;
+    return MaliIcdImageMapper::mapLinearImage(target_base, elf_bytes, min_map_size);
 }
 
 
