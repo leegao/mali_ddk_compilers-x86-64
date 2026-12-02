@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 project(mali_oracles LANGUAGES C CXX ASM)
 
+option(MALI_ENABLE_TSAN "Build runtime and stub test targets with ThreadSanitizer (-fsanitize=thread)" OFF)
+if(MALI_ENABLE_TSAN)
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=thread)
+endif()
+
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -37,6 +37,9 @@ public:
     /// O(1) lookup by guest RVA (offset from IMAGE_BASE). Returns nullptr if unknown.
     const ClassifiedSymbol* lookup(uint32_t rva) const;
 
+    /// Register a synthetic Tier-0 symbol (e.g. lifted mali_kbase.ko function) for Perfetto display.
+    void register_synthetic_symbol(uint32_t rva, const char* name);
+
     /// Convenience helper returning packed tier+layer for an RVA (unknown RVAs default to Tier 1).
     uint8_t classify_rva_packed(uint32_t rva) const;
 

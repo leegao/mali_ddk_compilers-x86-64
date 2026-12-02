@@ -402,6 +402,12 @@ void TraceClassifier::initialize(const std::vector<PassSlotMeta>& pass_catalog,
     }
 }
 
+void TraceClassifier::register_synthetic_symbol(uint32_t rva, const char* name) {
+    if (table_.empty() || !name) return;
+    if (lookup(rva) != nullptr) return;
+    insert_entry(rva, pack_tier_and_layer(SymbolTier::PassBoundary, CompilerLayer::Unknown), name);
+}
+
 const ClassifiedSymbol* TraceClassifier::lookup(uint32_t rva) const {
     if (rva == 0 || table_.empty()) return nullptr;
     uint32_t idx = hash_rva(rva) & static_cast<uint32_t>(mask_);

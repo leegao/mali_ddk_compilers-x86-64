@@ -36,6 +36,7 @@
 #include "mali_kbase_uapi.h"
 
 extern "C" {
+#ifdef HAVE_KO_MT6878_R44P1
 // mt6878_r44p1
 int64_t lifted_mt6878_r44p1_kbase_check_flags(LiftedKbaseCPU *cpu);
 int64_t lifted_mt6878_r44p1_kbase_check_alloc_flags(LiftedKbaseCPU *cpu);
@@ -47,6 +48,7 @@ int64_t lifted_mt6878_r44p1_kbasep_cs_queue_group_create_1_6(LiftedKbaseCPU *cpu
 int64_t lifted_mt6878_r44p1_kbasep_cs_queue_group_create_1_18(LiftedKbaseCPU *cpu);
 int64_t lifted_mt6878_r44p1_kbase_open(LiftedKbaseCPU *cpu);
 int64_t lifted_mt6878_r44p1_kbase_mmap(LiftedKbaseCPU *cpu);
+#endif
 
 // husky_r54p1
 int64_t lifted_husky_r54p1_kbase_check_flags(LiftedKbaseCPU *cpu);
@@ -621,6 +623,7 @@ int runOneCheck(const KoBinaryBundle &ko,
 
 int main() {
     std::vector<KoBinaryBundle> bundles;
+#ifdef HAVE_KO_MT6878_R44P1
     {
         KoBinaryBundle b;
         b.label = "mt6878_r44p1";
@@ -638,6 +641,7 @@ int main() {
         b.kbase_mmap = lifted_mt6878_r44p1_kbase_mmap;
         bundles.push_back(std::move(b));
     }
+#endif
     {
         KoBinaryBundle b;
         b.label = "husky_r54p1";

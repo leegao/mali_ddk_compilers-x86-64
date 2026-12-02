@@ -11,6 +11,7 @@
 #include "lifted_kbase_cpu.h"
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -46,6 +47,15 @@ static uint32_t g_ko_env_debug_flags = 0;
 static pthread_once_t g_ko_debug_env_once = PTHREAD_ONCE_INIT;
 static pthread_once_t g_ko_images_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t g_ko_profile_mu = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uintptr_t g_ko_trace_sink = 0;
+
+void lifted_ko_set_trace_sink(LiftedKoTraceSinkFn sink) {
+    atomic_store_explicit(&g_ko_trace_sink, (uintptr_t)sink, memory_order_release);
+}
+
+LiftedKoTraceSinkFn lifted_ko_get_trace_sink(void) {
+    return (LiftedKoTraceSinkFn)atomic_load_explicit(&g_ko_trace_sink, memory_order_acquire);
+}
 static size_t g_ko_profile_top_n = 0;
 
 #define LIFTED_KO_MAX_PROFILE_FUNCS 256U
@@ -195,6 +205,10 @@ void lifted_ko_trace_fn_enter(LiftedKbaseCPU *cpu, uint32_t profile_id, const ch
     uint64_t prev_pc = cpu->ko.cur_pc;
     cpu->ko.cur_fn = fn_name;
     cpu->ko.cur_pc = entry_pc;
+    LiftedKoTraceSinkFn sink = (LiftedKoTraceSinkFn)atomic_load_explicit(&g_ko_trace_sink, memory_order_acquire);
+    if (__builtin_expect(sink != NULL, 0)) {
+        sink(ko_profile_id_str(profile_id), fn_name, entry_pc, true, 0);
+    }
     uint32_t flags = cpu->ko.debug_flags | g_ko_env_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) return;
 
@@ -294,6 +308,10 @@ void lifted_ko_trace_fn_enter(LiftedKbaseCPU *cpu, uint32_t profile_id, const ch
 
 void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const char *fn_name, uint64_t entry_pc, int64_t ret_val) {
     if (!cpu) return;
+    LiftedKoTraceSinkFn sink = (LiftedKoTraceSinkFn)atomic_load_explicit(&g_ko_trace_sink, memory_order_acquire);
+    if (__builtin_expect(sink != NULL, 0)) {
+        sink(ko_profile_id_str(profile_id), fn_name, entry_pc, false, ret_val);
+    }
     uint32_t flags = cpu->ko.debug_flags | g_ko_env_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) return;
 

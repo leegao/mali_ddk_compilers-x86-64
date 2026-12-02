@@ -334,7 +334,41 @@ std::string g_vk_trace_out_dir;
 std::once_flag g_vk_trace_init_once;
 mali_trace::TraceClassifier g_vk_trace_classifier;
 
+using LiftedKoTraceSinkFn = void (*)(const char *, const char *, uint64_t, bool, int64_t);
+using SetKoTraceSinkFn = void (*)(LiftedKoTraceSinkFn);
+std::mutex g_vk_ko_sym_mu;
+std::unordered_map<uint32_t, std::string> g_vk_ko_sym_storage;
+
+void vkKoTraceSink(const char *ko_profile, const char *fn_name, uint64_t entry_pc, bool is_enter, int64_t ret_val) {
+    (void)ko_profile;
+    auto &rec = mali_trace::TraceRecorder::instance();
+    if (!rec.is_active()) return;
+    const uint32_t synth_rva = 0x0F000000U | (static_cast<uint32_t>(entry_pc) & 0x00FFFFFFU);
+    if (is_enter && fn_name && fn_name[0]) {
+        std::lock_guard<std::mutex> lk(g_vk_ko_sym_mu);
+        auto it = g_vk_ko_sym_storage.find(synth_rva);
+        if (it == g_vk_ko_sym_storage.end()) {
+            auto ins = g_vk_ko_sym_storage.emplace(synth_rva, std::string("kbase::") + fn_name);
+            g_vk_trace_classifier.register_synthetic_symbol(synth_rva, ins.first->second.c_str());
+        }
+    }
+    const uint64_t synthetic_va = 0x400000000ULL + static_cast<uint64_t>(synth_rva);
+    if (is_enter) {
+        rec.on_fn_enter(synthetic_va, entry_pc, 0);
+    } else {
+        (void)ret_val;
+        rec.on_fn_exit(synthetic_va);
+    }
+}
+
+void attachKoTraceSinkIfPresent() {
+    auto setter = reinterpret_cast<SetKoTraceSinkFn>(dlsym(RTLD_DEFAULT, "lifted_ko_set_trace_sink"));
+    if (setter) setter(&vkKoTraceSink);
+}
+
 void vkTraceFlushOnExit() {
+    auto setter = reinterpret_cast<SetKoTraceSinkFn>(dlsym(RTLD_DEFAULT, "lifted_ko_set_trace_sink"));
+    if (setter) setter(nullptr);
     auto &rec = mali_trace::TraceRecorder::instance();
     if (!rec.is_active()) return;
     rec.stop();
@@ -355,17 +389,28 @@ void maybeInitVkPerfettoTrace() {
     const bool want_trace = ((rcfg.so_debug_flags & AOT_SO_DEBUG_COMPILER_TRACE) != 0U) ||
                             !rcfg.vk_trace_out.empty();
     if (!want_trace) return;
-    std::call_once(g_vk_trace_init_once, [&]() {
+    static std::mutex trace_start_mu;
+    static bool atexit_registered = false;
+    std::lock_guard<std::mutex> lk(trace_start_mu);
+    auto &rec = mali_trace::TraceRecorder::instance();
+    if (!rec.is_active()) {
         g_vk_trace_out_dir = rcfg.vk_trace_out.empty() ? "/tmp/mali_vk_trace" : rcfg.vk_trace_out;
         mali_trace::TraceConfig tcfg{};
         tcfg.enabled = true;
         tcfg.out_dir = g_vk_trace_out_dir;
         tcfg.view_perfetto = true;
-        g_vk_trace_classifier.initialize({}, tcfg.include_regex);
-        mali_trace::TraceRecorder::instance().start(tcfg, &g_vk_trace_classifier, {});
+        if (g_vk_trace_classifier.table_capacity() == 0) {
+            g_vk_trace_classifier.initialize({}, tcfg.include_regex);
+        }
+        rec.reset();
+        rec.start(tcfg, &g_vk_trace_classifier, {});
         aot_so_set_debug_flags(aot_so_get_debug_flags() | AOT_SO_DEBUG_COMPILER_TRACE);
-        std::atexit(vkTraceFlushOnExit);
-    });
+        if (!atexit_registered) {
+            std::atexit(vkTraceFlushOnExit);
+            atexit_registered = true;
+        }
+    }
+    attachKoTraceSinkIfPresent();
 }
 #else
 void vkTraceFlushOnExit() {}

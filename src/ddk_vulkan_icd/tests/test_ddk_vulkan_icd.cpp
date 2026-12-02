@@ -849,6 +849,7 @@ static void test_csffw_v31_va_hook_and_event_pipe() {
     union kbase_ioctl_mem_alloc sma{};
     sma.in.va_pages = 1;
     sma.in.commit_pages = 1;
+    sma.in.flags = 0xFULL;
     VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC, &sma) == 0);
     uint64_t sync_va = sma.out.gpu_va;
     auto *sync_ptr = static_cast<uint32_t *>(
@@ -1717,7 +1718,6 @@ static void test_v39_lifted_kbase_tier1_validators() {
 
     // 3. Verify Tier 1 stub validators under MALI_KBASE_STUB_USE_LIFTED_KO=1.
     mali_kbase_backend_reset_stats();
-    setenv("MALI_KBASE_STUB_USE_LIFTED_KO", "1", 1);
     int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
     VK_CHECK(fd >= 0);
 
@@ -1730,7 +1730,7 @@ static void test_v39_lifted_kbase_tier1_validators() {
     union kbase_ioctl_mem_alloc_ex ma_ok{};
     ma_ok.in.va_pages = 4;
     ma_ok.in.commit_pages = 4;
-    ma_ok.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_GPU_RD;
+    ma_ok.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR | BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR | BASE_MEM_SAME_VA;
     VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma_ok) == 0);
     VK_CHECK(ma_ok.out.gpu_va != 0ULL);
 
@@ -1779,11 +1779,106 @@ static void test_v39_lifted_kbase_tier1_validators() {
     VK_CHECK(rejections == 4ULL);
 
     VK_CHECK(mali_kbase_backend_close(fd) == 0);
-    unsetenv("MALI_KBASE_STUB_USE_LIFTED_KO");
 
     std::printf("[PASS] test_v39_lifted_kbase_tier1_validators (abi=%u validations=%llu rejections=%llu has_ko=%u)\n",
                 abi_ver, static_cast<unsigned long long>(validations),
                 static_cast<unsigned long long>(rejections), has_ko);
+}
+
+
+static void test_v40_full_lifted_ko_tier2_and_perfetto_bridge() {
+    // 1. Verify lifted husky_r54p1 .ko is linked and active by default without env toggle.
+    uint32_t abi_ver = 0, has_ko = 0;
+    uint64_t validations = 0, rejections = 0, heap_resets = 0;
+    mali_kbase_stub_get_ko_abi_stats(&abi_ver, &validations, &rejections, &heap_resets, &has_ko);
+    VK_CHECK(abi_ver == LIFTED_KBASE_CPU_ABI_VERSION);
+    VK_CHECK(has_ko == 1U);
+
+    // 2. Verify Perfetto KO-trace bridge captures kbase::* spans inside trace.perfetto-trace.
+    std::string trace_dir = "/tmp/mali_vk_v40_ko_trace";
+    setenv("MALI_SO_DEBUG_FLAGS", "8", 1);
+    setenv("MALI_VK_TRACE_OUT", trace_dir.c_str(), 1);
+
+    void *so = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(so != nullptr);
+    using InitGuestFn = int (*)(const char *, MaliVulkanGuestBootstrapResult *);
+    using FlushTraceFn = void (*)(void);
+    auto init_guest = reinterpret_cast<InitGuestFn>(dlsym(so, "mali_vulkan_icd_init_lifted_guest"));
+    auto flush_trace = reinterpret_cast<FlushTraceFn>(dlsym(so, "mali_vulkan_icd_flush_trace"));
+    VK_CHECK(init_guest != nullptr && flush_trace != nullptr);
+    MaliVulkanGuestBootstrapResult bres{};
+    VK_CHECK(init_guest(MALI_VULKAN_ICD_DDK_SO_PATH, &bres) == 0 && bres.ok);
+
+    // Exercise Tier 1 + Tier 2 lifted husky_r54p1 ioctls while Perfetto sink is attached.
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 0);
+
+    // Negative KBASE_IOCTL_SET_FLAGS via lifted_husky_r54p1_kbase_check_flags.
+    struct kbase_ioctl_set_flags sf_bad{};
+    sf_bad.create_flags = 0x00000001U;
+    errno = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_SET_FLAGS, &sf_bad) == -1);
+    VK_CHECK(errno == EINVAL);
+
+    // Tier 2: CS_GET_GLB_IFACE via lifted_husky_r54p1_kbase_ioctl_cs_get_glb_iface.
+    struct basep_cs_group_control grps[1]{};
+    struct basep_cs_stream_control strms[4]{};
+    union kbase_ioctl_cs_get_glb_iface glb{};
+    glb.in.max_group_num = 1;
+    glb.in.max_total_stream_num = 4;
+    glb.in.groups_ptr = reinterpret_cast<uint64_t>(grps);
+    glb.in.streams_ptr = reinterpret_cast<uint64_t>(strms);
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb) == 0);
+    VK_CHECK(glb.out.glb_version == 0x00010004U && glb.out.group_num >= 1U);
+
+    // Tier 2: MEM_ALLOC_EX + CS_QUEUE_REGISTER_EX + CS_QUEUE_GROUP_CREATE_1_18 + CS_TILER_HEAP_INIT.
+    union kbase_ioctl_mem_alloc_ex ma{};
+    ma.in.va_pages = 4;
+    ma.in.commit_pages = 4;
+    ma.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR | BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR | BASE_MEM_SAME_VA;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &ma) == 0 && ma.out.gpu_va != 0ULL);
+
+    struct kbase_ioctl_cs_queue_register qr{};
+    qr.buffer_gpu_addr = ma.out.gpu_va;
+    qr.buffer_size = 4096;
+    qr.priority = 1;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr) == 0);
+
+    union kbase_ioctl_cs_queue_group_create_1_18 cg{};
+    cg.in.tiler_mask = 1;
+    cg.in.fragment_mask = 1;
+    cg.in.compute_mask = 1;
+    cg.in.cs_min = 1;
+    cg.in.priority = 1;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, &cg) == 0);
+    VK_CHECK(cg.out.group_handle >= 1U && cg.out.group_uid >= 0x1001U);
+
+    union kbase_ioctl_cs_tiler_heap_init th{};
+    th.in.chunk_size = 2U * 1024U * 1024U;
+    th.in.initial_chunks = 1;
+    th.in.max_chunks = 4;
+    th.in.target_in_flight = 1;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &th) == 0);
+    VK_CHECK(th.out.gpu_heap_va != 0ULL && th.out.first_chunk_va != 0ULL);
+
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+
+    // Flush Perfetto trace and verify lifted kbase::* spans appear inside the protobuf!
+    flush_trace();
+    dlclose(so);
+    unsetenv("MALI_SO_DEBUG_FLAGS");
+    unsetenv("MALI_VK_TRACE_OUT");
+
+    std::string trace_file = trace_dir + "/trace.perfetto-trace";
+    std::ifstream ifs(trace_file, std::ios::binary);
+    VK_CHECK(ifs.good());
+    std::string bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    VK_CHECK(bytes.size() > 200U);
+    VK_CHECK(bytes.find("kbase::kbase_check_alloc_flags") != std::string::npos);
+    VK_CHECK(bytes.find("kbase::kbase_csf_queue_register") != std::string::npos);
+
+    std::printf("[PASS] test_v40_full_lifted_ko_tier2_and_perfetto_bridge (trace=%zu bytes, kbase::* spans verified)\n",
+                bytes.size());
 }
 
 int main() {
@@ -1820,5 +1915,6 @@ int main() {
     test_v38_phase_u4_bootstrap_and_plt_registry();
     test_v39_phase_u5_unified_kbase_heap_and_trace();
     test_v39_lifted_kbase_tier1_validators();
+    test_v40_full_lifted_ko_tier2_and_perfetto_bridge();
     return 0;
 }

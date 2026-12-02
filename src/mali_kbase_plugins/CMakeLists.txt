@@ -53,6 +53,9 @@ if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase
     )
     add_test(NAME test_kbase_ioctl_trace_replay COMMAND test_kbase_ioctl_trace_replay)
 
+endif()
+
+if(TARGET lifted_mali_kbase_husky_r54p1_ko_archive)
     set(QEMU_AARCH64_BIN "${CMAKE_SOURCE_DIR}/qemu-static/qemu-aarch64-static")
     if(EXISTS "${QEMU_AARCH64_BIN}")
         set(KO_DIFF_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/ko_diff_work")
@@ -79,13 +82,16 @@ if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive AND TARGET lifted_mali_kbase
             "${LLVM21_INC_DIR}"
         )
         set(_ko_diff_deps
-            lifted_mali_kbase_mt6878_r44p1_ko_archive
             lifted_mali_kbase_husky_r54p1_ko_archive
         )
         set(_ko_diff_libs
-            "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_mt6878_r44p1_ko.a"
             "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_husky_r54p1_ko.a"
         )
+        if(TARGET lifted_mali_kbase_mt6878_r44p1_ko_archive)
+            list(APPEND _ko_diff_deps lifted_mali_kbase_mt6878_r44p1_ko_archive)
+            list(APPEND _ko_diff_libs "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_mt6878_r44p1_ko.a")
+            target_compile_definitions(test_ko_qemu_diff PRIVATE HAVE_KO_MT6878_R44P1=1)
+        endif()
         if(TARGET lifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko_archive)
             list(APPEND _ko_diff_deps lifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko_archive)
             list(APPEND _ko_diff_libs "${CMAKE_BINARY_DIR}/lifted_ko/liblifted_mali_kbase_gs201_r47p0_csf_5_10_198_ko.a")
