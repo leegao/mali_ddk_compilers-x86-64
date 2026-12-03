@@ -11,6 +11,7 @@
 0x009562f0 vulkan::begin_input::~begin_input()      1        0x00aceb00 0x00aceaa0
 0x00956300 llvm::OptBisect::~OptBisect()            245      0x02091014 0x02090ed0
 0x00956340 hal::halp::command_list_base::~command_list_base() 1        0x024fafb8 0x024fac98
+0x00976330 vkEnumerateInstanceVersion               1        0x02e2f208 0x02e2edd0
 0x009b5ae0 gles_dispatch_init                       48       0x02875e40 0x02875c40
 0x00a66f80 snprintf(char*, unsigned long pass_dynamic_object_size1, char const*, ...) 2        0x01ddf2a0 0x01ddf200
 0x00a7a740 mcl_gpu_device::max_constant_args() const 1        0x027a8f7c 0x027a8d90

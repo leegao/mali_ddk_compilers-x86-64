@@ -1,4 +1,4 @@
-# Incremental AOT Seed Profile for libGLES_mali.so (9366 functions)
+# Incremental AOT Seed Profile for libGLES_mali.so (9400 functions)
 # <rva> # <name> (hits)
 0x00920050 # atexit (hits=1)
 0x009255b0 # ProcessInfo::~ProcessInfo() (hits=12)
@@ -12,6 +12,7 @@
 0x009562f0 # vulkan::begin_input::~begin_input() (hits=1)
 0x00956300 # llvm::OptBisect::~OptBisect() (hits=16)
 0x00956340 # hal::halp::command_list_base::~command_list_base() (hits=1)
+0x00976330 # vkEnumerateInstanceVersion (hits=1)
 0x009b5ae0 # gles_dispatch_init (hits=48)
 0x00a66f80 # snprintf(char*, unsigned long pass_dynamic_object_size1, char const*, ...) (hits=1)
 0x00a7a740 # mcl_gpu_device::max_constant_args() const (hits=1)
