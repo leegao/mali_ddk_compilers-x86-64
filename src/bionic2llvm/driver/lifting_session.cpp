@@ -4,6 +4,9 @@
 #include "lowering/bionic_llvm_passes.hpp"
 
 #include <llvm-c/Core.h>
+#include <llvm-c/IRReader.h>
+#include <llvm-c/Target.h>
+#include <cstdio>
 
 namespace mali_bionic::lifter {
 
@@ -64,6 +67,47 @@ int LiftingSession::lowerAndEmitModule(
         emit_bitcode,
         external_leaf_safe,
         plugin_);
+}
+
+
+int LiftingSession::lowerInMemoryModule(
+    Module& lifted_mod,
+    const char* out_path,
+    bool emit_llvm,
+    bool run_o2,
+    const char* dump_opt_ll_path,
+    bool fast_jit,
+    bool emit_bitcode,
+    const std::unordered_set<std::string>* external_leaf_safe) const {
+    static bool targets_inited = []() {
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        LLVMInitializeX86AsmParser();
+        return true;
+    }();
+    (void)targets_inited;
+
+    const std::string ir_text = lifted_mod.serialize();
+    LLVMContextRef ctx = LLVMContextCreate();
+    LLVMMemoryBufferRef mem = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir_text.data(), ir_text.size(), "in_memory_lifted_module");
+    LLVMModuleRef mod = nullptr;
+    char* err_msg = nullptr;
+    if (LLVMParseIRInContext(ctx, mem, &mod, &err_msg) != 0) {
+        emitDiagf(diag_, DiagLevel::Error, "LiftingSession",
+                  "LiftingSession::lowerInMemoryModule IR parse error: %s",
+                  err_msg ? err_msg : "unknown");
+        if (err_msg) LLVMDisposeMessage(err_msg);
+        LLVMContextDispose(ctx);
+        return 1;
+    }
+    int rc = lowerAndEmitModule(mod, out_path, emit_llvm, run_o2,
+                                dump_opt_ll_path, fast_jit, emit_bitcode,
+                                external_leaf_safe);
+    LLVMDisposeModule(mod);
+    LLVMContextDispose(ctx);
+    return rc;
 }
 
 } // namespace mali_bionic::lifter

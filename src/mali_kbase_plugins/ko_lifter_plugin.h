@@ -64,8 +64,8 @@ public:
 
     const KoLiftStats &stats() const { return stats_; }
 
-    ultrs::llvm_ir::TypeKind functionReturnType() const override {
-        return ultrs::llvm_ir::TypeKind::Int64;
+    mali_bionic::lifter::TypeKind functionReturnType() const override {
+        return mali_bionic::lifter::TypeKind::Int64;
     }
 
     bool cpuParamNoAlias() const override { return false; }
@@ -91,7 +91,7 @@ public:
 private:
     void flushPendingInsnCount(LifterEmitContext &ctx);
     void emitAddCpuI64At(LifterEmitContext &ctx, int64_t byte_off, int64_t delta);
-    ultrs::llvm_ir::Value emitLoadCpuI64At(LifterEmitContext &ctx, int64_t byte_off, const char *hint);
+    mali_bionic::lifter::Value emitLoadCpuI64At(LifterEmitContext &ctx, int64_t byte_off, const char *hint);
 
     const ELF64KoLoaderPass &loader_;
     KoStringPool &str_pool_;

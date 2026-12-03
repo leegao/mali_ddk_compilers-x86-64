@@ -1,0 +1,187 @@
+// Phase H5 unit & equivalence test:
+// 1. Verifies native LLVM 21 NewPM GuestStackAlignmentNewPMPass upgrades
+//    under-aligned %reg_sp-derived guest stack loads/stores directly on LLVM IR.
+// 2. Verifies LiftingSession::lowerInMemoryModule() produces byte-identical
+//    lowered LLVM IR and byte-identical x86-64 ELF .o files compared to the
+//    traditional on-disk `.ll` serialize/re-parse round-trip.
+
+#include "driver/diagnostic_sink.hpp"
+#include "driver/lifting_session.hpp"
+#include "ir/lifted_ir.hpp"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "lowering/bionic_llvm_passes.hpp"
+
+#include <llvm-c/Core.h>
+#include <llvm-c/IRReader.h>
+#include <llvm-c/Target.h>
+
+#include <cstdlib>
+#define H5_CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "H5_CHECK failed at line %d: %s\n", __LINE__, #cond); std::abort(); } } while (0)
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::string readFileBytes(const std::filesystem::path& p) {
+    std::ifstream ifs(p, std::ios::binary);
+    H5_CHECK(ifs.good());
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return oss.str();
+}
+
+void testGuestStackAlignmentNewPM() {
+    const char* ir = R"(
+define void @test_sp_align(ptr %c) {
+entry:
+  %reg_sp = alloca i64, align 8
+  store i64 4096, ptr %reg_sp, align 8
+  %sp0 = load i64, ptr %reg_sp, align 8
+  %a0 = add i64 %sp0, 16
+  %p0 = inttoptr i64 %a0 to ptr
+  store i64 42, ptr %p0, align 1
+  %sp1 = load i64, ptr %reg_sp, align 8
+  %a1 = add i64 %sp1, 24
+  %p1 = inttoptr i64 %a1 to ptr
+  %v1 = load i64, ptr %p1, align 1
+  ret void
+}
+)";
+    LLVMContextRef ctx = LLVMContextCreate();
+    LLVMMemoryBufferRef mem = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir, std::char_traits<char>::length(ir), "sp_test");
+    LLVMModuleRef mod = nullptr;
+    char* err = nullptr;
+    H5_CHECK(LLVMParseIRInContext(ctx, mem, &mod, &err) == 0);
+    int upgraded = mali_bionic::runGuestStackAlignmentNewPMPass(mod);
+    H5_CHECK(upgraded == 2);
+
+    char* printed = LLVMPrintModuleToString(mod);
+    std::string out(printed);
+    LLVMDisposeMessage(printed);
+    H5_CHECK(out.find("store i64 42, ptr %p0, align 16") != std::string::npos);
+    H5_CHECK(out.find("load i64, ptr %p1, align 8") != std::string::npos);
+
+    LLVMDisposeModule(mod);
+    LLVMContextDispose(ctx);
+    std::printf("[PASS] testGuestStackAlignmentNewPM (upgraded=%d)\n", upgraded);
+}
+
+void testDirectVsTextLoweringEquivalence() {
+    using namespace mali_bionic;
+    using namespace mali_bionic::lifter;
+
+    // Tiny AArch64 function:
+    //   0x00: sub sp, sp, #32       (0xd10083ff)
+    //   0x04: str x0, [sp, #16]     (0xf9000be0)
+    //   0x08: ldr x1, [sp, #16]     (0xf9400be1)
+    //   0x0c: add x0, x1, #7        (0x91001c20)
+    //   0x10: add sp, sp, #32       (0x910083ff)
+    //   0x14: ret                   (0xd65f03c0)
+    const std::vector<uint32_t> code = {
+        0xd10083ffU, 0xf9000be0U, 0xf9400be1U,
+        0x91001c20U, 0x910083ffU, 0xd65f03c0U,
+    };
+
+    class MemView final : public AArch64GuestImageView {
+    public:
+        explicit MemView(const std::vector<uint32_t>& insns) : insns_(insns) {}
+        uint32_t readInsn(uint64_t pc) const override {
+            size_t idx = static_cast<size_t>(pc / 4);
+            return idx < insns_.size() ? insns_[idx] : 0xd503201fU;
+        }
+        uint64_t getFuncExtent(uint64_t) const override { return insns_.size() * 4ULL; }
+        uint64_t findFuncStart(uint64_t) const override { return 0; }
+        std::string getFuncName(uint64_t) const override { return "direct_vs_text_fn"; }
+        std::vector<uint64_t> detectJumpTable(
+            uint64_t, uint64_t, uint64_t,
+            const std::vector<uint64_t>&,
+            const std::map<uint64_t, std::vector<uint64_t>>&) const override { return {}; }
+    private:
+        const std::vector<uint32_t>& insns_;
+    };
+
+    MemView view(code);
+    ForeignFunctionRegistry freg;
+    LifterConfig cfg;
+    cfg.prefix = "h5test";
+    cfg.direct_llvm_lowering = true;
+
+    AArch64ToLLVMIRLiftingPass lifter(view, cfg, freg, nullptr, false);
+    lifter.func_set.insert(0ULL);
+    Module mod("h5_direct_vs_text", "x86_64-pc-linux-gnu");
+    auto* fn = mod.create_function("h5test_sub_00000000", 0ULL, code.size() * 4ULL);
+    lifter.liftFunction(0ULL, mod, fn);
+    for (auto& bb : fn->blocks) {
+        bb->llvm_bb = nullptr;
+        for (auto& inst : bb->insts) inst.llvm_inst = nullptr;
+    }
+    fn->release_llvm_body();
+    lifter.populateModuleHeader(mod, {0ULL}, false);
+    AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(mod);
+
+    const auto tmp = std::filesystem::temp_directory_path() / "bionic2llvm_h5_direct_vs_text";
+    std::filesystem::create_directories(tmp);
+    const auto disk_ll = tmp / "disk_in.ll";
+    const auto text_out_ll = tmp / "text_out.ll";
+    const auto direct_out_ll = tmp / "direct_out.ll";
+    const auto text_out_o = tmp / "text_out.o";
+    const auto direct_out_o = tmp / "direct_out.o";
+
+    LiftingSession session(cfg, nullptr, nullDiagnosticSink());
+
+    // Path 1: Traditional on-disk .ll serialize -> read -> parse -> lower
+    H5_CHECK(mod.serialize_to_file(disk_ll.string()));
+    auto runFromDisk = [&](const std::filesystem::path& out_p, bool emit_ll) {
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        LLVMInitializeX86AsmParser();
+        LLVMContextRef ctx = LLVMContextCreate();
+        LLVMMemoryBufferRef mb = nullptr;
+        char* err = nullptr;
+        H5_CHECK(LLVMCreateMemoryBufferWithContentsOfFile(disk_ll.c_str(), &mb, &err) == 0);
+        LLVMModuleRef lmod = nullptr;
+        H5_CHECK(LLVMParseIRInContext(ctx, mb, &lmod, &err) == 0);
+        H5_CHECK(session.lowerAndEmitModule(lmod, out_p.c_str(), emit_ll, true, nullptr, true) == 0);
+        LLVMDisposeModule(lmod);
+        LLVMContextDispose(ctx);
+    };
+    runFromDisk(text_out_ll, true);
+    runFromDisk(text_out_o, false);
+
+    // Path 2: Direct in-memory LiftingSession::lowerInMemoryModule()
+    H5_CHECK(session.lowerInMemoryModule(mod, direct_out_ll.c_str(), true, true, nullptr, true) == 0);
+    H5_CHECK(session.lowerInMemoryModule(mod, direct_out_o.c_str(), false, true, nullptr, true) == 0);
+
+    auto stripModuleIdLine = [](const std::string& ir) {
+        size_t nl = ir.find('\n');
+        return (nl != std::string::npos && ir.rfind("; ModuleID =", 0) == 0) ? ir.substr(nl + 1) : ir;
+    };
+    const std::string ll_text = stripModuleIdLine(readFileBytes(text_out_ll));
+    const std::string ll_direct = stripModuleIdLine(readFileBytes(direct_out_ll));
+    H5_CHECK(!ll_text.empty());
+    H5_CHECK(ll_text == ll_direct);
+
+    const std::string obj_text = readFileBytes(text_out_o);
+    const std::string obj_direct = readFileBytes(direct_out_o);
+    H5_CHECK(obj_text.size() > 64);
+    H5_CHECK(obj_text == obj_direct);
+
+    std::filesystem::remove_all(tmp);
+    std::printf("[PASS] testDirectVsTextLoweringEquivalence (IR=%zu B, ELF=%zu B, byte-identical)\n",
+                ll_direct.size(), obj_direct.size());
+}
+
+} // namespace
+
+int main() {
+    testGuestStackAlignmentNewPM();
+    testDirectVsTextLoweringEquivalence();
+    return 0;
+}

@@ -43,6 +43,3 @@ private:
 
 } // namespace mali_bionic::lifter
 
-namespace ultrs {
-namespace passes = ::mali_bionic::lifter;
-} // namespace ultrs

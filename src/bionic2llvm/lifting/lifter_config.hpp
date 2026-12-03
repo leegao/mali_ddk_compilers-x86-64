@@ -50,6 +50,7 @@ struct LifterConfig {
     bool keep_ll = false;
     bool full_o2 = false;
     bool jit_o1 = false;
+    bool direct_llvm_lowering = false;
     bool disable_opt_passes = false;
     bool disable_nzcv_fusion = false;
     bool disable_lr_elision = false;
@@ -276,4 +277,3 @@ inline uint64_t expandVfpFloat64Imm(unsigned imm8) {
 
 } // namespace mali_bionic
 
-namespace bionic2llvm = mali_bionic;

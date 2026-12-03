@@ -63,6 +63,3 @@ private:
 
 } // namespace mali_bionic::lifter
 
-namespace ultrs {
-namespace llvm_backend = ::mali_bionic::lifter;
-} // namespace ultrs

@@ -6,7 +6,6 @@
 
 #include <numeric>
 #include "lowering/passes.hpp"
-#include "lowering/passes_llvm_utils.hpp"
 
 namespace mali_bionic::lifter {
 

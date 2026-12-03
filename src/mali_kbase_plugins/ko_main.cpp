@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
         std::string in_ll = argv[2];
         std::string out_obj = argv[3];
         std::string opt_pipe = "default<O2>";
-        std::string triple = llvm_backend::default_host_triple();
+        std::string triple = mali_bionic::lifter::default_host_triple();
         for (int i = 4; i < argc; ++i) {
             std::string a = argv[i];
             if (a == "-O0") opt_pipe = "mem2reg";
@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::string ir_text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        auto res = llvm_backend::process_module(ir_text, triple, true, opt_pipe, "", "", out_obj);
+        auto res = mali_bionic::lifter::process_module(ir_text, triple, true, opt_pipe, "", "", out_obj);
         if (!res.ok) {
             std::fprintf(stderr, "error compiling %s: %s\n", in_ll.c_str(), res.error_message.c_str());
             return 1;

@@ -309,6 +309,3 @@ inline constexpr ControlFlowHint decodeControlFlowHint(uint32_t w, uint64_t pc) 
 
 } // namespace mali_bionic::lifter::isa
 
-namespace ultrs {
-namespace aarch64_isa = ::mali_bionic::lifter::isa;
-} // namespace ultrs

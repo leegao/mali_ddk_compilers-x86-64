@@ -1107,13 +1107,13 @@ std::vector<uint32_t> minimizeDivergingBlock(const std::string &name,
         mali_bionic::LifterConfig cfg;
         mali_bionic::ForeignFunctionRegistry foreign;
         mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
-        ultrs::llvm_ir::Module mod("min_mod", "x86_64-pc-linux-gnu");
+        mali_bionic::lifter::Module mod("min_mod", "x86_64-pc-linux-gnu");
         auto *ir_fn = mod.create_function("min_fn", kBasePc, kBasePc + img.getFuncExtent(kBasePc),
-                                          ultrs::llvm_ir::TypeKind::Void, true);
+                                          mali_bionic::lifter::TypeKind::Void, true);
         lifter.liftFunction(kBasePc, mod, ir_fn);
         std::string obj_path = std::string(DIFF_WORK_DIR) + "/min_cand.o";
         std::string so_path = std::string(DIFF_WORK_DIR) + "/min_cand.so";
-        auto res = ultrs::llvm_backend::process_module(
+        auto res = mali_bionic::lifter::process_module(
             mod.serialize(), "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj_path);
         if (!res.ok) return true;
         if (std::system(("cc -shared -o \"" + so_path + "\" \"" + obj_path + "\"").c_str()) != 0) return true;
@@ -1172,18 +1172,18 @@ void runSeededRandomFuzzer(uint64_t seed, size_t num_blocks) {
     mali_bionic::LifterConfig cfg;
     mali_bionic::ForeignFunctionRegistry foreign;
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
-    ultrs::llvm_ir::Module mod("bionic2llvm_fuzz_batch", "x86_64-pc-linux-gnu");
+    mali_bionic::lifter::Module mod("bionic2llvm_fuzz_batch", "x86_64-pc-linux-gnu");
     for (size_t i = 0; i < num_blocks; ++i) {
         uint64_t addr = fn_addrs[i];
         auto *ir_fn = mod.create_function(
             "fuzz_fn_" + std::to_string(i), addr, addr + img.getFuncExtent(addr),
-            ultrs::llvm_ir::TypeKind::Void, true);
+            mali_bionic::lifter::TypeKind::Void, true);
         lifter.liftFunction(addr, mod, ir_fn);
     }
 
     std::string obj_path = std::string(DIFF_WORK_DIR) + "/fuzz_batch.o";
     std::string so_path = std::string(DIFF_WORK_DIR) + "/fuzz_batch.so";
-    auto res = ultrs::llvm_backend::process_module(
+    auto res = mali_bionic::lifter::process_module(
         mod.serialize(), "x86_64-pc-linux-gnu", true, "default<O1>", "", "", obj_path);
     if (!res.ok) {
         std::fprintf(stderr, "[FAIL] Fuzzer LLVM backend failed: %s\n", res.error_message.c_str());
@@ -1616,14 +1616,14 @@ static void runMtExclusiveAtomicsTest() {
     cfg.prefix = "qdiff_mt";
     mali_bionic::ForeignFunctionRegistry empty_reg;
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(view, cfg, empty_reg, nullptr, false);
-    ultrs::llvm_ir::Module M("mt_ldaxr_mod", "x86_64-unknown-linux-gnu");
+    mali_bionic::lifter::Module M("mt_ldaxr_mod", "x86_64-unknown-linux-gnu");
     auto *fn_ir = M.create_function("qdiff_mt_ldaxr_inc", 0x1000ULL, 0x1000ULL + words.size() * 4ULL,
-                                    ultrs::llvm_ir::TypeKind::Void, true);
+                                    mali_bionic::lifter::TypeKind::Void, true);
     lifter.liftFunction(0x1000ULL, M, fn_ir);
     std::string ir = M.serialize();
     std::string obj = std::string(DIFF_WORK_DIR) + "/qdiff_mt_ldaxr.o";
     std::string so  = std::string(DIFF_WORK_DIR) + "/qdiff_mt_ldaxr.so";
-    auto bres = ultrs::llvm_backend::process_module(ir, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj);
+    auto bres = mali_bionic::lifter::process_module(ir, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj);
     QDIFF_CHECK(bres.ok);
     QDIFF_CHECK(std::system(("cc -shared -o \"" + so + "\" \"" + obj + "\"").c_str()) == 0);
     void *h = dlopen(so.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -1655,20 +1655,20 @@ static void runMtExclusiveAtomicsTest() {
 static void runV34UnitTests() {
     // 1. Verify decodeControlFlowHint across branch & PC-relative encodings.
     {
-        auto h_b = ultrs::aarch64_isa::decodeControlFlowHint(0x14000004U, 0x1000ULL);
-        QDIFF_CHECK(h_b.kind == ultrs::aarch64_isa::ControlFlowHintKind::BranchUncond);
+        auto h_b = mali_bionic::lifter::isa::decodeControlFlowHint(0x14000004U, 0x1000ULL);
+        QDIFF_CHECK(h_b.kind == mali_bionic::lifter::isa::ControlFlowHintKind::BranchUncond);
         QDIFF_CHECK(h_b.has_target && h_b.target == 0x1010ULL);
 
-        auto h_bl = ultrs::aarch64_isa::decodeControlFlowHint(0x94000008U, 0x2000ULL);
-        QDIFF_CHECK(h_bl.kind == ultrs::aarch64_isa::ControlFlowHintKind::BranchLink);
+        auto h_bl = mali_bionic::lifter::isa::decodeControlFlowHint(0x94000008U, 0x2000ULL);
+        QDIFF_CHECK(h_bl.kind == mali_bionic::lifter::isa::ControlFlowHintKind::BranchLink);
         QDIFF_CHECK(h_bl.has_target && h_bl.target == 0x2020ULL);
 
-        auto h_ret = ultrs::aarch64_isa::decodeControlFlowHint(0xd65f03c0U, 0x3000ULL);
-        QDIFF_CHECK(h_ret.kind == ultrs::aarch64_isa::ControlFlowHintKind::Return);
+        auto h_ret = mali_bionic::lifter::isa::decodeControlFlowHint(0xd65f03c0U, 0x3000ULL);
+        QDIFF_CHECK(h_ret.kind == mali_bionic::lifter::isa::ControlFlowHintKind::Return);
         QDIFF_CHECK(h_ret.reg == 30U);
 
-        auto h_adrp = ultrs::aarch64_isa::decodeControlFlowHint(0x90000021U, 0x1234ULL);
-        QDIFF_CHECK(h_adrp.kind == ultrs::aarch64_isa::ControlFlowHintKind::Adrp);
+        auto h_adrp = mali_bionic::lifter::isa::decodeControlFlowHint(0x90000021U, 0x1234ULL);
+        QDIFF_CHECK(h_adrp.kind == mali_bionic::lifter::isa::ControlFlowHintKind::Adrp);
         QDIFF_CHECK(h_adrp.reg == 1U && h_adrp.target == 0x5000ULL);
     }
 
@@ -1765,19 +1765,19 @@ int main() {
     mali_bionic::ForeignFunctionRegistry foreign;
     mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
 
-    ultrs::llvm_ir::Module mod("bionic2llvm_diff_corpus", "x86_64-pc-linux-gnu");
+    mali_bionic::lifter::Module mod("bionic2llvm_diff_corpus", "x86_64-pc-linux-gnu");
     for (size_t i = 0; i < cases.size(); ++i) {
         uint64_t addr = fn_addrs[i];
-        ultrs::llvm_ir::Function *ir_fn = mod.create_function(
+        mali_bionic::lifter::Function *ir_fn = mod.create_function(
             "diff_fn_" + cases[i].name, addr, addr + img.getFuncExtent(addr),
-            ultrs::llvm_ir::TypeKind::Void, true);
+            mali_bionic::lifter::TypeKind::Void, true);
         lifter.liftFunction(addr, mod, ir_fn);
     }
 
     std::string ir_text = mod.serialize();
     std::string obj_path = std::string(DIFF_WORK_DIR) + "/diff_corpus.o";
     std::string so_path = std::string(DIFF_WORK_DIR) + "/diff_corpus.so";
-    auto res = ultrs::llvm_backend::process_module(
+    auto res = mali_bionic::lifter::process_module(
         ir_text, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", obj_path);
     if (!res.ok) {
         std::fprintf(stderr, "LLVM backend failed on batch corpus: %s\n", res.error_message.c_str());

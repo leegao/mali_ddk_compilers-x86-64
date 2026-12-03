@@ -353,6 +353,3 @@ private:
 
 } // namespace mali_bionic::lifter
 
-namespace ultrs {
-namespace llvm_ir = ::mali_bionic::lifter;
-} // namespace ultrs

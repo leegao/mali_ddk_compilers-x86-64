@@ -86,3 +86,9 @@ if(LLVM21_RPATH_DIR)
     set_target_properties(test_aot_jit_ir_equivalence PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
 endif()
 add_test(NAME test_aot_jit_ir_equivalence COMMAND test_aot_jit_ir_equivalence)
+
+add_executable(test_direct_vs_text_lowering
+    ${CMAKE_SOURCE_DIR}/tests/test_direct_vs_text_lowering.cpp
+)
+target_link_libraries(test_direct_vs_text_lowering PRIVATE bionic2llvm_core)
+add_test(NAME test_direct_vs_text_lowering COMMAND test_direct_vs_text_lowering)

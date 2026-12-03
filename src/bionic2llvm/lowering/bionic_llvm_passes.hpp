@@ -36,6 +36,11 @@ int runLoweringAndCodegenOnModule(
     const std::unordered_set<std::string> *externalLeafSafeFuncs = nullptr,
     AArch64LifterPlugin *plugin = nullptr);
 
+/// Runs the native LLVM 21 NewPM `GuestStackAlignmentNewPMPass` directly on an
+/// `LLVMModuleRef`, upgrading proven guest-stack loads/stores (`%reg_sp + imm`)
+/// via `llvm::LoadInst::setAlignment` / `llvm::StoreInst::setAlignment`.
+/// Returns the number of instructions whose alignment was upgraded.
+int runGuestStackAlignmentNewPMPass(LLVMModuleRef M);
+
 } // namespace mali_bionic
 
-namespace bionic2llvm = mali_bionic;

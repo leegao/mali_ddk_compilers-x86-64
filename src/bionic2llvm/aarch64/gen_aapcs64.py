@@ -171,7 +171,7 @@ def generate_header():
     lines.append("    constexpr bool is_ret_reg(int r) { return (r >= 0 && r <= 7) || (r >= 64 && r <= 71); }")
     lines.append("")
     lines.append("} // namespace abi")
-    lines.append("} // namespace mali_bionic::lifter\n\nnamespace ultrs {\nnamespace aarch64 = ::mali_bionic::lifter;\n} // namespace ultrs")
+    lines.append("} // namespace mali_bionic::lifter")
     lines.append("")
 
     output_str = "\n".join(lines)

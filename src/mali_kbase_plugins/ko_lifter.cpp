@@ -90,7 +90,7 @@ const std::set<std::string> kDirectLiftedCallees = {
     "kbase_kfile_ioctl",
 };
 
-void configureKoIrModule(ultrs::llvm_ir::Module &ir_mod) {
+void configureKoIrModule(mali_bionic::lifter::Module &ir_mod) {
     ir_mod.emit_debug_info = false;
     ir_mod.needs_noalias_md = false;
     ir_mod.target_triple = "x86_64-pc-linux-gnu";
@@ -115,7 +115,7 @@ void configureKoIrModule(ultrs::llvm_ir::Module &ir_mod) {
     }
 }
 
-void appendRodataGlobals(ultrs::llvm_ir::Module &ir_mod,
+void appendRodataGlobals(mali_bionic::lifter::Module &ir_mod,
                          const ParsedKoModule &mod,
                          bool embed_bytes_in_ir) {
     for (const auto &[off_ro, desc] : mod.ro_tables) {
@@ -140,7 +140,7 @@ void appendRodataGlobals(ultrs::llvm_ir::Module &ir_mod,
 
 void liftParsedModuleViaUnifiedLifter(
     const ParsedKoModule &mod,
-    ultrs::llvm_ir::Module &ir_mod,
+    mali_bionic::lifter::Module &ir_mod,
     mali_bionic::KoStringPool &str_pool,
     bool full_indirect_dispatch,
     bool count_insns,
@@ -166,7 +166,7 @@ void liftParsedModuleViaUnifiedLifter(
         const uint64_t fsize = it->second.st_size;
         const std::string full_fn_name = "lifted_" + mod.label + "_" + fn;
 
-        ultrs::llvm_ir::Function *ir_fn = ir_mod.create_function(
+        mali_bionic::lifter::Function *ir_fn = ir_mod.create_function(
             full_fn_name, faddr, faddr + fsize,
             ko_plugin.functionReturnType(), ko_plugin.cpuParamNoAlias());
         lifter.liftFunction(faddr, ir_mod, ir_fn);
@@ -193,24 +193,24 @@ void liftParsedModuleViaUnifiedLifter(
     }
 }
 
-void runKoLoweringPasses(ultrs::llvm_ir::Module &ir_mod) {
-    ultrs::passes::ModulePassManager mpm;
-    mpm.addPass(std::make_unique<ultrs::passes::AArch64SysBarrierLoweringPass>(
-        ultrs::passes::LoweringMode::KernelModuleKo));
-    mpm.addPass(std::make_unique<ultrs::passes::GuestStackAndAlignmentPass>(true));
+void runKoLoweringPasses(mali_bionic::lifter::Module &ir_mod) {
+    mali_bionic::lifter::ModulePassManager mpm;
+    mpm.addPass(std::make_unique<mali_bionic::lifter::AArch64SysBarrierLoweringPass>(
+        mali_bionic::lifter::LoweringMode::KernelModuleKo));
+    mpm.addPass(std::make_unique<mali_bionic::lifter::GuestStackAndAlignmentPass>(true));
     mpm.run(ir_mod);
 }
 
-void emitAliasWrapper(ultrs::llvm_ir::Module &ir_mod,
+void emitAliasWrapper(mali_bionic::lifter::Module &ir_mod,
                       const std::string &alias_name,
                       const std::string &target_name) {
-    ultrs::llvm_ir::Function *fn = ir_mod.create_function(
-        alias_name, 0, 0, ultrs::llvm_ir::TypeKind::Int64, false);
-    ultrs::llvm_ir::BasicBlock *entry = fn->create_block("entry", 0);
-    ultrs::llvm_ir::IRBuilder builder(fn, entry);
+    mali_bionic::lifter::Function *fn = ir_mod.create_function(
+        alias_name, 0, 0, mali_bionic::lifter::TypeKind::Int64, false);
+    mali_bionic::lifter::BasicBlock *entry = fn->create_block("entry", 0);
+    mali_bionic::lifter::IRBuilder builder(fn, entry);
     const auto ret = builder.CreateCall(
-        ultrs::llvm_ir::TypeKind::Int64, target_name,
-        {ultrs::llvm_ir::Value::cpu_ptr()}, "r", ultrs::llvm_ir::OpTag::DirectCall);
+        mali_bionic::lifter::TypeKind::Int64, target_name,
+        {mali_bionic::lifter::Value::cpu_ptr()}, "r", mali_bionic::lifter::OpTag::DirectCall);
     builder.CreateRet(ret, 0);
 }
 
@@ -238,7 +238,7 @@ bool lift_single_ko_module_to_ir(
     if (!parse_elf64_ko(label, ko_path, mod, err)) return false;
     mod.discoverRodataTables(kTargetFunctions);
 
-    ultrs::llvm_ir::Module ir_mod("unified_bionic2llvm_" + label, "x86_64-pc-linux-gnu");
+    mali_bionic::lifter::Module ir_mod("unified_bionic2llvm_" + label, "x86_64-pc-linux-gnu");
     configureKoIrModule(ir_mod);
 
     mali_bionic::KoStringPool str_pool;
@@ -262,7 +262,7 @@ bool lift_single_ko_module_to_ir(
         lf.write(final_ir.data(), static_cast<std::streamsize>(final_ir.size()));
     }
     if (!out_obj_path.empty()) {
-        auto res = ultrs::llvm_backend::process_module(
+        auto res = mali_bionic::lifter::process_module(
             final_ir, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", out_obj_path);
         if (!res.ok) {
             err = "x86_64 LLVM IR compilation failed: " + res.error_message;
@@ -400,7 +400,7 @@ bool lift_ko_modules_to_c_and_ir(
     }
 
     // Lift all discovered .ko modules into a single SSA LLVM IR module
-    ultrs::llvm_ir::Module ir_mod("unified_bionic2llvm_kbase_ko", "x86_64-pc-linux-gnu");
+    mali_bionic::lifter::Module ir_mod("unified_bionic2llvm_kbase_ko", "x86_64-pc-linux-gnu");
     configureKoIrModule(ir_mod);
 
     mali_bionic::KoStringPool str_pool;
@@ -433,7 +433,7 @@ bool lift_ko_modules_to_c_and_ir(
     }
 
     if (!out_obj_x86_path.empty()) {
-        auto res = ultrs::llvm_backend::process_module(
+        auto res = mali_bionic::lifter::process_module(
             final_ir, "x86_64-pc-linux-gnu", true, "default<O2>", "", "", out_obj_x86_path);
         if (!res.ok) {
             err = "x86_64 LLVM IR compilation failed: " + res.error_message;
@@ -441,7 +441,7 @@ bool lift_ko_modules_to_c_and_ir(
         }
     }
     if (!out_obj_arm64_path.empty()) {
-        auto res = ultrs::llvm_backend::process_module(
+        auto res = mali_bionic::lifter::process_module(
             final_ir, "aarch64-unknown-linux-gnu", true, "default<O2>", "", "", out_obj_arm64_path);
         if (!res.ok) {
             err = "aarch64 LLVM IR compilation failed: " + res.error_message;

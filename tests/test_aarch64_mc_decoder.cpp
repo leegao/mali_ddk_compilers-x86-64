@@ -109,7 +109,7 @@ int main() {
 
     // AAPCS64 single source of truth masks and predicates (abi_aapcs64.hpp)
     {
-        using namespace ultrs::aarch64::abi;
+        using namespace mali_bionic::lifter::abi;
         static_assert(kArgGprMask == 0x000001FFU, "X0..X8");
         static_assert(kRetGprMask == 0x000000FFU, "X0..X7");
         static_assert(kCalleeSavedGprMask == 0x3FF80000U, "X19..X29");

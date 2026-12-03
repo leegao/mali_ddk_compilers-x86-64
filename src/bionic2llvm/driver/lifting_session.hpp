@@ -52,6 +52,18 @@ public:
                            bool emit_bitcode = false,
                            const std::unordered_set<std::string>* external_leaf_safe = nullptr) const;
 
+    // Feature-flagged direct in-memory lowering path (Phase H5): lowers a lifted
+    // Module directly from an in-memory buffer into LLVM 21 NewPM passes and
+    // x86-64 codegen without writing or re-reading an intermediate `.ll` file.
+    int lowerInMemoryModule(Module& lifted_mod,
+                            const char* out_path,
+                            bool emit_llvm,
+                            bool run_o2,
+                            const char* dump_opt_ll_path = nullptr,
+                            bool fast_jit = false,
+                            bool emit_bitcode = false,
+                            const std::unordered_set<std::string>* external_leaf_safe = nullptr) const;
+
 private:
     LifterConfig cfg_;
     AArch64LifterPlugin* plugin_;

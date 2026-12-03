@@ -17,6 +17,10 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/PassManager.h>
+#include <llvm/Passes/PassBuilder.h>
+#include <numeric>
 
 namespace mali_bionic {
 
@@ -33,8 +37,8 @@ llvm::FunctionCallee getOrCreateFunction(llvm::Module &M,
 
 } // namespace
 
-void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M_ref, PassStats &stats) {
-    llvm::Module *M = llvm::unwrap(M_ref);
+static bool runArm64BionicIdiosyncrasyLoweringImpl(llvm::Module &M_obj, PassStats &stats) {
+    llvm::Module *M = &M_obj;
     llvm::LLVMContext &C = M->getContext();
     llvm::Type *i1Ty = llvm::Type::getInt1Ty(C);
     llvm::Type *i8Ty = llvm::Type::getInt8Ty(C);
@@ -100,10 +104,12 @@ void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M_ref, PassStats &stat
             }
         }
     }
+    return true;
 }
 
-void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M_ref, PassStats &stats, AArch64LifterPlugin *plugin) {
-    llvm::Module *M = llvm::unwrap(M_ref);
+
+static bool runBionicToGlibcLibcLoweringImpl(llvm::Module &M_obj, PassStats &stats, AArch64LifterPlugin *plugin) {
+    llvm::Module *M = &M_obj;
     llvm::LLVMContext &C = M->getContext();
     llvm::Type *i1Ty = llvm::Type::getInt1Ty(C);
     llvm::Type *i8Ty = llvm::Type::getInt8Ty(C);
@@ -306,7 +312,154 @@ void runBionicToGlibcLibcLoweringPass(LLVMModuleRef M_ref, PassStats &stats, AAr
             }
         }
     }
+    return true;
 }
+
+namespace {
+
+/// Native LLVM 21 NewPM PassInfoMixin wrapper for ARM64 Bionic idiosyncrasy lowering.
+class Arm64BionicIdiosyncrasyLoweringPass
+    : public llvm::PassInfoMixin<Arm64BionicIdiosyncrasyLoweringPass> {
+public:
+    explicit Arm64BionicIdiosyncrasyLoweringPass(PassStats &stats) : stats_(stats) {}
+    llvm::PreservedAnalyses run(llvm::Module &M, llvm::ModuleAnalysisManager &) {
+        runArm64BionicIdiosyncrasyLoweringImpl(M, stats_);
+        return llvm::PreservedAnalyses::none();
+    }
+private:
+    PassStats &stats_;
+};
+
+/// Native LLVM 21 NewPM PassInfoMixin wrapper for Bionic PLT64 -> glibc/host lowering.
+class BionicToGlibcLibcLoweringPass
+    : public llvm::PassInfoMixin<BionicToGlibcLibcLoweringPass> {
+public:
+    BionicToGlibcLibcLoweringPass(PassStats &stats, AArch64LifterPlugin *plugin)
+        : stats_(stats), plugin_(plugin) {}
+    llvm::PreservedAnalyses run(llvm::Module &M, llvm::ModuleAnalysisManager &) {
+        runBionicToGlibcLibcLoweringImpl(M, stats_, plugin_);
+        return llvm::PreservedAnalyses::none();
+    }
+private:
+    PassStats &stats_;
+    AArch64LifterPlugin *plugin_;
+};
+
+/// Native LLVM 21 NewPM PassInfoMixin pass upgrading alignment on guest stack
+/// loads and stores derived from `%reg_sp` (`inttoptr(add(load(%reg_sp), imm))`).
+class GuestStackAlignmentNewPMPass
+    : public llvm::PassInfoMixin<GuestStackAlignmentNewPMPass> {
+public:
+    explicit GuestStackAlignmentNewPMPass(int &upgraded_count) : upgraded_(upgraded_count) {}
+
+    llvm::PreservedAnalyses run(llvm::Function &F, llvm::FunctionAnalysisManager &) {
+        if (F.isDeclaration()) return llvm::PreservedAnalyses::all();
+        llvm::AllocaInst *sp_alloca = nullptr;
+        for (llvm::Instruction &I : F.getEntryBlock()) {
+            if (auto *AI = llvm::dyn_cast<llvm::AllocaInst>(&I)) {
+                if (AI->getName() == "reg_sp") {
+                    sp_alloca = AI;
+                    break;
+                }
+            }
+        }
+        if (!sp_alloca) return llvm::PreservedAnalyses::all();
+
+        auto provenSpAlign = [&](llvm::Value *ptr_val) -> uint64_t {
+            auto *ITP = llvm::dyn_cast<llvm::IntToPtrInst>(ptr_val);
+            if (!ITP) return 0;
+            llvm::Value *addr = ITP->getOperand(0);
+            int64_t off = 0;
+            if (auto *BO = llvm::dyn_cast<llvm::BinaryOperator>(addr)) {
+                if (BO->getOpcode() == llvm::Instruction::Add) {
+                    if (auto *CI = llvm::dyn_cast<llvm::ConstantInt>(BO->getOperand(1))) {
+                        off = CI->getSExtValue();
+                        addr = BO->getOperand(0);
+                    }
+                }
+            }
+            auto *LI = llvm::dyn_cast<llvm::LoadInst>(addr);
+            if (!LI || LI->getPointerOperand() != sp_alloca) return 0;
+            uint64_t uoff = static_cast<uint64_t>(off);
+            if (uoff == 0) return 16;
+            uint64_t lsb = uoff & (~uoff + 1ULL);
+            return std::min<uint64_t>(16, lsb);
+        };
+
+        bool changed = false;
+        for (llvm::BasicBlock &BB : F) {
+            for (llvm::Instruction &I : BB) {
+                if (auto *LI = llvm::dyn_cast<llvm::LoadInst>(&I)) {
+                    uint64_t a = provenSpAlign(LI->getPointerOperand());
+                    if (a > LI->getAlign().value()) {
+                        LI->setAlignment(llvm::Align(a));
+                        ++upgraded_;
+                        changed = true;
+                    }
+                } else if (auto *SI = llvm::dyn_cast<llvm::StoreInst>(&I)) {
+                    uint64_t a = provenSpAlign(SI->getPointerOperand());
+                    if (a > SI->getAlign().value()) {
+                        SI->setAlignment(llvm::Align(a));
+                        ++upgraded_;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return changed ? llvm::PreservedAnalyses::allInSet<llvm::CFGAnalyses>()
+                       : llvm::PreservedAnalyses::all();
+    }
+
+private:
+    int &upgraded_;
+};
+
+} // namespace
+
+void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M_ref, PassStats &stats) {
+    llvm::Module *M = llvm::unwrap(M_ref);
+    llvm::ModuleAnalysisManager MAM;
+    llvm::PassBuilder PB;
+    PB.registerModuleAnalyses(MAM);
+    llvm::ModulePassManager MPM;
+    MPM.addPass(Arm64BionicIdiosyncrasyLoweringPass(stats));
+    MPM.run(*M, MAM);
+}
+
+void runBionicToGlibcLibcLoweringPass(
+    LLVMModuleRef M_ref,
+    PassStats &stats,
+    AArch64LifterPlugin *plugin) {
+    llvm::Module *M = llvm::unwrap(M_ref);
+    llvm::ModuleAnalysisManager MAM;
+    llvm::PassBuilder PB;
+    PB.registerModuleAnalyses(MAM);
+    llvm::ModulePassManager MPM;
+    MPM.addPass(BionicToGlibcLibcLoweringPass(stats, plugin));
+    MPM.run(*M, MAM);
+}
+
+int runGuestStackAlignmentNewPMPass(LLVMModuleRef M_ref) {
+    llvm::Module *M = llvm::unwrap(M_ref);
+    int upgraded = 0;
+    llvm::LoopAnalysisManager LAM;
+    llvm::FunctionAnalysisManager FAM;
+    llvm::CGSCCAnalysisManager CGAM;
+    llvm::ModuleAnalysisManager MAM;
+    llvm::PassBuilder PB;
+    PB.registerModuleAnalyses(MAM);
+    PB.registerCGSCCAnalyses(CGAM);
+    PB.registerFunctionAnalyses(FAM);
+    PB.registerLoopAnalyses(LAM);
+    PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+    llvm::ModulePassManager MPM;
+    llvm::FunctionPassManager FPM;
+    FPM.addPass(GuestStackAlignmentNewPMPass(upgraded));
+    MPM.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(FPM)));
+    MPM.run(*M, MAM);
+    return upgraded;
+}
+
 
 int runLoweringAndCodegenOnModule(
     LLVMModuleRef M,
@@ -320,8 +473,27 @@ int runLoweringAndCodegenOnModule(
     AArch64LifterPlugin *plugin) {
     char *errMsg = nullptr;
     PassStats stats{};
-    runArm64BionicIdiosyncrasyLoweringPass(M, stats);
-    runBionicToGlibcLibcLoweringPass(M, stats, plugin);
+    int sp_align_upgraded = 0;
+    {
+        llvm::Module *M_cpp = llvm::unwrap(M);
+        llvm::LoopAnalysisManager LAM;
+        llvm::FunctionAnalysisManager FAM;
+        llvm::CGSCCAnalysisManager CGAM;
+        llvm::ModuleAnalysisManager MAM;
+        llvm::PassBuilder PB;
+        PB.registerModuleAnalyses(MAM);
+        PB.registerCGSCCAnalyses(CGAM);
+        PB.registerFunctionAnalyses(FAM);
+        PB.registerLoopAnalyses(LAM);
+        PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+        llvm::ModulePassManager MPM;
+        llvm::FunctionPassManager FPM;
+        FPM.addPass(GuestStackAlignmentNewPMPass(sp_align_upgraded));
+        MPM.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(FPM)));
+        MPM.addPass(Arm64BionicIdiosyncrasyLoweringPass(stats));
+        MPM.addPass(BionicToGlibcLibcLoweringPass(stats, plugin));
+        MPM.run(*M_cpp, MAM);
+    }
 
     if (!quiet) {
         std::printf("[LLVM Passes] Arm64BionicIdiosyncrasyLoweringPass:\n");

@@ -189,6 +189,3 @@ namespace abi {
 } // namespace abi
 } // namespace mali_bionic::lifter
 
-namespace ultrs {
-namespace aarch64 = ::mali_bionic::lifter;
-} // namespace ultrs

@@ -148,17 +148,17 @@ void KoLifterPlugin::emitAddCpuI64At(LifterEmitContext &ctx, int64_t byte_off, i
     using IRValue = LifterEmitContext::IRValue;
     auto &B = *ctx.builder;
     const IRValue ptr = B.CreateGEP_i8(IRValue::cpu_ptr(), byte_off, "ko_cp");
-    const IRValue cur = B.CreateLoad(IRType::Int64, ptr, 8, ultrs::llvm_ir::OpTag::RawIR, "ko_cv");
+    const IRValue cur = B.CreateLoad(IRType::Int64, ptr, 8, mali_bionic::lifter::OpTag::RawIR, "ko_cv");
     const IRValue nxt = B.binop("add", IRType::Int64, cur, IRValue::imm(IRType::Int64, static_cast<uint64_t>(delta)), "ko_cn");
-    B.CreateStore(nxt, ptr, 8, ultrs::llvm_ir::OpTag::RawIR);
+    B.CreateStore(nxt, ptr, 8, mali_bionic::lifter::OpTag::RawIR);
 }
 
-ultrs::llvm_ir::Value KoLifterPlugin::emitLoadCpuI64At(LifterEmitContext &ctx, int64_t byte_off, const char *hint) {
+mali_bionic::lifter::Value KoLifterPlugin::emitLoadCpuI64At(LifterEmitContext &ctx, int64_t byte_off, const char *hint) {
     using IRType = LifterEmitContext::IRType;
     using IRValue = LifterEmitContext::IRValue;
     auto &B = *ctx.builder;
     const IRValue ptr = B.CreateGEP_i8(IRValue::cpu_ptr(), byte_off, "ko_sp");
-    return B.CreateLoad(IRType::Int64, ptr, 8, ultrs::llvm_ir::OpTag::RawIR, hint);
+    return B.CreateLoad(IRType::Int64, ptr, 8, mali_bionic::lifter::OpTag::RawIR, hint);
 }
 
 void KoLifterPlugin::flushPendingInsnCount(LifterEmitContext &ctx) {
@@ -181,7 +181,7 @@ void KoLifterPlugin::onFunctionEntry(LifterEmitContext &ctx, uint64_t faddr, con
              IRValue::imm_i32(static_cast<int64_t>(loader_.profile_id)),
              IRValue::global_sym(cur_fn_str_sym_),
              IRValue::imm_u64(faddr)},
-            ultrs::llvm_ir::OpTag::RawIR);
+            mali_bionic::lifter::OpTag::RawIR);
     }
 }
 
@@ -212,7 +212,7 @@ bool KoLifterPlugin::tryLiftInstruction(LifterEmitContext &ctx, const DecodedAAr
                          IRValue::imm_i32(static_cast<int64_t>(off_ro)),
                          IRValue::global_sym(it->second.fallback_symbol)},
                         "rop",
-                        ultrs::llvm_ir::OpTag::RawIR);
+                        mali_bionic::lifter::OpTag::RawIR);
                     const IRValue ro_i = B.CreatePtrToInt(ro_p, "roi");
                     ctx.store_gpr(inst.rd, ro_i, true);
                     stats_.adrp_rodata_relocs++;
@@ -277,7 +277,7 @@ bool KoLifterPlugin::tryLiftInstruction(LifterEmitContext &ctx, const DecodedAAr
             if (bytes < 4U) val = B.cast("trunc", val, mty, "lo12_tr");
             B.CreateStore(val, ptr, bytes);
         } else {
-            IRValue lv = B.CreateLoad(mty, ptr, bytes, ultrs::llvm_ir::OpTag::RawIR, "lo12_ld");
+            IRValue lv = B.CreateLoad(mty, ptr, bytes, mali_bionic::lifter::OpTag::RawIR, "lo12_ld");
             if (inst.is_signed_load && inst.is_64bit && bytes < 8U) {
                 ctx.store_gpr(inst.rd, B.cast("sext", lv, IRType::Int64, "lo12_sx64"), true);
             } else if (inst.is_signed_load && !inst.is_64bit && bytes < 4U) {
@@ -330,12 +330,12 @@ bool KoLifterPlugin::tryLiftInstruction(LifterEmitContext &ctx, const DecodedAAr
         const IRValue ptr = B.CreateIntToPtr(aligned, "zva_p");
         B.CreateVoidCall("llvm.memset.p0.i64",
                          {ptr, IRValue::imm(IRType::Int8, 0), IRValue::imm_u64(64), IRValue::imm(IRType::Int1, 0)},
-                         ultrs::llvm_ir::OpTag::RawIR);
+                         mali_bionic::lifter::OpTag::RawIR);
         return true;
     }
 
     if (inst.kind == AArch64OpcodeKind::Barrier) {
-        B.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
+        B.CreateFence(mali_bionic::lifter::AtomicOrdering::SequentiallyConsistent);
         return true;
     }
 
@@ -389,7 +389,7 @@ bool KoLifterPlugin::tryEmitCall(LifterEmitContext &ctx, const DecodedAArch64Ins
 
     if (resolved.kind == ForeignCallKind::DirectLiftedCallee) {
         B.CreateCall(IRType::Int64, resolved.ir_symbol, {IRValue::cpu_ptr()},
-                     "ko_call", ultrs::llvm_ir::OpTag::DirectCall);
+                     "ko_call", mali_bionic::lifter::OpTag::DirectCall);
         stats_.direct_callee_calls++;
     } else {
         const uint32_t shim_id = (resolved.kind == ForeignCallKind::KernelShimId)
@@ -400,7 +400,7 @@ bool KoLifterPlugin::tryEmitCall(LifterEmitContext &ctx, const DecodedAArch64Ins
             {IRValue::cpu_ptr(),
              IRValue::imm_i32(static_cast<int64_t>(loader_.profile_id)),
              IRValue::imm_i32(static_cast<int64_t>(shim_id))},
-            ultrs::llvm_ir::OpTag::DirectCall);
+            mali_bionic::lifter::OpTag::DirectCall);
         stats_.foreign_shim_calls++;
         if (verbose_ && shim_id == KO_SHIM_NOOP_EXTERNAL) {
             std::fprintf(stderr, "[ko_lifter] [%s] external call '%s' at pc=0x%llx -> KO_SHIM_NOOP_EXTERNAL\n",
@@ -438,7 +438,7 @@ bool KoLifterPlugin::tryEmitIndirectCall(LifterEmitContext &ctx, const DecodedAA
         {IRValue::cpu_ptr(),
          IRValue::imm_i32(static_cast<int64_t>(loader_.profile_id)),
          IRValue::imm_i32(static_cast<int64_t>(KO_SHIM_INDIRECT_BLR))},
-        ultrs::llvm_ir::OpTag::IndirectCall);
+        mali_bionic::lifter::OpTag::IndirectCall);
     ctx.reload_state(ctx.used_gpr_mask, true, ctx.cur_uses_vec ? 32U : 0U);
     stats_.indirect_blr_calls++;
     return true;
@@ -497,7 +497,7 @@ bool KoLifterPlugin::tryEmitFunctionExit(LifterEmitContext &ctx, uint64_t faddr,
              IRValue::global_sym(cur_fn_str_sym_),
              IRValue::imm_u64(faddr),
              x0_val},
-            ultrs::llvm_ir::OpTag::RawIR);
+            mali_bionic::lifter::OpTag::RawIR);
     }
 
     B.CreateRet(x0_val, end_addr);
