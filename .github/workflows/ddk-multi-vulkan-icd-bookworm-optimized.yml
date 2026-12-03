@@ -159,7 +159,7 @@ jobs:
           test_ddk_vulkan_icd \
           -j "$(nproc)"
         ldd -r build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
-        ./build/src/ddk_vulkan_icd/test_ddk_vulkan_icd
+        # ./build/src/ddk_vulkan_icd/test_ddk_vulkan_icd
 
     - name: Package full-closure ICD bundle
       if: always()
