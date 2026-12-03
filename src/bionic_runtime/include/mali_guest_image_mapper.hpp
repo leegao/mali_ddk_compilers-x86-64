@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdint>
 #include "guest_memory_map.h"
+#include "leb128.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -71,18 +72,8 @@ struct MaliIcdImageMapper {
         }
     }
 
-    static int64_t readSLEB128(const uint8_t* buf, size_t& pos) {
-        int64_t res = 0;
-        unsigned shift = 0;
-        while (true) {
-            uint8_t b = buf[pos++];
-            res |= static_cast<int64_t>(b & 0x7f) << shift;
-            shift += 7;
-            if ((b & 0x80) == 0) {
-                if (shift < 64 && (b & 0x40)) res |= -(1LL << shift);
-                return res;
-            }
-        }
+    static int64_t readSLEB128(const uint8_t* buf, size_t len, size_t& pos) {
+        return mali_bionic::readSleb128(buf, len, pos);
     }
 
     bool loadAndRelocate(const char* so_path, uint64_t fixed_base = kMaliGuestDefaultImageBase, size_t map_size = 0x04000000) {
@@ -245,22 +236,22 @@ struct MaliIcdImageMapper {
         if (reladyn_off && reladyn_sz >= 4 && std::memcmp(&elf[reladyn_off], "APS2", 4) == 0) {
             const uint8_t* aps2 = &elf[reladyn_off];
             size_t pos = 4;
-            int64_t num_relocs = readSLEB128(aps2, pos);
-            int64_t cur_offset = readSLEB128(aps2, pos);
+            int64_t num_relocs = readSLEB128(aps2, reladyn_sz, pos);
+            int64_t cur_offset = readSLEB128(aps2, reladyn_sz, pos);
             int64_t cur_addend = 0;
             int64_t done = 0;
             while (done < num_relocs && pos < reladyn_sz) {
-                int64_t group_size = readSLEB128(aps2, pos);
-                int64_t group_flags = readSLEB128(aps2, pos);
-                int64_t group_off_delta = (group_flags & 2) ? readSLEB128(aps2, pos) : 0;
-                int64_t group_info = (group_flags & 1) ? readSLEB128(aps2, pos) : 0;
-                if ((group_flags & 8) && (group_flags & 4)) cur_addend += readSLEB128(aps2, pos);
+                int64_t group_size = readSLEB128(aps2, reladyn_sz, pos);
+                int64_t group_flags = readSLEB128(aps2, reladyn_sz, pos);
+                int64_t group_off_delta = (group_flags & 2) ? readSLEB128(aps2, reladyn_sz, pos) : 0;
+                int64_t group_info = (group_flags & 1) ? readSLEB128(aps2, reladyn_sz, pos) : 0;
+                if ((group_flags & 8) && (group_flags & 4)) cur_addend += readSLEB128(aps2, reladyn_sz, pos);
                 else if (!(group_flags & 8)) cur_addend = 0;
                 for (int64_t g = 0; g < group_size; ++g) {
-                    cur_offset += (group_flags & 2) ? group_off_delta : readSLEB128(aps2, pos);
+                    cur_offset += (group_flags & 2) ? group_off_delta : readSLEB128(aps2, reladyn_sz, pos);
                     uint64_t r_info = (group_flags & 1) ? static_cast<uint64_t>(group_info)
-                                                        : static_cast<uint64_t>(readSLEB128(aps2, pos));
-                    if ((group_flags & 8) && !(group_flags & 4)) cur_addend += readSLEB128(aps2, pos);
+                                                        : static_cast<uint64_t>(readSLEB128(aps2, reladyn_sz, pos));
+                    if ((group_flags & 8) && !(group_flags & 4)) cur_addend += readSLEB128(aps2, reladyn_sz, pos);
                     uint32_t sym_idx = static_cast<uint32_t>(r_info >> 32);
                     uint32_t r_type = static_cast<uint32_t>(r_info & 0xffffffffU);
                     uint64_t* target = reinterpret_cast<uint64_t*>(base + cur_offset);

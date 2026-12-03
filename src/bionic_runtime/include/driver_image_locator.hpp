@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include "elf64_image.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -131,131 +132,18 @@ inline std::string extract_basename(std::string_view path) {
     return std::string(path.substr(slash + 1));
 }
 
-/// Parses ELF64 little-endian NT_GNU_BUILD_ID from an in-memory ELF buffer.
-/// Checks PT_NOTE program headers first, then falls back to SHT_NOTE sections.
+/// Parses ELF64 little-endian NT_GNU_BUILD_ID from an in-memory ELF buffer via mali_elf_image.
 inline bool parse_elf_gnu_build_id(const uint8_t* data, size_t size, std::string& out_hex) {
-    out_hex.clear();
-    if (!data || size < 64) return false;
-    if (data[0] != 0x7f || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') return false;
-    if (data[4] != 2 || data[5] != 1) return false; // ELF64, little-endian
-
-    const uint64_t e_phoff     = detail::read_u64_le(data + 0x20);
-    const uint16_t e_phentsize = detail::read_u16_le(data + 0x36);
-    const uint16_t e_phnum     = detail::read_u16_le(data + 0x38);
-    if (e_phoff && e_phentsize >= 56 && e_phnum > 0) {
-        const uint64_t ph_bytes = static_cast<uint64_t>(e_phentsize) * e_phnum;
-        if (e_phoff <= size && ph_bytes <= size - e_phoff) {
-            for (uint16_t i = 0; i < e_phnum; ++i) {
-                const uint8_t* ph = data + e_phoff + static_cast<size_t>(i) * e_phentsize;
-                const uint32_t p_type   = detail::read_u32_le(ph + 0);
-                const uint64_t p_offset = detail::read_u64_le(ph + 8);
-                const uint64_t p_filesz = detail::read_u64_le(ph + 32);
-                if (p_type == 4U && p_filesz > 0 && p_offset <= size && p_filesz <= size - p_offset) {
-                    if (detail::scan_elf_note_buffer_for_build_id(data + p_offset, static_cast<size_t>(p_filesz), out_hex)) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-
-    const uint64_t e_shoff     = detail::read_u64_le(data + 0x28);
-    const uint16_t e_shentsize = detail::read_u16_le(data + 0x3a);
-    const uint16_t e_shnum     = detail::read_u16_le(data + 0x3c);
-    if (e_shoff && e_shentsize >= 64 && e_shnum > 0) {
-        const uint64_t sh_bytes = static_cast<uint64_t>(e_shentsize) * e_shnum;
-        if (e_shoff <= size && sh_bytes <= size - e_shoff) {
-            for (uint16_t i = 0; i < e_shnum; ++i) {
-                const uint8_t* sh = data + e_shoff + static_cast<size_t>(i) * e_shentsize;
-                const uint32_t sh_type   = detail::read_u32_le(sh + 4);
-                const uint64_t sh_offset = detail::read_u64_le(sh + 24);
-                const uint64_t sh_size   = detail::read_u64_le(sh + 32);
-                if (sh_type == 7U && sh_size > 0 && sh_offset <= size && sh_size <= size - sh_offset) {
-                    if (detail::scan_elf_note_buffer_for_build_id(data + sh_offset, static_cast<size_t>(sh_size), out_hex)) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    return false;
+    if (!data || size == 0) { out_hex.clear(); return false; }
+    return mali_bionic::elf::readGnuBuildIdFromMemory(std::span<const uint8_t>(data, size), out_hex);
 }
 
-/// Reads ELF64 NT_GNU_BUILD_ID directly from a file on disk using minimal I/O
-/// (reads only ELF headers and PT_NOTE / SHT_NOTE ranges rather than the full .so).
+/// Reads ELF64 NT_GNU_BUILD_ID directly from a file on disk via mali_elf_image.
 inline bool read_elf_gnu_build_id_from_file(const char* path, std::string& out_hex) {
-    out_hex.clear();
-    if (!path || !path[0]) return false;
-
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-
-    in.seekg(0, std::ios::end);
-    const std::streamoff file_len_off = in.tellg();
-    if (file_len_off < 64) return false;
-    const uint64_t file_size = static_cast<uint64_t>(file_len_off);
-
-    std::vector<uint8_t> ehdr;
-    if (!detail::read_file_range(in, 0, 64, ehdr)) return false;
-    if (ehdr[0] != 0x7f || ehdr[1] != 'E' || ehdr[2] != 'L' || ehdr[3] != 'F') return false;
-    if (ehdr[4] != 2 || ehdr[5] != 1) return false;
-
-    constexpr uint64_t kMaxNoteBytes = 64 * 1024;
-
-    const uint64_t e_phoff     = detail::read_u64_le(ehdr.data() + 0x20);
-    const uint16_t e_phentsize = detail::read_u16_le(ehdr.data() + 0x36);
-    const uint16_t e_phnum     = detail::read_u16_le(ehdr.data() + 0x38);
-    if (e_phoff && e_phentsize >= 56 && e_phnum > 0 && e_phnum <= 256) {
-        const uint64_t ph_bytes = static_cast<uint64_t>(e_phentsize) * e_phnum;
-        std::vector<uint8_t> phdr;
-        if (e_phoff <= file_size && ph_bytes <= file_size - e_phoff &&
-            detail::read_file_range(in, e_phoff, static_cast<size_t>(ph_bytes), phdr)) {
-            for (uint16_t i = 0; i < e_phnum; ++i) {
-                const uint8_t* ph = phdr.data() + static_cast<size_t>(i) * e_phentsize;
-                const uint32_t p_type   = detail::read_u32_le(ph + 0);
-                const uint64_t p_offset = detail::read_u64_le(ph + 8);
-                const uint64_t p_filesz = detail::read_u64_le(ph + 32);
-                if (p_type == 4U && p_filesz > 0 && p_filesz <= kMaxNoteBytes &&
-                    p_offset <= file_size && p_filesz <= file_size - p_offset) {
-                    std::vector<uint8_t> note;
-                    if (detail::read_file_range(in, p_offset, static_cast<size_t>(p_filesz), note) &&
-                        detail::scan_elf_note_buffer_for_build_id(note.data(), note.size(), out_hex)) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-
-    const uint64_t e_shoff     = detail::read_u64_le(ehdr.data() + 0x28);
-    const uint16_t e_shentsize = detail::read_u16_le(ehdr.data() + 0x3a);
-    const uint16_t e_shnum     = detail::read_u16_le(ehdr.data() + 0x3c);
-    if (e_shoff && e_shentsize >= 64 && e_shnum > 0 && e_shnum <= 4096) {
-        const uint64_t sh_bytes = static_cast<uint64_t>(e_shentsize) * e_shnum;
-        std::vector<uint8_t> shdr;
-        if (e_shoff <= file_size && sh_bytes <= file_size - e_shoff &&
-            detail::read_file_range(in, e_shoff, static_cast<size_t>(sh_bytes), shdr)) {
-            for (uint16_t i = 0; i < e_shnum; ++i) {
-                const uint8_t* sh = shdr.data() + static_cast<size_t>(i) * e_shentsize;
-                const uint32_t sh_type   = detail::read_u32_le(sh + 4);
-                const uint64_t sh_offset = detail::read_u64_le(sh + 24);
-                const uint64_t sh_size   = detail::read_u64_le(sh + 32);
-                if (sh_type == 7U && sh_size > 0 && sh_size <= kMaxNoteBytes &&
-                    sh_offset <= file_size && sh_size <= file_size - sh_offset) {
-                    std::vector<uint8_t> note;
-                    if (detail::read_file_range(in, sh_offset, static_cast<size_t>(sh_size), note) &&
-                        detail::scan_elf_note_buffer_for_build_id(note.data(), note.size(), out_hex)) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    return false;
+    if (!path || !path[0]) { out_hex.clear(); return false; }
+    return mali_bionic::elf::readGnuBuildIdFromFile(path, out_hex);
 }
 
-/// Returns true if expected_prefix is empty or actual_hex starts with
-/// expected_prefix (case-insensitive).
 inline bool build_id_matches(std::string_view actual_hex, std::string_view expected_prefix) {
     if (expected_prefix.empty()) return true;
     if (actual_hex.size() < expected_prefix.size()) return false;

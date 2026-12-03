@@ -1,5 +1,7 @@
 #pragma once
 
+#include "leb128.hpp"
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -75,33 +77,11 @@ struct DwarfFileTable {
 };
 
 inline uint64_t read_uleb128(const uint8_t *&p, const uint8_t *end) {
-    uint64_t res = 0;
-    unsigned shift = 0;
-    while (p < end) {
-        uint8_t b = *p++;
-        res |= static_cast<uint64_t>(b & 0x7FU) << shift;
-        if ((b & 0x80U) == 0) break;
-        shift += 7;
-        if (shift >= 64) break;
-    }
-    return res;
+    return mali_bionic::readUleb128Ptr(p, end);
 }
 
 inline int64_t read_sleb128(const uint8_t *&p, const uint8_t *end) {
-    int64_t res = 0;
-    unsigned shift = 0;
-    uint8_t b = 0;
-    while (p < end) {
-        b = *p++;
-        res |= static_cast<int64_t>(b & 0x7FU) << shift;
-        shift += 7;
-        if ((b & 0x80U) == 0) break;
-        if (shift >= 64) break;
-    }
-    if (shift < 64 && (b & 0x40U)) {
-        res |= -(1LL << shift);
-    }
-    return res;
+    return mali_bionic::readSleb128Ptr(p, end);
 }
 
 inline uint16_t read_u16(const uint8_t *&p) {

@@ -1271,10 +1271,9 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
 
 std::once_flag g_auto_bootstrap_once;
 void ensureLiftedGuestAutoBootstrapped() {
-#if !(defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT)
     const auto rcfg_auto = mali_bionic::RuntimeConfig::fromEnvironment();
-    const char *force_auto = rcfg_auto.vulkan_icd_auto_bootstrap ? "1" : nullptr;
-    if (!force_auto || force_auto[0] == '\0' || force_auto[0] == '0') {
+#if !(defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT)
+    if (!rcfg_auto.vulkan_icd_auto_bootstrap) {
         return;
     }
 #endif

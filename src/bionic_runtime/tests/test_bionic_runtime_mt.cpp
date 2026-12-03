@@ -17,7 +17,9 @@
 
 #include "bionic_host_callbacks.hpp"
 #include "bionic_stub_dsl.hpp"
+#include "elf64_image.hpp"
 #include "guest_image_bootstrap.hpp"
+#include "leb128.hpp"
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_backend_abi.h"
 #include "aot_debug_line.hpp"
@@ -657,6 +659,33 @@ static void test_v51_runtime_bindings_and_unified_libc_stubs() {
     std::printf("[PASS] test_v51_runtime_bindings_and_unified_libc_stubs (9 unified libc stubs + allocator bindings + PLT bootstrap)\n");
 }
 
+
+static void test_v52_leb128_and_elf_build_id() {
+    // 1. Bounds-checked SLEB128 / ULEB128 decoding including truncated buffer guard.
+    const uint8_t sleb_neg[] = {0x7F}; // -1
+    size_t pos = 0;
+    assert(mali_bionic::readSleb128(sleb_neg, sizeof(sleb_neg), pos) == -1);
+    assert(pos == 1);
+
+    const uint8_t uleb_128[] = {0x80, 0x01}; // 128
+    pos = 0;
+    assert(mali_bionic::readUleb128(uleb_128, sizeof(uleb_128), pos) == 128ULL);
+    assert(pos == 2);
+
+    const uint8_t truncated[] = {0x80, 0x80}; // continuation bits without terminator
+    pos = 0;
+    (void)mali_bionic::readSleb128(truncated, sizeof(truncated), pos);
+    assert(pos == sizeof(truncated)); // never reads past buffer end
+
+    // 2. mali_elf_image NT_GNU_BUILD_ID reader on /proc/self/exe
+    std::string bid;
+    bool ok = mali_bionic::elf::readGnuBuildIdFromFile("/proc/self/exe", bid);
+    assert(ok && bid.size() >= 16);
+
+    std::printf("[PASS] test_v52_leb128_and_elf_build_id (truncated-safe LEB128 + build_id=%s)\n",
+                bid.substr(0, 12).c_str());
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -724,5 +753,6 @@ int main() {
     test_static_bionic_mutex_initializers();
     test_v50_logcat_path_filter_stat_dir_and_realloc();
     test_v51_runtime_bindings_and_unified_libc_stubs();
+    test_v52_leb128_and_elf_build_id();
     return 0;
 }

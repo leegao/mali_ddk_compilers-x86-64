@@ -462,7 +462,7 @@ void mali_vk_dispatch_indirect_target(AOTCPUState *cpu, uint64_t pc) {
             std::fprintf(stderr,
                          "[vk_guest_indirect] unlifted target_va=0x%" PRIx64 " rva=0x%08" PRIx64
                          " x0=0x%" PRIx64 " lr=0x%" PRIx64 "\n",
-                         pc, rva, cpu ? cpu->x[0] : 0ULL, cpu ? cpu->x[30] : 0ULL);
+                         pc, rva, cpu ? cpu->x[0] : uint64_t{0}, cpu ? cpu->x[30] : uint64_t{0});
         }
     }
     if (cpu) cpu->x[0] = 0;

@@ -141,6 +141,7 @@ endif()
 enable_testing()
 
 if(LLVM21_LINK_LIBS)
+    add_subdirectory(src/common)
     add_subdirectory(src/bionic2llvm)
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -678,7 +679,7 @@ add_executable(test_driver_image_locator
 target_include_directories(test_driver_image_locator PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic_runtime/include")
-target_link_libraries(test_driver_image_locator PRIVATE dl)
+target_link_libraries(test_driver_image_locator PRIVATE mali_elf_image dl)
 add_test(NAME test_driver_image_locator COMMAND test_driver_image_locator)
 
 add_executable(test_embedded_guest_image
@@ -690,7 +691,7 @@ target_include_directories(test_embedded_guest_image PRIVATE
 target_compile_definitions(test_embedded_guest_image PRIVATE
     MALI_EMBED_SCRIPT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_guest_so.py"
 )
-target_link_libraries(test_embedded_guest_image PRIVATE z)
+target_link_libraries(test_embedded_guest_image PRIVATE mali_elf_image z)
 add_test(NAME test_embedded_guest_image COMMAND test_embedded_guest_image)
 
 foreach(_TAG google_r54p3 mtk_r32p1_jm-ares mtk_r38p1-corat mtk_r44p1-nice mtk_r44p1-lava mtk_r44p1-rothko mtk_r49p1-dash mtk_r49p1-op5aa5l1 mtk-r54p1-X6871)

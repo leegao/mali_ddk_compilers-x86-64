@@ -1,4 +1,5 @@
 #include "elf64_image.hpp"
+#include "leb128.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -41,21 +42,8 @@ inline void writeU64LE(uint8_t* p, uint64_t v) {
     std::memcpy(p, &v, sizeof(v));
 }
 
-int64_t readSLEB128(const uint8_t* data, size_t size, size_t& pos) {
-    int64_t result = 0;
-    unsigned shift = 0;
-    while (pos < size) {
-        uint8_t byte = data[pos++];
-        result |= static_cast<int64_t>(byte & 0x7fU) << shift;
-        shift += 7;
-        if ((byte & 0x80U) == 0) {
-            if (shift < 64 && (byte & 0x40U)) {
-                result |= -(int64_t{1} << shift);
-            }
-            break;
-        }
-    }
-    return result;
+inline int64_t readSLEB128(const uint8_t* data, size_t size, size_t& pos) {
+    return ::mali_bionic::readSleb128(data, size, pos);
 }
 
 std::string bytesToHex(const uint8_t* data, size_t len) {
@@ -497,6 +485,127 @@ bool discoverMaliHalEntries(const Elf64Image& img, MaliHalDiscovery& out) {
         break;
     }
     return !out.vk_dispatch_entries.empty() || out.open_fn_rva != 0;
+}
+
+
+namespace {
+
+bool scanNoteBufferForBuildId(const uint8_t* buf, size_t len, std::string& out_hex) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    size_t off = 0;
+    while (off + sizeof(Elf64_Nhdr) <= len) {
+        Elf64_Nhdr nhdr{};
+        std::memcpy(&nhdr, buf + off, sizeof(nhdr));
+        off += sizeof(Elf64_Nhdr);
+        const size_t name_aligned = (static_cast<size_t>(nhdr.n_namesz) + 3U) & ~size_t{3U};
+        const size_t desc_aligned = (static_cast<size_t>(nhdr.n_descsz) + 3U) & ~size_t{3U};
+        if (name_aligned > len - off || desc_aligned > len - off - name_aligned) break;
+        if (nhdr.n_type == NT_GNU_BUILD_ID && nhdr.n_namesz == 4 &&
+            std::memcmp(buf + off, "GNU\0", 4) == 0 && nhdr.n_descsz > 0) {
+            out_hex.clear();
+            out_hex.reserve(static_cast<size_t>(nhdr.n_descsz) * 2U);
+            const uint8_t* desc = buf + off + name_aligned;
+            for (uint32_t i = 0; i < nhdr.n_descsz; ++i) {
+                out_hex.push_back(kHex[(desc[i] >> 4) & 0xFU]);
+                out_hex.push_back(kHex[desc[i] & 0xFU]);
+            }
+            return true;
+        }
+        off += name_aligned + desc_aligned;
+    }
+    return false;
+}
+
+} // namespace
+
+bool readGnuBuildIdFromMemory(std::span<const uint8_t> bytes, std::string& out_hex) {
+    out_hex.clear();
+    if (bytes.size() < sizeof(Elf64_Ehdr)) return false;
+    Elf64_Ehdr ehdr{};
+    std::memcpy(&ehdr, bytes.data(), sizeof(ehdr));
+    if (std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
+        ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr.e_ident[EI_DATA] != ELFDATA2LSB) {
+        return false;
+    }
+    if (ehdr.e_phoff > 0 && ehdr.e_phentsize >= sizeof(Elf64_Phdr)) {
+        for (uint16_t i = 0; i < ehdr.e_phnum; ++i) {
+            const uint64_t off = ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize;
+            if (off + sizeof(Elf64_Phdr) > bytes.size()) break;
+            Elf64_Phdr phdr{};
+            std::memcpy(&phdr, bytes.data() + off, sizeof(phdr));
+            if (phdr.p_type == PT_NOTE && phdr.p_filesz > 0 &&
+                phdr.p_offset <= bytes.size() && phdr.p_filesz <= bytes.size() - phdr.p_offset) {
+                if (scanNoteBufferForBuildId(bytes.data() + phdr.p_offset,
+                                             static_cast<size_t>(phdr.p_filesz), out_hex)) {
+                    return true;
+                }
+            }
+        }
+    }
+    if (ehdr.e_shoff > 0 && ehdr.e_shentsize >= sizeof(Elf64_Shdr)) {
+        for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+            const uint64_t off = ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize;
+            if (off + sizeof(Elf64_Shdr) > bytes.size()) break;
+            Elf64_Shdr shdr{};
+            std::memcpy(&shdr, bytes.data() + off, sizeof(shdr));
+            if (shdr.sh_type == SHT_NOTE && shdr.sh_size > 0 &&
+                shdr.sh_offset <= bytes.size() && shdr.sh_size <= bytes.size() - shdr.sh_offset) {
+                if (scanNoteBufferForBuildId(bytes.data() + shdr.sh_offset,
+                                             static_cast<size_t>(shdr.sh_size), out_hex)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool readGnuBuildIdFromFile(const std::string& path, std::string& out_hex) {
+    out_hex.clear();
+    if (path.empty()) return false;
+    std::ifstream f(path, std::ios::binary);
+    if (!f.is_open()) return false;
+    Elf64_Ehdr ehdr{};
+    if (!f.read(reinterpret_cast<char*>(&ehdr), sizeof(ehdr))) return false;
+    if (std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
+        ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr.e_ident[EI_DATA] != ELFDATA2LSB) {
+        return false;
+    }
+    if (ehdr.e_phoff > 0 && ehdr.e_phentsize >= sizeof(Elf64_Phdr)) {
+        for (uint16_t i = 0; i < ehdr.e_phnum; ++i) {
+            Elf64_Phdr phdr{};
+            f.seekg(static_cast<std::streamoff>(ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize));
+            if (!f.read(reinterpret_cast<char*>(&phdr), sizeof(phdr))) break;
+            if (phdr.p_type != PT_NOTE || phdr.p_filesz < sizeof(Elf64_Nhdr) || phdr.p_filesz > (1U << 20)) {
+                continue;
+            }
+            std::vector<uint8_t> note(static_cast<size_t>(phdr.p_filesz));
+            f.seekg(static_cast<std::streamoff>(phdr.p_offset));
+            if (f.read(reinterpret_cast<char*>(note.data()), static_cast<std::streamsize>(note.size())) &&
+                scanNoteBufferForBuildId(note.data(), note.size(), out_hex)) {
+                return true;
+            }
+        }
+    }
+    if (ehdr.e_shoff > 0 && ehdr.e_shentsize >= sizeof(Elf64_Shdr)) {
+        for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+            Elf64_Shdr shdr{};
+            f.seekg(static_cast<std::streamoff>(ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize));
+            if (!f.read(reinterpret_cast<char*>(&shdr), sizeof(shdr))) break;
+            if (shdr.sh_type != SHT_NOTE || shdr.sh_size < sizeof(Elf64_Nhdr) || shdr.sh_size > (1U << 20)) {
+                continue;
+            }
+            std::vector<uint8_t> note(static_cast<size_t>(shdr.sh_size));
+            f.seekg(static_cast<std::streamoff>(shdr.sh_offset));
+            if (f.read(reinterpret_cast<char*>(note.data()), static_cast<std::streamsize>(note.size())) &&
+                scanNoteBufferForBuildId(note.data(), note.size(), out_hex)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace mali_bionic::elf

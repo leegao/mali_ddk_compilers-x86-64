@@ -54,6 +54,7 @@ target_include_directories(bionic2llvm_core PUBLIC
 )
 target_link_libraries(bionic2llvm_core PUBLIC
     bionic2llvm_decoder
+    mali_elf_image
 )
 
 add_test(

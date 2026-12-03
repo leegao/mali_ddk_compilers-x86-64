@@ -7,7 +7,9 @@
 #   - `src/testing/lifting_conformance/` : Generic `bionic2llvm` vs `qemu-aarch64-static` differential harness
 
 add_subdirectory(aarch64_abi)
-add_subdirectory(common)
+if(NOT TARGET mali_elf_image)
+    add_subdirectory(common)
+endif()
 add_subdirectory(mali_trace)
 add_subdirectory(bionic_runtime)
 add_subdirectory(mali_ddk_discovery)

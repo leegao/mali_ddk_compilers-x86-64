@@ -1,5 +1,6 @@
 #include "guest_image_bootstrap.hpp"
 #include "aot_so_profiler.hpp"
+#include "leb128.hpp"
 #include "driver_image_locator.hpp"
 #include "mali_ddk_r54p3_bss_seed.hpp"
 #include "plt_dispatch_registry.hpp"
@@ -50,18 +51,8 @@ void sharedInitArraySigsegvHandler(int /*sig*/) {
     std::raise(SIGSEGV);
 }
 
-int64_t readSLEB128(const uint8_t *buf, size_t len, size_t &pos) {
-    int64_t res = 0;
-    int shift = 0;
-    uint8_t b = 0;
-    while (pos < len) {
-        b = buf[pos++];
-        res |= static_cast<int64_t>(b & 0x7FU) << shift;
-        shift += 7;
-        if ((b & 0x80U) == 0) break;
-    }
-    if (shift < 64 && (b & 0x40U)) res |= (~0LL << shift);
-    return res;
+inline int64_t readSLEB128(const uint8_t *buf, size_t len, size_t &pos) {
+    return mali_bionic::readSleb128(buf, len, pos);
 }
 
 } // namespace

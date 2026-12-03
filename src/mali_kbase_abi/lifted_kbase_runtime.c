@@ -13,6 +13,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <elf.h>
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
@@ -386,30 +387,44 @@ static void try_map_ko_image(struct MappedKoImage *img, const char *const *paths
         close(fd);
         if (m == MAP_FAILED) continue;
         const uint8_t *b = (const uint8_t *)m;
-        if (memcmp(b, "\x7f" "ELF", 4) != 0) { munmap(m, (size_t)st.st_size); continue; }
-        uint64_t e_shoff = 0; memcpy(&e_shoff, b + 40, 8);
-        uint16_t e_shentsize = 0; memcpy(&e_shentsize, b + 58, 2);
-        uint16_t e_shnum = 0; memcpy(&e_shnum, b + 60, 2);
-        uint16_t e_shstrndx = 0; memcpy(&e_shstrndx, b + 62, 2);
-        if (e_shoff + (uint64_t)e_shnum * e_shentsize > (uint64_t)st.st_size || e_shstrndx >= e_shnum) {
-            munmap(m, (size_t)st.st_size);
+        const size_t file_sz = (size_t)st.st_size;
+        if (file_sz < sizeof(Elf64_Ehdr)) { munmap(m, file_sz); continue; }
+        Elf64_Ehdr ehdr;
+        memcpy(&ehdr, b, sizeof(ehdr));
+        if (memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
+            ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+            ehdr.e_shentsize < sizeof(Elf64_Shdr) ||
+            ehdr.e_shnum == 0 ||
+            ehdr.e_shstrndx >= ehdr.e_shnum) {
+            munmap(m, file_sz);
             continue;
         }
-        uint64_t shstr_off = 0;
-        memcpy(&shstr_off, b + e_shoff + (size_t)e_shstrndx * e_shentsize + 24, 8);
-        const char *shstr = (const char *)(b + shstr_off);
-        for (uint16_t i = 0; i < e_shnum; ++i) {
-            const uint8_t *sh = b + e_shoff + (size_t)i * e_shentsize;
-            uint32_t sh_name = 0; memcpy(&sh_name, sh + 0, 4);
-            if (strcmp(shstr + sh_name, ".rodata") == 0) {
-                uint64_t ro_off = 0, ro_sz = 0;
-                memcpy(&ro_off, sh + 24, 8);
-                memcpy(&ro_sz, sh + 32, 8);
-                if (ro_off + ro_sz <= (uint64_t)st.st_size) {
+        const uint64_t sh_table_bytes = (uint64_t)ehdr.e_shnum * (uint64_t)ehdr.e_shentsize;
+        if (ehdr.e_shoff > file_sz || sh_table_bytes > file_sz - ehdr.e_shoff) {
+            munmap(m, file_sz);
+            continue;
+        }
+        Elf64_Shdr shstr_sh;
+        memcpy(&shstr_sh, b + ehdr.e_shoff + (size_t)ehdr.e_shstrndx * ehdr.e_shentsize, sizeof(shstr_sh));
+        if (shstr_sh.sh_offset > file_sz || shstr_sh.sh_size > file_sz - shstr_sh.sh_offset) {
+            munmap(m, file_sz);
+            continue;
+        }
+        const char *shstr = (const char *)(b + shstr_sh.sh_offset);
+        const size_t shstr_sz = (size_t)shstr_sh.sh_size;
+        for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+            Elf64_Shdr sh;
+            memcpy(&sh, b + ehdr.e_shoff + (size_t)i * ehdr.e_shentsize, sizeof(sh));
+            if (sh.sh_name >= shstr_sz) continue;
+            const char *sname = shstr + sh.sh_name;
+            const size_t max_nlen = shstr_sz - sh.sh_name;
+            if (memchr(sname, '\0', max_nlen) == NULL) continue;
+            if (strcmp(sname, ".rodata") == 0) {
+                if (sh.sh_offset <= file_sz && sh.sh_size <= file_sz - sh.sh_offset) {
                     img->map_base = b;
-                    img->map_size = (size_t)st.st_size;
-                    img->rodata_base = b + ro_off;
-                    img->rodata_size = (size_t)ro_sz;
+                    img->map_size = file_sz;
+                    img->rodata_base = b + sh.sh_offset;
+                    img->rodata_size = (size_t)sh.sh_size;
                     img->valid = true;
                 }
                 break;

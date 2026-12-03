@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "guest_memory_map.h"
+#include "leb128.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -247,17 +248,7 @@ inline void writeU64(std::vector<uint8_t> &buf, uint64_t off, uint64_t val) {
 }
 
 inline int64_t readSLEB128(const std::vector<uint8_t> &buf, size_t &pos) {
-    int64_t res = 0;
-    unsigned shift = 0;
-    while (true) {
-        uint8_t b = buf[pos++];
-        res |= static_cast<int64_t>(b & 0x7f) << shift;
-        shift += 7;
-        if ((b & 0x80) == 0) {
-            if (shift < 64 && (b & 0x40)) res |= -(1LL << shift);
-            return res;
-        }
-    }
+    return mali_bionic::readSleb128(buf.data(), buf.size(), pos);
 }
 
 inline std::pair<uint64_t, uint64_t> decodeBitMasks(unsigned sf, unsigned immN, unsigned imms, unsigned immr) {

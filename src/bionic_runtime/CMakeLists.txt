@@ -17,7 +17,7 @@ target_compile_options(mali_bionic_runtime PRIVATE -O2 -fPIC)
 target_include_directories(mali_bionic_runtime PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
-target_link_libraries(mali_bionic_runtime PUBLIC aarch64_abi pthread ${CMAKE_DL_LIBS})
+target_link_libraries(mali_bionic_runtime PUBLIC aarch64_abi mali_elf_image pthread ${CMAKE_DL_LIBS})
 
 add_executable(test_bionic_runtime_mt
     tests/test_bionic_runtime_mt.cpp
@@ -53,6 +53,6 @@ if(MALI_ENABLE_TSAN_RUNTIME_TEST)
         )
     target_compile_options(test_bionic_runtime_mt_tsan PRIVATE -O1 -g -fsanitize=thread)
     target_link_options(test_bionic_runtime_mt_tsan PRIVATE -fsanitize=thread)
-    target_link_libraries(test_bionic_runtime_mt_tsan PRIVATE aarch64_abi pthread ${CMAKE_DL_LIBS})
+    target_link_libraries(test_bionic_runtime_mt_tsan PRIVATE aarch64_abi mali_elf_image pthread ${CMAKE_DL_LIBS})
     add_test(NAME test_bionic_runtime_mt_tsan COMMAND test_bionic_runtime_mt_tsan)
 endif()

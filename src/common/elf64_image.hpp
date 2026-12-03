@@ -75,4 +75,8 @@ struct MaliHalDiscovery {
 // Vulkan ICD dispatch table without any LLVM dependency.
 bool discoverMaliHalEntries(const Elf64Image& img, MaliHalDiscovery& out);
 
+// Fast minimal-I/O ELF64 NT_GNU_BUILD_ID extractors (checks PT_NOTE, then SHT_NOTE).
+bool readGnuBuildIdFromMemory(std::span<const uint8_t> bytes, std::string& out_hex);
+bool readGnuBuildIdFromFile(const std::string& path, std::string& out_hex);
+
 } // namespace mali_bionic::elf

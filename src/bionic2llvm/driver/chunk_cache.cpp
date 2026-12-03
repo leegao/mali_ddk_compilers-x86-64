@@ -1,8 +1,8 @@
 #include "driver/chunk_cache.hpp"
+#include "elf64_image.hpp"
 
 #include <array>
 #include <cstring>
-#include <elf.h>
 #include <fcntl.h>
 #include <fstream>
 #include <sys/stat.h>
@@ -47,41 +47,9 @@ bool hashFileInto(llvm::SHA256& hasher, const std::string& path) {
 }
 
 std::string readElfGnuBuildId(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f.is_open()) return {};
-    Elf64_Ehdr ehdr{};
-    if (!f.read(reinterpret_cast<char*>(&ehdr), sizeof(ehdr))) return {};
-    if (std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
-        ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
-        ehdr.e_phentsize < sizeof(Elf64_Phdr) || ehdr.e_phnum == 0) {
-        return {};
-    }
-    for (uint16_t i = 0; i < ehdr.e_phnum; ++i) {
-        Elf64_Phdr phdr{};
-        f.seekg(static_cast<std::streamoff>(ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize));
-        if (!f.read(reinterpret_cast<char*>(&phdr), sizeof(phdr))) break;
-        if (phdr.p_type != PT_NOTE || phdr.p_filesz < sizeof(Elf64_Nhdr) || phdr.p_filesz > (1U << 20)) {
-            continue;
-        }
-        std::vector<uint8_t> note_buf(phdr.p_filesz);
-        f.seekg(static_cast<std::streamoff>(phdr.p_offset));
-        if (!f.read(reinterpret_cast<char*>(note_buf.data()), static_cast<std::streamsize>(note_buf.size()))) {
-            continue;
-        }
-        size_t off = 0;
-        while (off + sizeof(Elf64_Nhdr) <= note_buf.size()) {
-            Elf64_Nhdr nhdr{};
-            std::memcpy(&nhdr, note_buf.data() + off, sizeof(nhdr));
-            off += sizeof(Elf64_Nhdr);
-            const size_t name_aligned = (nhdr.n_namesz + 3U) & ~size_t{3U};
-            const size_t desc_aligned = (nhdr.n_descsz + 3U) & ~size_t{3U};
-            if (off + name_aligned + desc_aligned > note_buf.size()) break;
-            if (nhdr.n_type == NT_GNU_BUILD_ID && nhdr.n_namesz == 4 &&
-                std::memcmp(note_buf.data() + off, "GNU\0", 4) == 0 && nhdr.n_descsz > 0) {
-                return "buildid:" + bytesToHex(note_buf.data() + off + name_aligned, nhdr.n_descsz);
-            }
-            off += name_aligned + desc_aligned;
-        }
+    std::string hex;
+    if (mali_bionic::elf::readGnuBuildIdFromFile(path, hex) && !hex.empty()) {
+        return "buildid:" + hex;
     }
     return {};
 }
