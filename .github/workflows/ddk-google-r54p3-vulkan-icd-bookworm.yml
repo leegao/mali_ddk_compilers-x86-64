@@ -82,21 +82,17 @@ jobs:
     - name: Build dual-mode Vulkan ICDs & test suite
       run: |
         cmake --build build --target \
-          mali_r54p3_vulkan_icd_uapi \
           mali_r54p3_vulkan_icd_kbase_direct \
           mali_kbase_emu_stub \
           mali_jit \
           test_ddk_vulkan_icd \
           test_bionic_runtime_mt \
           -j "$(nproc)"
-        test -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so
         test -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
-        test -f build/src/ddk_vulkan_icd/vk_aot_uapi/r54p3_vk_uapi.o
         test -f build/src/ddk_vulkan_icd/vk_aot_direct/r54p3_vk_direct.o
 
     - name: Verify symbol hygiene & run ICD/Bionic tests
       run: |
-        ldd -r build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so
         ldd -r build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
         ./build/src/bionic_runtime/test_bionic_runtime_mt
         ./build/src/ddk_vulkan_icd/test_ddk_vulkan_icd
@@ -110,7 +106,6 @@ jobs:
         rm -rf stage "$OUT"
         mkdir -p "$STAGE" "$OUT"
 
-        cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so "$STAGE/"
         cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so "$STAGE/"
         cp build/src/ddk_vulkan_icd/libmali_kbase_emu_stub.so "$STAGE/"
         cp build/libmali_jit.so "$STAGE/"
@@ -124,15 +119,6 @@ jobs:
         cp ddk/libGLES_mali.so "$STAGE/"
         cp ddk/libc++_shared.so "$STAGE/"
 
-        cat > "$STAGE/mali_r54p3_icd_uapi.x86_64.json" <<'EOF'
-        {
-          "file_format_version": "1.0.0",
-          "ICD": {
-            "library_path": "./libmali_r54p3_vulkan_icd_uapi.so",
-            "api_version": "1.3.250"
-          }
-        }
-        EOF
         cat > "$STAGE/mali_r54p3_icd_kbase_direct.x86_64.json" <<'EOF'
         {
           "file_format_version": "1.0.0",
