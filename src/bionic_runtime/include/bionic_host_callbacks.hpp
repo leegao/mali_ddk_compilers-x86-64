@@ -11,8 +11,13 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
+
+extern "C" void mali_bionic_set_kbase_backend_ops(const MaliKbaseBackendOps *hooks);
 
 namespace mali_bionic {
+
+using UnifiedStubFn = void (*)(AOTCPUState*);
 
 struct BionicAllocatorOps {
     uint64_t (*alloc)(size_t size, size_t align) = nullptr;
@@ -36,10 +41,16 @@ inline BionicRuntimeBindings& runtimeBindingsStorage() {
 
 inline void bindRuntimeCallbacks(const BionicRuntimeBindings& bindings) {
     detail::runtimeBindingsStorage() = bindings;
+    if (bindings.kbase_ops != nullptr) {
+        mali_bionic_set_kbase_backend_ops(bindings.kbase_ops);
+    }
 }
 
 inline const BionicRuntimeBindings& currentRuntimeBindings() {
     return detail::runtimeBindingsStorage();
 }
+
+// Looks up a canonical Bionic libc PLT stub owned by bionic_libc_plt_dispatch.cpp.
+UnifiedStubFn lookupUnifiedLibcStub(std::string_view symbol);
 
 } // namespace mali_bionic

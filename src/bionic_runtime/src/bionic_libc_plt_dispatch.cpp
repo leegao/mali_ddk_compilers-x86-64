@@ -28,15 +28,50 @@
 
 extern "C" {
 
-/** Weak guest heap allocator hooks overridable by `ddk_compiler` or `ddk_vulkan_icd`. */
+/** Unified guest heap allocator hooks dispatching through BionicRuntimeBindings. */
 __attribute__((weak)) uint64_t __mali_guest_malloc(uint64_t size) {
-    void *p = std::calloc(1, size ? static_cast<size_t>(size) : 16U);
+    const size_t req = size ? static_cast<size_t>(size) : 16U;
+    const auto &ops = mali_bionic::currentRuntimeBindings().allocator;
+    if (ops.alloc) {
+        return ops.alloc(req, 16U);
+    }
+    void *p = std::calloc(1, req);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((weak)) uint64_t __mali_guest_calloc(uint64_t n, uint64_t size) {
+    const size_t cnt = n ? static_cast<size_t>(n) : 1U;
+    const size_t elem = size ? static_cast<size_t>(size) : 1U;
+    const size_t total = cnt * elem;
+    const auto &ops = mali_bionic::currentRuntimeBindings().allocator;
+    if (ops.alloc) {
+        uint64_t p = ops.alloc(total ? total : 16U, 16U);
+        if (p && total > 0) {
+            std::memset(reinterpret_cast<void *>(p), 0, total);
+        }
+        return p;
+    }
+    void *p = std::calloc(cnt, elem);
+    return reinterpret_cast<uint64_t>(p);
+}
+
+__attribute__((weak)) uint64_t __mali_guest_aligned_alloc(uint64_t size, uint64_t align) {
+    const size_t req = size ? static_cast<size_t>(size) : 16U;
+    const size_t a = align < sizeof(void *) ? sizeof(void *) : static_cast<size_t>(align);
+    const auto &ops = mali_bionic::currentRuntimeBindings().allocator;
+    if (ops.alloc) {
+        return ops.alloc(req, a);
+    }
+    void *p = nullptr;
+    if (posix_memalign(&p, a, req) == 0 && p) {
+        std::memset(p, 0, req);
+    }
     return reinterpret_cast<uint64_t>(p);
 }
 
 __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
+    const size_t req = size ? static_cast<size_t>(size) : 16U;
     if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
-        const size_t req = size ? static_cast<size_t>(size) : 16U;
         const size_t max_avail = static_cast<size_t>(mali_bionic::mem::kGuestPltBase - ptr);
         const size_t copy_len = req < max_avail ? req : max_avail;
         std::fprintf(stderr,
@@ -49,11 +84,20 @@ __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size)
         }
         return dst;
     }
-    void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
+    const auto &ops = mali_bionic::currentRuntimeBindings().allocator;
+    if (ops.realloc && (ptr == 0 || (ops.owns && ops.owns(ptr)))) {
+        return ops.realloc(ptr, req);
+    }
+    void *p = std::realloc(reinterpret_cast<void *>(ptr), req);
     return reinterpret_cast<uint64_t>(p);
 }
 
 __attribute__((weak)) void __mali_guest_free(uint64_t ptr) {
+    const auto &ops = mali_bionic::currentRuntimeBindings().allocator;
+    if (ops.owns && ops.free && ops.owns(ptr)) {
+        ops.free(ptr);
+        return;
+    }
     if (ptr >= 0x10000ULL && (ptr < mali_bionic::mem::kGuestDriverBase || ptr >= mali_bionic::mem::kGuestPltBase)) {
         std::free(reinterpret_cast<void *>(ptr));
     }
@@ -61,8 +105,10 @@ __attribute__((weak)) void __mali_guest_free(uint64_t ptr) {
 
 /** Optional guest callback dispatcher (used by `qsort`/`bsearch` comparators). */
 __attribute__((weak)) bool mali_bionic_invoke_guest_va(AOTCPUState *cpu, uint64_t target_va) {
-    (void)cpu;
-    (void)target_va;
+    const auto invoke = mali_bionic::currentRuntimeBindings().invoke_guest_va;
+    if (invoke) {
+        return invoke(cpu, target_va);
+    }
     return false;
 }
 
@@ -221,18 +267,11 @@ void stub_malloc(AOTCPUState *cpu) {
     cpu->x[0] = __mali_guest_malloc(cpu->x[0]);
 }
 void stub_aligned_new(AOTCPUState *cpu) {
-    size_t sz = static_cast<size_t>(cpu->x[0]);
-    size_t align = static_cast<size_t>(cpu->x[1]);
-    if (align < sizeof(void *)) align = sizeof(void *);
-    void *p = nullptr;
-    if (posix_memalign(&p, align, sz ? sz : 16U) == 0 && p) std::memset(p, 0, sz ? sz : 16U);
-    cpu->x[0] = reinterpret_cast<uint64_t>(p);
+    cpu->x[0] = __mali_guest_aligned_alloc(cpu->x[0], cpu->x[1]);
 }
 void stub_free(AOTCPUState *cpu) { __mali_guest_free(cpu->x[0]); }
 void stub_calloc(AOTCPUState *cpu) {
-    size_t n = static_cast<size_t>(cpu->x[0]);
-    size_t sz = static_cast<size_t>(cpu->x[1]);
-    cpu->x[0] = reinterpret_cast<uint64_t>(std::calloc(n ? n : 1U, sz ? sz : 1U));
+    cpu->x[0] = __mali_guest_calloc(cpu->x[0], cpu->x[1]);
 }
 void stub_realloc(AOTCPUState *cpu) { cpu->x[0] = __mali_guest_realloc(cpu->x[0], cpu->x[1]); }
 void stub_posix_memalign(AOTCPUState *cpu) {
@@ -993,6 +1032,13 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
 namespace mali_bionic {
 void registerUnifiedLibcStubsInto(BionicStubRegistry &reg) {
     registerUnifiedLibcStubs(reg);
+}
+
+UnifiedStubFn lookupUnifiedLibcStub(std::string_view symbol) {
+    static BionicStubRegistry s_registry;
+    static std::once_flag s_once;
+    std::call_once(s_once, []() { registerUnifiedLibcStubs(s_registry); });
+    return s_registry.lookupCustomFn(std::string(symbol));
 }
 } // namespace mali_bionic
 

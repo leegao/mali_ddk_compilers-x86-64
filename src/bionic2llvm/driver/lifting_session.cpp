@@ -4,12 +4,23 @@
 #include "lowering/bionic_llvm_passes.hpp"
 #include "lowering/lowering_pipeline.hpp"
 
+#include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
-#include <llvm-c/IRReader.h>
-#include <llvm-c/Target.h>
+#include <llvm/IR/Module.h>
+#include <llvm/TargetParser/Triple.h>
+
+#include <atomic>
 #include <cstdio>
 
 namespace mali_bionic::lifter {
+
+namespace {
+std::atomic<uint64_t> g_direct_module_lowerings{0};
+} // namespace
+
+uint64_t LiftingSession::directModuleLoweringsCount() {
+    return g_direct_module_lowerings.load(std::memory_order_relaxed);
+}
 
 LiftingSession::LiftingSession(LifterConfig cfg,
                                AArch64LifterPlugin* plugin,
@@ -83,6 +94,39 @@ int LiftingSession::lowerInMemoryModule(
     bool fast_jit,
     bool emit_bitcode,
     const std::unordered_set<std::string>* external_leaf_safe) const {
+    // Zero-serialization fast path: when the lifted functions retained their
+    // live llvm::Function bodies and no text-only IR constructs were emitted,
+    // verify and lower the live llvm::Module directly without textual `.ll`
+    // serialization or LLVMParseIRInContext.
+    if (lifted_mod.has_complete_llvm_module()) {
+        ensureLlvmTargetsInitialized();
+        llvm::Module& raw_mod = lifted_mod.raw_module();
+        if (!lifted_mod.target_triple.empty()) {
+            raw_mod.setTargetTriple(llvm::Triple(lifted_mod.target_triple));
+        }
+        if (!lifted_mod.data_layout.empty()) {
+            raw_mod.setDataLayout(lifted_mod.data_layout);
+        }
+        LLVMModuleRef mod_ref = llvm::wrap(&raw_mod);
+        char* verify_err = nullptr;
+        if (LLVMVerifyModule(mod_ref, LLVMReturnStatusAction, &verify_err) == 0) {
+            if (verify_err) LLVMDisposeMessage(verify_err);
+            lifted_mod.llvm_ir_consumed = true;
+            g_direct_module_lowerings.fetch_add(1, std::memory_order_relaxed);
+            return runLoweringAndCodegenOnModule(
+                mod_ref,
+                out_path,
+                emit_llvm,
+                run_o2,
+                dump_opt_ll_path,
+                fast_jit,
+                emit_bitcode,
+                external_leaf_safe,
+                plugin_);
+        }
+        if (verify_err) LLVMDisposeMessage(verify_err);
+    }
+
     const std::string ir_text = lifted_mod.serialize();
     LoweringOptions opts;
     opts.mode = LoweringMode::UserspaceBionicSo;

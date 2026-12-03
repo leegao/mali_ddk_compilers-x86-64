@@ -209,6 +209,9 @@ struct Module {
     bool uses_x86_pause = false;
     bool uses_x86_crc32 = false;
     bool uses_excl_monitor = false;
+    bool llvm_ir_complete = true;
+    bool llvm_body_retained = true;
+    bool llvm_ir_consumed = false;
     std::vector<std::string> extra_decls;
     std::vector<std::string> extra_attrs;
 
@@ -217,6 +220,12 @@ struct Module {
 
     llvm::LLVMContext& context() const;
     llvm::Module& raw_module() const;
+    bool has_complete_llvm_module() const {
+        return llvm_mod != nullptr && llvm_ir_complete && llvm_body_retained &&
+               !llvm_ir_consumed && !emit_debug_info &&
+               extra_raw_functions.empty() && external_guest_fns.empty() &&
+               !functions.empty();
+    }
     void init_runtime_declarations();
     bool is_aarch64_target() const;
     bool is_x86_64_target() const;

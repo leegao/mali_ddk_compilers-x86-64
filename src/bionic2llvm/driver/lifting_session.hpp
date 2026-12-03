@@ -65,6 +65,10 @@ public:
                             bool emit_bitcode = false,
                             const std::unordered_set<std::string>* external_leaf_safe = nullptr) const;
 
+    // Number of in-memory lowerings completed via the zero-serialization live
+    // llvm::Module fast path (process-wide monotonic counter for observability/tests).
+    static uint64_t directModuleLoweringsCount();
+
 private:
     LifterConfig cfg_;
     AArch64LifterPlugin* plugin_;

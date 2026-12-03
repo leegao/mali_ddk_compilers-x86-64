@@ -180,8 +180,77 @@ void testDirectVsTextLoweringEquivalence() {
 
 } // namespace
 
+void testRetainedLlvmModuleZeroParseFastPath() {
+    using namespace mali_bionic;
+    using namespace mali_bionic::lifter;
+
+    const std::vector<uint32_t> code = {
+        0xd10083ffU, 0xf9000be0U, 0xf9400be1U,
+        0x91001c20U, 0x910083ffU, 0xd65f03c0U,
+    };
+
+    class MemView final : public AArch64GuestImageView {
+    public:
+        explicit MemView(const std::vector<uint32_t>& insns) : insns_(insns) {}
+        uint32_t readInsn(uint64_t pc) const override {
+            size_t idx = static_cast<size_t>(pc / 4);
+            return idx < insns_.size() ? insns_[idx] : 0xd503201fU;
+        }
+        uint64_t getFuncExtent(uint64_t) const override { return insns_.size() * 4ULL; }
+        uint64_t findFuncStart(uint64_t) const override { return 0; }
+        std::string getFuncName(uint64_t) const override { return "retained_direct_fn"; }
+        std::vector<uint64_t> detectJumpTable(
+            uint64_t, uint64_t, uint64_t,
+            const std::vector<uint64_t>&,
+            const std::map<uint64_t, std::vector<uint64_t>>&) const override { return {}; }
+    private:
+        const std::vector<uint32_t>& insns_;
+    };
+
+    MemView view(code);
+    ForeignFunctionRegistry freg;
+    LifterConfig cfg;
+    cfg.prefix = "h5direct";
+    cfg.emit_debug_info = false;
+
+    AArch64ToLLVMIRLiftingPass lifter(view, cfg, freg, nullptr, false);
+    lifter.func_set.insert(0ULL);
+    Module mod("h5_retained_direct", "x86_64-pc-linux-gnu");
+    auto* fn = mod.create_function("h5direct_sub_00000000", 0ULL, code.size() * 4ULL);
+    lifter.liftFunction(0ULL, mod, fn);
+    lifter.populateModuleHeader(mod, {0ULL}, false);
+    AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(mod);
+    H5_CHECK(mod.has_complete_llvm_module());
+
+    const auto tmp = std::filesystem::temp_directory_path() / "bionic2llvm_v51_retained_direct";
+    std::filesystem::create_directories(tmp);
+    const auto direct_o = tmp / "direct.o";
+    const auto text_o = tmp / "text.o";
+
+    LiftingSession session(cfg, nullptr, nullDiagnosticSink());
+    const uint64_t before = LiftingSession::directModuleLoweringsCount();
+    H5_CHECK(session.lowerInMemoryModule(mod, direct_o.c_str(), false, true, nullptr, true) == 0);
+    const uint64_t after = LiftingSession::directModuleLoweringsCount();
+    H5_CHECK(after == before + 1);
+    H5_CHECK(!mod.has_complete_llvm_module()); // consumed; second call falls back cleanly
+
+    // Second call uses text fallback and produces byte-identical ELF object.
+    H5_CHECK(session.lowerInMemoryModule(mod, text_o.c_str(), false, true, nullptr, true) == 0);
+    H5_CHECK(LiftingSession::directModuleLoweringsCount() == after);
+
+    const std::string obj_direct = readFileBytes(direct_o);
+    const std::string obj_text = readFileBytes(text_o);
+    H5_CHECK(obj_direct.size() > 64);
+    H5_CHECK(obj_direct == obj_text);
+
+    std::filesystem::remove_all(tmp);
+    std::printf("[PASS] testRetainedLlvmModuleZeroParseFastPath (direct_hits=%llu, ELF=%zu B, byte-identical)\n",
+                static_cast<unsigned long long>(after), obj_direct.size());
+}
+
 int main() {
     testGuestStackAlignmentNewPM();
     testDirectVsTextLoweringEquivalence();
+    testRetainedLlvmModuleZeroParseFastPath();
     return 0;
 }

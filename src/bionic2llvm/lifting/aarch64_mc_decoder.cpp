@@ -19,7 +19,7 @@
 
 #include <cctype>
 #include <cstring>
-#include <stdexcept>
+#include <cstdio>
 
 namespace mali_bionic {
 
@@ -248,7 +248,9 @@ AArch64MCDecoder::AArch64MCDecoder() {
     std::string err;
     const llvm::Target *target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (!target) {
-        throw std::runtime_error("AArch64MCDecoder: lookupTarget failed: " + err);
+        init_error_ = "AArch64MCDecoder: lookupTarget failed: " + err;
+        std::fprintf(stderr, "[ERROR] %s\n", init_error_.c_str());
+        return;
     }
 
     mri_.reset(target->createMCRegInfo(triple_str));
@@ -264,11 +266,14 @@ AArch64MCDecoder::AArch64MCDecoder() {
     mia_.reset(target->createMCInstrAnalysis(mii_.get()));
 
     if (!mri_ || !mai_ || !sti_ || !mii_ || !ctx_ || !disasm_ || !mia_) {
-        throw std::runtime_error("AArch64MCDecoder: failed to initialize LLVM MCDisassembler stack");
+        init_error_ = "AArch64MCDecoder: failed to initialize LLVM MCDisassembler stack";
+        std::fprintf(stderr, "[ERROR] %s\n", init_error_.c_str());
+        return;
     }
 
     buildRegisterTable();
     buildOpcodeTable();
+    valid_ = true;
 }
 
 AArch64MCDecoder::~AArch64MCDecoder() = default;
@@ -379,6 +384,11 @@ std::string_view AArch64MCDecoder::opcodeName(unsigned mc_opcode) const {
 
 DecodedAArch64Insn AArch64MCDecoder::decode(uint64_t pc, uint32_t word) const {
     DecodedAArch64Insn out;
+    if (!valid_ || !disasm_) {
+        out.pc = pc;
+        out.raw_word = word;
+        return out;
+    }
     out.pc = pc;
     out.raw_word = word;
 

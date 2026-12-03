@@ -585,14 +585,11 @@ def generate_plt_thunks():
                 gi += 1
         if not ok:
             continue
+        if sym in {"malloc", "free", "calloc", "realloc", "strcpy", "strncpy", "snprintf", "vsnprintf", "write"}:
+            continue
 
         fn_name = f"__mali_plt_thunk_{sym}"
         out.append(f"static void {fn_name}(AOTCPUState* cpu) {{")
-        if sym == "free":
-            out.append("    if (guest_heap_owns(cpu->x[0])) {")
-            out.append("        guest_heap_free(cpu->x[0]);")
-            out.append("        return;")
-            out.append("    }")
         if not parsed_params and ret_kind == "void":
             out.append("    (void)cpu;")
         call_args = []

@@ -307,28 +307,23 @@ struct MaliAotGlobalRuntime {
         }
 
         {
-            uint64_t ps_addr = aot_get_kbase_page_shift_addr();
-            if (ps_addr >= IMAGE_BASE) {
-                *reinterpret_cast<uint32_t*>(ps_addr) = 12U;
-            }
-            if (ddk_prof.has_r54p3_icd_bss_init && mapper.base && mapper.image_size >= 0x03150000ULL) {
-                mali_bionic::MaliGpuDeviceProfile gpu_prof{};
-                gpu_prof.product_id = 0xB883U;
-                int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
-                if (mfd >= 0) {
-                    uint8_t tlv[2048]{};
-                    struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
-                        reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
-                    int sz = mali_kbase_emu_ioctl_direct(
-                        mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
-                    if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
-                        mali_bionic::parseGpuProductIdFromTlv(tlv, static_cast<size_t>(sz), gpu_prof.product_id);
-                    }
-                    mali_kbase_emu_close_direct(mfd);
-                }
-                gpu_prof.device_name = mali_bionic::gpuNameForProductId(gpu_prof.product_id);
-                mali_bionic::seedR54p3StaticBss(mapper.base, mapper.image_size, gpu_prof);
-            }
+            const auto* bss_layout = ddk_prof.has_r54p3_icd_bss_init
+                ? mali_bionic::GuestImageBootstrap::lookupDdkBssLayout("r54p3-")
+                : nullptr;
+            static const MaliKbaseBackendOps kCompilerKbaseOps = []() {
+                MaliKbaseBackendOps ops{};
+                ops.open_mali = [](const char* p, int flags, mode_t) {
+                    return mali_kbase_emu_open_direct(p, flags);
+                };
+                ops.close_mali = [](int fd) { return mali_kbase_emu_close_direct(fd); };
+                ops.ioctl_mali = [](int fd, unsigned long req, void* arg) {
+                    return mali_kbase_emu_ioctl_direct(fd, req, arg);
+                };
+                return ops;
+            }();
+            mali_bionic::GuestImageBootstrap::seedMaliStaticBss(
+                mapper.base, mapper.image_size, IMAGE_BASE,
+                aot_get_kbase_page_shift_addr(), bss_layout, &kCompilerKbaseOps, 0xB883U);
         }
 
         // Extract an embedded MBS2 template from the driver's .rodata for CMPBE OBJC packaging

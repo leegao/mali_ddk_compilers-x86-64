@@ -540,11 +540,11 @@ int mali_jit_compile_subgraph(
     cfg.prefix = "aot";
     cfg.plt_table_name = sess.plt_table_name;
     cfg.image_base = mali_bionic::mem::kGuestDriverBase;
-    cfg.is_jit_module = true;
-    cfg.aot_known_funcs = std::move(aot_known);
-
     bool inst_calls = env_cfg.instrument_calls;
     bool verbose = env_cfg.jit_verbose;
+    cfg.is_jit_module = true;
+    cfg.emit_debug_info = verbose && env_cfg.emit_debug_info;
+    cfg.aot_known_funcs = std::move(aot_known);
 
     // Partition batch_funcs across up to 8 parallel codegen slices for multi-core JIT speed
     size_t n_slices = 1;
@@ -566,7 +566,8 @@ int mali_jit_compile_subgraph(
         mali_bionic::lifter::LiftingSession lift_session(cfg);
         int slice_insns = 0;
         slice_mods[s] = lift_session.liftFunctionsToModule(
-            sess.loader, sub_funcs, batch_set, sess.plt_index_map, mod_name, inst_calls, &slice_insns);
+            sess.loader, sub_funcs, batch_set, sess.plt_index_map, mod_name, inst_calls, &slice_insns,
+            /*retain_llvm_body=*/true);
         slice_objs[s] = sess.cache_dir + "/" + mod_name + ".p" + std::to_string(::getpid()) + ".o";
         total_lifted_insns += slice_insns;
     }

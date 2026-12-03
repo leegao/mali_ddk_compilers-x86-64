@@ -15,6 +15,7 @@
 #include "llvm_backend.hpp"
 #include "lowering/aarch64_opt_passes.hpp"
 #include "lowering/bionic_llvm_passes.hpp"
+#include "lowering/lowering_pipeline.hpp"
 #include "mali_jit_api.h"
 
 #include <algorithm>
@@ -30,29 +31,24 @@
 #include <unordered_set>
 #include <vector>
 
-#include <llvm-c/BitReader.h>
-#include <llvm-c/BitWriter.h>
 #include <llvm-c/Disassembler.h>
-#include <llvm-c/Core.h>
-#include <llvm-c/IRReader.h>
-#include <llvm-c/Target.h>
-#include <llvm-c/TargetMachine.h>
-#include <llvm-c/Transforms/PassBuilder.h>
 
 namespace mali_bionic::lifter {
 
 namespace {
-void ensureX86TargetInitialized() {
-    static bool initialized = false;
-    if (!initialized) {
-        LLVMInitializeX86TargetInfo();
-        LLVMInitializeX86Target();
-        LLVMInitializeX86TargetMC();
-        LLVMInitializeX86AsmPrinter();
-        LLVMInitializeX86AsmParser();
-        initialized = true;
+
+std::unique_ptr<AArch64LifterPlugin> resolveLifterPlugin(
+    const std::string& plugin_name, const std::string& backend_mode = {}) {
+    const std::string requested = plugin_name.empty() ? "default" : plugin_name;
+    auto plugin = LifterPluginRegistry::instance().create(requested, backend_mode);
+    if (!plugin && requested != "default") {
+        std::fprintf(stderr, "WARNING: LifterPluginRegistry has no plugin '%s', falling back to 'default'\n",
+                     requested.c_str());
+        plugin = LifterPluginRegistry::instance().create("default", backend_mode);
     }
+    return plugin;
 }
+
 } // namespace
 
 int runCompileIrCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
@@ -83,7 +79,7 @@ int runJitFnCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
     return (n > 0) ? 0 : 1;
 }
 
-int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
+int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         const std::string& soPath = cli.input_path;
         uint64_t rva = cli.target_rva;
         const bool asmOnly = cli.asm_only;
@@ -97,9 +93,9 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
             rva -= mali_bionic::mem::kGuestDriverBase;
         }
 
-        auto vk_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
+        auto active_plugin = resolveLifterPlugin(cli.plugin_name, cli.backend_mode);
         ELF64LoaderAndCallGraphPass loader;
-        loader.domain_plugin = vk_plugin.get();
+        loader.domain_plugin = active_plugin.get();
         loader.closure_mode = "minimal";
         loader.closure_depth = 0;
         if (!loader.run(soPath, cfg.image_base, false)) return 1;
@@ -112,9 +108,7 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
         printf("=== bionic2llvm --dump-fn: %s (rva=0x%08" PRIx64 ", va=0x%" PRIx64 ", size=0x%" PRIx64 ") ===\n",
                sym_name.c_str(), faddr, cfg.image_base + faddr, fsize);
 
-        LLVMInitializeAArch64TargetInfo();
-        LLVMInitializeAArch64TargetMC();
-        LLVMInitializeAArch64Disassembler();
+        ensureLlvmTargetsInitialized();
         LLVMDisasmContextRef dc = LLVMCreateDisasm("aarch64-linux-gnu", nullptr, 0, nullptr, nullptr);
 
         std::map<std::string, size_t> plt_index_map;
@@ -143,24 +137,23 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 
         if (runOpt) {
             std::string raw_ir = M.serialize();
-            LLVMContextRef C = LLVMContextCreate();
-            LLVMMemoryBufferRef mb = LLVMCreateMemoryBufferWithMemoryRangeCopy(raw_ir.data(), raw_ir.size(), "dump_fn");
-            LLVMModuleRef LM = nullptr;
-            char *errMsg = nullptr;
-            if (LLVMParseIRInContext(C, mb, &LM, &errMsg) == 0) {
-                std::string tmpOut = "/tmp/bionic2llvm_dump_fn_opt.ll";
-                runLoweringAndCodegenOnModule(LM, tmpOut.c_str(), true, true, nullptr);
+            std::string tmpOut = "/tmp/bionic2llvm_dump_fn_opt.ll";
+            LoweringOptions opts;
+            opts.mode = LoweringMode::UserspaceBionicSo;
+            opts.emit_llvm = true;
+            opts.run_o2 = true;
+            opts.plugin = active_plugin.get();
+            LoweringResult lr = lowerIrTextToOutput(raw_ir, "dump_fn", tmpOut, opts, diag);
+            if (lr.ok) {
                 std::ifstream optf(tmpOut);
                 std::string line;
                 while (std::getline(optf, line)) printf("%s\n", line.c_str());
                 std::remove(tmpOut.c_str());
-                LLVMDisposeModule(LM);
             } else {
-                fprintf(stderr, "IR parse error: %s\n", errMsg ? errMsg : "unknown");
+                fprintf(stderr, "IR lowering error: %s\n", lr.error.c_str());
             }
-            LLVMContextDispose(C);
             if (dc) LLVMDisasmDispose(dc);
-            return 0;
+            return lr.ok ? 0 : 1;
         }
 
         for (const auto &bb : fn->blocks) {
@@ -194,9 +187,9 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 
 int runVerifyJtablesCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
         const std::string& soPath = cli.input_path;
-        auto vk_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
+        auto active_plugin = resolveLifterPlugin(cli.plugin_name, cli.backend_mode);
         ELF64LoaderAndCallGraphPass loader;
-        loader.domain_plugin = vk_plugin.get();
+        loader.domain_plugin = active_plugin.get();
         loader.closure_mode = cli.closure_mode.empty() ? "minimal" : cli.closure_mode;
         loader.closure_depth = (cli.closure_depth >= 0) ? cli.closure_depth : 2;
         if (!cli.seed_file.empty()) loader.seed_file = cli.seed_file;
@@ -227,7 +220,7 @@ int runVerifyJtablesCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 }
 
 int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
-    ensureX86TargetInitialized();
+    ensureLlvmTargetsInitialized();
     const std::string& manifestPath = cli.input_path;
     const std::string& objPath = cli.output_path;
     const LifterConfig env_cfg = LifterConfig::fromEnvironment();
@@ -322,42 +315,19 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         pid_t pid = fork();
         if (pid < 0) { std::perror("fork"); rc = 1; break; }
         if (pid == 0) {
-            LLVMMemoryBufferRef memBuf = nullptr;
-            char* errMsg = nullptr;
-            if (LLVMCreateMemoryBufferWithContentsOfFile(llPath.c_str(), &memBuf, &errMsg) != 0) {
-                std::fprintf(stderr, "Error reading %s: %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
-                _exit(1);
-            }
-            LLVMContextRef C = LLVMContextCreate();
-            LLVMModuleRef M = nullptr;
-            const bool isBitcode = (llPath.size() >= 3 && llPath.compare(llPath.size() - 3, 3, ".bc") == 0);
-            if (isBitcode) {
-                if (LLVMParseBitcodeInContext2(C, memBuf, &M) != 0) {
-                    std::fprintf(stderr, "LLVM Bitcode Parse Error (%s)\n", llPath.c_str());
-                    LLVMDisposeMemoryBuffer(memBuf);
-                    LLVMContextDispose(C);
-                    _exit(1);
-                }
-                LLVMDisposeMemoryBuffer(memBuf);
-            } else {
-                if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-                    std::fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
-                    LLVMContextDispose(C);
-                    _exit(1);
-                }
-            }
             std::string emitTarget = cache.enabled()
                                          ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
                                          : chunkObj;
-            auto vk_lower_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
-            LiftingSession session(env_cfg, vk_lower_plugin.get(), diag);
-            int crc = session.lowerAndEmitModule(
-                M, emitTarget.c_str(), false, true,
-                keep_ll ? chunkOpt.c_str() : nullptr,
-                false, false,
-                externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
-            LLVMDisposeModule(M);
-            LLVMContextDispose(C);
+            auto lower_plugin = resolveLifterPlugin(cli.plugin_name, cli.backend_mode);
+            LoweringOptions opts;
+            opts.mode = LoweringMode::UserspaceBionicSo;
+            opts.emit_llvm = false;
+            opts.run_o2 = true;
+            if (keep_ll) opts.dump_opt_ll_path = chunkOpt;
+            opts.external_leaf_safe = externalLeafSafe.empty() ? nullptr : &externalLeafSafe;
+            opts.plugin = lower_plugin.get();
+            LoweringResult lr = lowerIrFileToOutput(llPath, emitTarget, opts, diag);
+            int crc = lr.ok ? 0 : 1;
             if (crc == 0 && cache.enabled()) {
                 if (std::rename(emitTarget.c_str(), cacheFinalObj.c_str()) != 0) {
                     std::perror("rename chunk cache obj");
@@ -397,8 +367,8 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
     return 0;
 }
 
-int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
-    ensureX86TargetInitialized();
+int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
+    ensureLlvmTargetsInitialized();
     const bool is_libcpp = (cli.command == AotCliConfig::Command::LiftLibcpp);
     LifterConfig cfg;
     cfg.is_libcpp = is_libcpp;
@@ -436,9 +406,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
             cfg.extra_seed_symbols = active_plugin->domainExtraSeedSymbols();
             cfg.extra_wrapper_symbols = cfg.extra_seed_symbols;
             cfg.ctx_malloc_probe_symbol = active_plugin->domainCtxMallocProbeSymbol();
-            if (plugin_name == "ddk_vulkan_icd") {
-                cfg.plt_symbol_overrides = active_plugin->domainPltOverrides();
-            }
+            cfg.plt_symbol_overrides = active_plugin->domainPltOverrides();
         }
     }
 
@@ -615,36 +583,17 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
                 obj   = outDir + "/" + cfg.prefix + "_" + tag + ".o";
             };
 
-            auto compile_chunk = [&](const std::string &tag, const std::string &chunkUnopt,
+            auto compile_chunk = [&](const std::string & /*tag*/, const std::string &chunkUnopt,
                                      const std::string &chunkOpt, const std::string &chunkObj) -> int {
-                LLVMMemoryBufferRef memBuf = nullptr;
-                char *errMsg = nullptr;
-                if (LLVMCreateMemoryBufferWithContentsOfFile(chunkUnopt.c_str(), &memBuf, &errMsg) != 0) {
-                    fprintf(stderr, "Error reading %s: %s\n", chunkUnopt.c_str(), errMsg ? errMsg : "unknown");
-                    return 1;
-                }
-
-                LLVMContextRef C = LLVMContextCreate();
-                LLVMModuleRef M = nullptr;
-                if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-                    fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", tag.c_str(), errMsg ? errMsg : "unknown");
-                    LLVMContextDispose(C);
-                    return 1;
-                }
-                auto vk_lower_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
-                int crc = runLoweringAndCodegenOnModule(
-                    M,
-                    chunkObj.c_str(),
-                    false,
-                    true,
-                    keep_ll ? chunkOpt.c_str() : nullptr,
-                    false,
-                    false,
-                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe,
-                    vk_lower_plugin.get());
-                LLVMDisposeModule(M);
-                LLVMContextDispose(C);
-                return crc;
+                LoweringOptions opts;
+                opts.mode = LoweringMode::UserspaceBionicSo;
+                opts.emit_llvm = false;
+                opts.run_o2 = true;
+                if (keep_ll) opts.dump_opt_ll_path = chunkOpt;
+                opts.external_leaf_safe = externalLeafSafe.empty() ? nullptr : &externalLeafSafe;
+                opts.plugin = active_plugin.get();
+                LoweringResult lr = lowerIrFileToOutput(chunkUnopt, chunkObj, opts, diag);
+                return lr.ok ? 0 : 1;
             };
 
             // Lift one slice of the closure and emit its chunks. Returns 0 on
@@ -666,7 +615,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
                         const bool useDirectInMem = (cli.direct_llvm_lowering || cfg.direct_llvm_lowering) &&
                                                     !emitLlOnly && !emitBcOnly && !keep_ll;
                         if (useDirectInMem) {
-                            LiftingSession direct_session(cfg);
+                            LiftingSession direct_session(cfg, active_plugin.get(), diag);
                             int drc = direct_session.lowerInMemoryModule(
                                 const_cast<mali_bionic::lifter::Module &>(mod),
                                 chunkObj.c_str(), /*emit_llvm=*/false, cli.run_o2,
@@ -695,28 +644,11 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 
                         if (emitBcOnly) {
                             std::string chunkBc = outDir + "/" + cfg.prefix + "_" + tag + "_unopt.bc";
-                            LLVMMemoryBufferRef memBuf = nullptr;
-                            char *errMsg = nullptr;
-                            if (LLVMCreateMemoryBufferWithContentsOfFile(chunkUnopt.c_str(), &memBuf, &errMsg) != 0) {
-                                fprintf(stderr, "Error reading %s for bitcode: %s\n", chunkUnopt.c_str(), errMsg ? errMsg : "unknown");
-                                if (errMsg) LLVMDisposeMessage(errMsg);
-                                wrc = 1;
-                                return;
-                            }
-                            LLVMContextRef C = LLVMContextCreate();
-                            LLVMModuleRef M = nullptr;
-                            if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-                                fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", tag.c_str(), errMsg ? errMsg : "unknown");
-                                if (errMsg) LLVMDisposeMessage(errMsg);
-                                LLVMContextDispose(C);
-                                wrc = 1;
-                                return;
-                            }
-                            int bwrc = LLVMWriteBitcodeToFile(M, chunkBc.c_str());
-                            LLVMDisposeModule(M);
-                            LLVMContextDispose(C);
-                            if (bwrc != 0) {
-                                fprintf(stderr, "Error writing bitcode %s\n", chunkBc.c_str());
+                            LoweringOptions bc_opts;
+                            bc_opts.mode = LoweringMode::BitcodeOnly;
+                            bc_opts.out_bc_path = chunkBc;
+                            LoweringResult lr = lowerIrFileToOutput(chunkUnopt, chunkBc, bc_opts, diag);
+                            if (!lr.ok) {
                                 wrc = 1;
                                 return;
                             }
@@ -853,27 +785,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 }
 
 int runLowerSingleFileCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
-    ensureX86TargetInitialized();
-    LLVMContextRef C = LLVMContextCreate();
-    LLVMMemoryBufferRef memBuf = nullptr;
-    char* errMsg = nullptr;
-    if (LLVMCreateMemoryBufferWithContentsOfFile(cli.input_path.c_str(), &memBuf, &errMsg) != 0) {
-        emitDiagf(diag, DiagLevel::Error, "lower-file", "Error reading %s: %s",
-                  cli.input_path.c_str(), errMsg ? errMsg : "unknown");
-        return 1;
-    }
-    LLVMModuleRef M = nullptr;
-    if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-        emitDiagf(diag, DiagLevel::Error, "lower-file", "LLVM IR Parse Error: %s",
-                  errMsg ? errMsg : "unknown");
-        LLVMContextDispose(C);
-        return 1;
-    }
-    LiftingSession session(LifterConfig::fromEnvironment(), nullptr, diag);
-    int rc = session.lowerAndEmitModule(M, cli.output_path.c_str(), cli.emit_llvm, cli.run_o2);
-    LLVMDisposeModule(M);
-    LLVMContextDispose(C);
-    return rc;
+    LoweringOptions opts;
+    opts.mode = LoweringMode::UserspaceBionicSo;
+    opts.emit_llvm = cli.emit_llvm;
+    opts.run_o2 = cli.run_o2;
+    LoweringResult lr = lowerIrFileToOutput(cli.input_path, cli.output_path, opts, diag);
+    return lr.ok ? 0 : 1;
 }
 
 } // namespace mali_bionic::lifter

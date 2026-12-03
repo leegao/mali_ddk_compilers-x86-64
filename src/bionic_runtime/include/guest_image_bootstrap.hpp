@@ -9,6 +9,9 @@
 #include <vector>
 
 #include "aot_cpu_state.h"
+#include "mali_kbase_backend_abi.h"
+
+#include <unordered_map>
 
 namespace mali_bionic {
 
@@ -111,6 +114,32 @@ public:
      * `MALI_AOT_TRACE_INIT_ARRAY`, and unwinding `aot_so_profiler` on skipped entries.
      */
     static InitArrayRunResult runGuardedInitArray(AOTCPUState &cpu, const InitArrayRunConfig &cfg);
+
+    /**
+     * Seeds `kbase_page_shift` (= 12), queries `KBASE_IOCTL_GET_GPUPROPS` via
+     * `kbase_ops` (if provided) to resolve the Mali GPU product ID, and
+     * initializes the DDK static BSS pointers via `seedR54p3StaticBss`.
+     */
+    static bool seedMaliStaticBss(uint8_t *img_base,
+                                  size_t img_sz,
+                                  uint64_t image_base_va,
+                                  uint64_t page_shift_va,
+                                  const MaliDdkBssLayout *layout,
+                                  const MaliKbaseBackendOps *kbase_ops,
+                                  uint32_t default_product_id = 0xB883U);
+
+    /**
+     * Binds `slot_names[0..slot_count)` into `PltDispatchRegistry::global()`
+     * and populates `out_table[i]` from `symbol_map` (falling back to
+     * `unhandled_defaults[i]` when present).
+     */
+    using PltSlotFn = void (*)(AOTCPUState *);
+    static size_t populatePltSlotTable(const char *const *slot_names,
+                                       size_t slot_count,
+                                       const std::unordered_map<std::string, PltSlotFn> &symbol_map,
+                                       PltSlotFn *out_table,
+                                       const PltSlotFn *unhandled_defaults = nullptr,
+                                       std::unordered_map<std::string, uint64_t> *out_index_by_name = nullptr);
 
     /** Returns pointer to the shared `DT_INIT_ARRAY` SIGSEGV guard flag. */
     static volatile sig_atomic_t *initArrayGuardFlag();

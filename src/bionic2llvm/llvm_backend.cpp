@@ -22,7 +22,6 @@
 #include <fstream>
 #include <mutex>
 #include <sstream>
-#include <stdexcept>
 
 
 #if defined(__GLIBC__) && (__GLIBC__ == 2 && __GLIBC_MINOR__ < 38)
@@ -67,7 +66,8 @@ bool LibLLVM::process_ir(const std::string& ir_text, const std::string& module_i
                          const std::string& out_bc_path,
                          const std::string& out_obj_path,
                          const std::string& target_triple,
-                         const std::string& cpu_arch) const {
+                         const std::string& cpu_arch,
+                         std::string* out_error) const {
     mali_bionic::lifter::LoweringOptions opts;
     opts.mode = mali_bionic::lifter::LoweringMode::KernelModuleKo;
     opts.target_triple = target_triple;
@@ -80,7 +80,9 @@ bool LibLLVM::process_ir(const std::string& ir_text, const std::string& module_i
     auto res = mali_bionic::lifter::lowerIrTextToOutput(
         ir_text, module_id, out_obj_path, opts, mali_bionic::lifter::nullDiagnosticSink());
     if (!res.ok) {
-        throw std::runtime_error(res.error);
+        if (out_error) *out_error = res.error;
+        std::fprintf(stderr, "[LibLLVM::process_ir] %s\n", res.error.c_str());
+        return false;
     }
     if (out_optimized_ll) {
         *out_optimized_ll = std::move(res.optimized_ll);

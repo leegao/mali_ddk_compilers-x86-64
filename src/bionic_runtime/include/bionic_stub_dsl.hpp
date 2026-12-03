@@ -100,6 +100,15 @@ public:
         }
     }
 
+    CustomStubFn lookupCustomFn(const std::string &sym) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        auto it = entries_.find(sym);
+        if (it == entries_.end() || it->second->spec.kind != StubKind::Custom) {
+            return nullptr;
+        }
+        return it->second->spec.custom_fn;
+    }
+
     bool dispatch(const std::string &sym, AOTCPUState *cpu) const {
         const Entry *entry = nullptr;
         {

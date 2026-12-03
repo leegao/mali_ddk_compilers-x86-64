@@ -14,6 +14,7 @@ namespace mali_bionic::lifter {
 enum class LoweringMode {
     UserspaceBionicSo,
     KernelModuleKo,
+    BitcodeOnly,
 };
 
 struct LoweringOptions {
@@ -43,10 +44,17 @@ struct LoweringResult {
 void ensureLlvmTargetsInitialized();
 
 // Parses textual LLVM IR into a fresh RAII LLVMContext/LLVMModule, executes the
-// configured UserspaceBionicSo or KernelModuleKo optimization/codegen pipeline,
-// and disposes all LLVM C-API resources deterministically on every exit path.
+// configured UserspaceBionicSo, KernelModuleKo, or BitcodeOnly pipeline, and
+// disposes all LLVM C-API resources deterministically on every exit path.
 LoweringResult lowerIrTextToOutput(std::string_view ir_text,
                                    std::string_view module_name,
+                                   const std::string& out_path,
+                                   const LoweringOptions& opts,
+                                   DiagnosticSink& diag = defaultStderrSink());
+
+// Reads an on-disk `.ll` (textual IR) or `.bc` (LLVM bitcode) file into a fresh
+// RAII LLVMContext/LLVMModule and runs the configured lowering pipeline.
+LoweringResult lowerIrFileToOutput(const std::string& in_path,
                                    const std::string& out_path,
                                    const LoweringOptions& opts,
                                    DiagnosticSink& diag = defaultStderrSink());

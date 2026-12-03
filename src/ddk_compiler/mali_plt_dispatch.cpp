@@ -2,6 +2,8 @@
 #include "mali_icd_internal.h"
 #include "guest_memory_map.h"
 #include "mali_bionic_runtime_abi.h"
+#include "bionic_host_callbacks.hpp"
+#include "guest_image_bootstrap.hpp"
 #include "plt_dispatch_registry.hpp"
 #include "generated/mali_plt_thunks_autogen.h"
 
@@ -314,13 +316,7 @@ static void thunk_munmap(AOTCPUState* cpu) {
 static void thunk_read(AOTCPUState* cpu) {
     cpu->x[0] = static_cast<uint64_t>(bionic_mali_read_stub(cpu->x[0], cpu->x[1], cpu->x[2]));
 }
-static void thunk_write(AOTCPUState* cpu) {
-    int fd = static_cast<int>(static_cast<int32_t>(cpu->x[0]));
-    const void* buf = reinterpret_cast<const void*>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t cnt = static_cast<size_t>(cpu->x[2]);
-    ssize_t r = ::write(fd, buf, cnt);
-    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
+// write/__write_chk are owned by bionic_libc_plt_dispatch.cpp.
 static void thunk_poll(AOTCPUState* cpu) {
     cpu->x[0] = static_cast<uint64_t>(bionic_mali_poll_stub(cpu->x[0], cpu->x[1], cpu->x[2]));
 }
@@ -362,17 +358,7 @@ static void thunk_strchr(AOTCPUState* cpu) {
                                             static_cast<int>(cpu->x[1])));
     cpu->x[0] = reinterpret_cast<uint64_t>(r);
 }
-static void thunk_strcpy(AOTCPUState* cpu) {
-    char* r = std::strcpy(reinterpret_cast<char*>(cpu->x[0]),
-                          reinterpret_cast<const char*>(cpu->x[1]));
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void thunk_strncpy(AOTCPUState* cpu) {
-    char* r = std::strncpy(reinterpret_cast<char*>(cpu->x[0]),
-                           reinterpret_cast<const char*>(cpu->x[1]),
-                           static_cast<size_t>(cpu->x[2]));
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
+// strcpy/strncpy are owned by bionic_libc_plt_dispatch.cpp.
 static void thunk_strncat(AOTCPUState* cpu) {
     char* r = std::strncat(reinterpret_cast<char*>(cpu->x[0]),
                            reinterpret_cast<const char*>(cpu->x[1]),
@@ -454,25 +440,11 @@ static int format_aapcs64_va(char* dst, size_t n, const char* fmt, const uint64_
     return static_cast<int>(out.size());
 }
 
-static void thunk_snprintf(AOTCPUState* cpu) {
-    char* dst = reinterpret_cast<char*>(static_cast<uintptr_t>(cpu->x[0]));
-    size_t n = static_cast<size_t>(cpu->x[1]);
-    const char* fmt = reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[2]));
-    int r = format_aapcs64_va(dst, n, fmt, cpu->x, 3);
-    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void thunk_sprintf(AOTCPUState* cpu) {
     char* dst = reinterpret_cast<char*>(static_cast<uintptr_t>(cpu->x[0]));
     const char* fmt = reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[1]));
     int r = format_aapcs64_va(dst, 65536, fmt, cpu->x, 2);
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
-static void thunk_vsnprintf(AOTCPUState* cpu) {
-    cpu->x[0] = static_cast<uint64_t>(bionic_aapcs64_vsnprintf_bridge(cpu->x[0], cpu->x[1], cpu->x[2], cpu->x[3]));
-}
-static void thunk_vsnprintf_chk(AOTCPUState* cpu) {
-    // __vsnprintf_chk(s, maxlen, flag, slen, format, ap) -> x0, x1, x4, x5
-    cpu->x[0] = static_cast<uint64_t>(bionic_aapcs64_vsnprintf_bridge(cpu->x[0], cpu->x[1], cpu->x[4], cpu->x[5]));
 }
 static void thunk_fprintf(AOTCPUState* cpu) {
     FILE* fp = reinterpret_cast<FILE*>(static_cast<uintptr_t>(cpu->x[0]));
@@ -965,8 +937,6 @@ static constexpr LibcppDataExportDesc kLibcppDataExports[] = {
 struct CustomPltDesc { const char* name; MaliPltFn fn; };
 static constexpr CustomPltDesc kCustomThunks[] = {
     {"openat", &thunk_openat},
-    {"write", &thunk_write},
-    {"__write_chk", &thunk_write},
     {"ppoll", &thunk_ppoll},
     {"__ppoll_chk", &thunk_ppoll},
     {"fcntl", &thunk_fcntl},
@@ -976,17 +946,9 @@ static constexpr CustomPltDesc kCustomThunks[] = {
     {"__memchr_chk", &thunk_memchr},
     {"strchr", &thunk_strchr},
     {"__strchr_chk", &thunk_strchr},
-    {"strcpy", &thunk_strcpy},
-    {"__strcpy_chk", &thunk_strcpy},
-    {"strncpy", &thunk_strncpy},
-    {"__strncpy_chk", &thunk_strncpy},
-    {"__strncpy_chk2", &thunk_strncpy},
     {"strncat", &thunk_strncat},
     {"__strncat_chk", &thunk_strncat},
-    {"snprintf", &thunk_snprintf},
     {"sprintf", &thunk_sprintf},
-    {"vsnprintf", &thunk_vsnprintf},
-    {"__vsnprintf_chk", &thunk_vsnprintf_chk},
     {"fprintf", &thunk_fprintf},
     {"printf", &thunk_printf},
     {"vfprintf", &thunk_vfprintf},
@@ -1084,12 +1046,45 @@ static inline void register_libcpp_symbol(
 void mali_init_plt_tables() {
     std::call_once(g_plt_init_once, []() {
         mali_bionic_set_guest_dispatcher(&aot_indirect_dispatch);
+        {
+            ::mali_bionic::BionicRuntimeBindings bindings{};
+            bindings.allocator.alloc = [](size_t size, size_t align) -> uint64_t {
+                return guest_heap_alloc(size, align);
+            };
+            bindings.allocator.realloc = [](uint64_t ptr, size_t size) -> uint64_t {
+                return guest_heap_realloc(ptr, size);
+            };
+            bindings.allocator.free = [](uint64_t ptr) {
+                guest_heap_free(ptr);
+            };
+            bindings.allocator.owns = [](uint64_t ptr) -> bool {
+                return guest_heap_owns(ptr);
+            };
+            bindings.invoke_guest_va = [](AOTCPUState* cpu, uint64_t target_va) -> bool {
+                aot_indirect_dispatch(cpu, target_va);
+                return true;
+            };
+            ::mali_bionic::bindRuntimeCallbacks(bindings);
+        }
         std::unordered_map<std::string, MaliPltFn> reg;
 
-        // 1. Auto-generated C/POSIX/libm + redirect/noop/alias thunks
+        // Auto-generated C/POSIX/libm + redirect/noop/alias thunks
         mali_register_autogen_plt_thunks(reg);
 
-        // 2. Lifted libc++_shared.so exported functions & data (St6__ndk1 + St3__1)
+        // Unified Bionic libc stubs owned by bionic_libc_plt_dispatch.cpp
+        static constexpr const char* kUnifiedLibcSyms[] = {
+            "malloc", "free", "calloc", "realloc",
+            "strcpy", "__strcpy_chk", "strncpy", "__strncpy_chk", "__strncpy_chk2",
+            "snprintf", "__snprintf_chk", "vsnprintf", "__vsnprintf_chk",
+            "write", "__write_chk",
+        };
+        for (const char* sym : kUnifiedLibcSyms) {
+            if (auto fn = ::mali_bionic::lookupUnifiedLibcStub(sym)) {
+                reg[sym] = fn;
+            }
+        }
+
+        // Lifted libc++_shared.so exported functions & data (St6__ndk1 + St3__1)
         for (const auto& e : kLibcppFuncExports) {
             register_libcpp_symbol(e.sym, e.rva, e.fn, &reg, g_libcpp_func_rvas);
         }
@@ -1097,7 +1092,7 @@ void mali_init_plt_tables() {
             register_libcpp_symbol(e.sym, e.rva, nullptr, nullptr, g_libcpp_data_rvas);
         }
 
-        // 3. Custom Mali/Bionic/POSIX/variadic/pthread/sem/WSI overrides
+        // Custom Mali/Bionic/POSIX/variadic/pthread/sem/WSI overrides
         for (const auto& e : kCustomThunks) {
             reg[e.name] = e.fn;
         }
@@ -1106,13 +1101,10 @@ void mali_init_plt_tables() {
         (void)thunk_fstat; (void)thunk_access; (void)thunk_pthread_noop0;
         (void)thunk_noop0; (void)thunk_enosys;
 
-        // 4. Populate canonical g_aot_plt_table via PltDispatchRegistry & g_libcpp_plt_table
-        ::mali_bionic::PltDispatchRegistry::global().bindSlotNames(kMaliPltNames, MALI_PLT_TABLE_COUNT);
-        for (int i = 0; i < MALI_PLT_TABLE_COUNT; ++i) {
-            g_aot_plt_index_by_name[kMaliPltNames[i]] = static_cast<uint64_t>(i);
-            auto it = reg.find(kMaliPltNames[i]);
-            g_aot_plt_table[i] = (it != reg.end()) ? it->second : kUnhandledAotPltDefaults[i];
-        }
+        // Populate canonical g_aot_plt_table via shared GuestImageBootstrap helper
+        ::mali_bionic::GuestImageBootstrap::populatePltSlotTable(
+            kMaliPltNames, MALI_PLT_TABLE_COUNT, reg,
+            g_aot_plt_table, kUnhandledAotPltDefaults, &g_aot_plt_index_by_name);
         for (int i = 0; i < LIBCPP_PLT_TABLE_COUNT; ++i) {
             auto it = reg.find(kLibcppPltNames[i]);
             if (it != reg.end()) {
@@ -1135,16 +1127,15 @@ void mali_init_plt_tables() {
 
 static constexpr uint64_t SYNTH_GLOB_VA_BASE = 0x600010000ULL;
 
-static void thunk_glob_free(AOTCPUState* cpu) {
-    if (guest_heap_owns(cpu->x[0])) guest_heap_free(cpu->x[0]);
+static void thunk_glob_unified_libc(const char* sym, AOTCPUState* cpu) {
+    if (auto fn = ::mali_bionic::lookupUnifiedLibcStub(sym)) {
+        fn(cpu);
+    }
 }
-static void thunk_glob_malloc(AOTCPUState* cpu) { cpu->x[0] = guest_heap_alloc(static_cast<size_t>(cpu->x[0])); }
-static void thunk_glob_calloc(AOTCPUState* cpu) {
-    cpu->x[0] = guest_heap_calloc(static_cast<size_t>(cpu->x[0]), static_cast<size_t>(cpu->x[1]));
-}
-static void thunk_glob_realloc(AOTCPUState* cpu) {
-    cpu->x[0] = guest_heap_realloc(cpu->x[0], static_cast<size_t>(cpu->x[1]));
-}
+static void thunk_glob_free_unified(AOTCPUState* cpu) { thunk_glob_unified_libc("free", cpu); }
+static void thunk_glob_malloc_unified(AOTCPUState* cpu) { thunk_glob_unified_libc("malloc", cpu); }
+static void thunk_glob_calloc_unified(AOTCPUState* cpu) { thunk_glob_unified_libc("calloc", cpu); }
+static void thunk_glob_realloc_unified(AOTCPUState* cpu) { thunk_glob_unified_libc("realloc", cpu); }
 
 template <double (*Fn)(double)>
 static void thunk_libm_d1(AOTCPUState* cpu) {
@@ -1160,10 +1151,10 @@ static void thunk_libm_d2(AOTCPUState* cpu) {
 
 struct SynthGlobEntry { const char* name; MaliPltFn fn; };
 static const SynthGlobEntry kSynthGlobEntries[] = {
-    {"free", &thunk_glob_free},
-    {"malloc", &thunk_glob_malloc},
-    {"calloc", &thunk_glob_calloc},
-    {"realloc", &thunk_glob_realloc},
+    {"free", &thunk_glob_free_unified},
+    {"malloc", &thunk_glob_malloc_unified},
+    {"calloc", &thunk_glob_calloc_unified},
+    {"realloc", &thunk_glob_realloc_unified},
     {"acos", &thunk_libm_d1<std::acos>},
     {"asin", &thunk_libm_d1<std::asin>},
     {"atan", &thunk_libm_d1<std::atan>},

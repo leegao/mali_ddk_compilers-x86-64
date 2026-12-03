@@ -1,9 +1,12 @@
 #include "guest_image_bootstrap.hpp"
 #include "aot_so_profiler.hpp"
 #include "driver_image_locator.hpp"
+#include "mali_ddk_r54p3_bss_seed.hpp"
+#include "plt_dispatch_registry.hpp"
 #include "runtime_config.hpp"
 
 #include <csetjmp>
+#include <fcntl.h>
 #include <cstdio>
 #include <cstring>
 
@@ -62,6 +65,78 @@ int64_t readSLEB128(const uint8_t *buf, size_t len, size_t &pos) {
 }
 
 } // namespace
+
+bool GuestImageBootstrap::seedMaliStaticBss(uint8_t *img_base,
+                                            size_t img_sz,
+                                            uint64_t image_base_va,
+                                            uint64_t page_shift_va,
+                                            const MaliDdkBssLayout *layout,
+                                            const MaliKbaseBackendOps *kbase_ops,
+                                            uint32_t default_product_id) {
+    uint64_t ps_addr = page_shift_va;
+    if (ps_addr == 0 && layout && layout->kbase_page_shift_off != 0) {
+        ps_addr = image_base_va + layout->kbase_page_shift_off;
+    }
+    if (ps_addr >= image_base_va && ps_addr + 4 <= image_base_va + img_sz) {
+        *reinterpret_cast<uint32_t *>(ps_addr) = 12U;
+    }
+    if (!img_base || !layout || img_sz < layout->min_image_size) {
+        return false;
+    }
+
+    MaliGpuDeviceProfile gpu_prof{};
+    gpu_prof.product_id = default_product_id;
+    if (kbase_ops && kbase_ops->open_mali && kbase_ops->ioctl_mali && kbase_ops->close_mali) {
+        int mfd = kbase_ops->open_mali("/dev/mali0", O_RDWR, 0);
+        if (mfd >= 0) {
+            uint8_t tlv[2048]{};
+            struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
+                reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
+            int sz = kbase_ops->ioctl_mali(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
+            if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
+                parseGpuProductIdFromTlv(tlv, static_cast<size_t>(sz), gpu_prof.product_id);
+            }
+            kbase_ops->close_mali(mfd);
+        }
+    }
+    gpu_prof.device_name = gpuNameForProductId(gpu_prof.product_id);
+
+    MaliR54p3BssOffsets bss_off{};
+    bss_off.min_image_size      = layout->min_image_size;
+    bss_off.bss_refcount_off    = layout->ddebug_magic_off;
+    bss_off.bss_gpu_count_off   = layout->gpu_count_off;
+    bss_off.bss_gpu_tbl_off     = layout->gpu_tbl_ptr_off;
+    bss_off.bss_kver_major_off  = layout->gpu_ready_flag_off;
+    bss_off.bss_gpu_entry_a_off = layout->gpu_entry_ptr_off;
+    bss_off.bss_ddebug_a_off    = layout->ddebug_cfg_ptr1_off;
+    bss_off.bss_ddebug_b_off    = layout->ddebug_cfg_ptr2_off;
+    bss_off.bss_gpu_entry_b_off = layout->gpu_entry_alias_off;
+    return seedR54p3StaticBss(img_base, img_sz, gpu_prof, bss_off);
+}
+
+size_t GuestImageBootstrap::populatePltSlotTable(
+    const char *const *slot_names,
+    size_t slot_count,
+    const std::unordered_map<std::string, PltSlotFn> &symbol_map,
+    PltSlotFn *out_table,
+    const PltSlotFn *unhandled_defaults,
+    std::unordered_map<std::string, uint64_t> *out_index_by_name) {
+    PltDispatchRegistry::global().bindSlotNames(slot_names, slot_count);
+    size_t bound = 0;
+    for (size_t i = 0; i < slot_count; ++i) {
+        if (out_index_by_name && slot_names[i]) {
+            (*out_index_by_name)[slot_names[i]] = static_cast<uint64_t>(i);
+        }
+        auto it = slot_names[i] ? symbol_map.find(slot_names[i]) : symbol_map.end();
+        if (it != symbol_map.end() && it->second != nullptr) {
+            if (out_table) out_table[i] = it->second;
+            ++bound;
+        } else if (out_table && unhandled_defaults) {
+            out_table[i] = unhandled_defaults[i];
+        }
+    }
+    return bound;
+}
 
 volatile sig_atomic_t *GuestImageBootstrap::initArrayGuardFlag() {
     return &g_shared_ia_guard;

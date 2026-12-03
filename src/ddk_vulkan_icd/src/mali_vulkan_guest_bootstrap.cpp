@@ -14,6 +14,7 @@
 #include "aot_so_profiler.hpp"
 #include "plt_dispatch_registry.hpp"
 #include "runtime_config.hpp"
+#include "bionic_host_callbacks.hpp"
 #include "bionic_stub_dsl.hpp"
 #include "elf64_image.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
@@ -90,51 +91,9 @@ __attribute__((weak)) void aot_unhandled_plt(AOTCPUState *cpu, uint64_t pc) {
     mali_vk_dispatch_indirect_target(cpu, pc);
 }
 
-__attribute__((visibility("default"), weak)) uint64_t __mali_guest_malloc(uint64_t size) {
-    return GuestHeapAllocator::global().alloc(size ? static_cast<size_t>(size) : 16U, 16U);
-}
-
-__attribute__((visibility("default"), weak)) uint64_t __mali_guest_calloc(uint64_t n, uint64_t size) {
-    return GuestHeapAllocator::global().calloc(n ? static_cast<size_t>(n) : 1U,
-                                               size ? static_cast<size_t>(size) : 1U);
-}
-
-__attribute__((visibility("default"), weak)) uint64_t __mali_guest_aligned_alloc(uint64_t size, uint64_t align) {
-    size_t a = align < sizeof(void *) ? sizeof(void *) : static_cast<size_t>(align);
-    return GuestHeapAllocator::global().alloc(size ? static_cast<size_t>(size) : 16U, a);
-}
-
-__attribute__((visibility("default"), weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
-    if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
-        const size_t req = size ? static_cast<size_t>(size) : 16U;
-        const size_t max_avail = static_cast<size_t>(mali_bionic::mem::kGuestPltBase - ptr);
-        const size_t copy_len = req < max_avail ? req : max_avail;
-        std::fprintf(stderr,
-                     "[mali_bionic] WARNING: __mali_guest_realloc(0x%" PRIx64 ", size=%zu) on guest-image pointer; "
-                     "allocating fresh buffer and copying %zu bytes\n",
-                     ptr, req, copy_len);
-        uint64_t dst = __mali_guest_malloc(req);
-        if (dst && copy_len > 0) {
-            std::memcpy(reinterpret_cast<void *>(dst), reinterpret_cast<const void *>(ptr), copy_len);
-        }
-        return dst;
-    }
-    if (ptr == 0 || GuestHeapAllocator::global().owns(ptr)) {
-        return GuestHeapAllocator::global().realloc(ptr, size ? static_cast<size_t>(size) : 16U);
-    }
-    void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
-    return reinterpret_cast<uint64_t>(p);
-}
-
-__attribute__((visibility("default"), weak)) void __mali_guest_free(uint64_t ptr) {
-    if (GuestHeapAllocator::global().owns(ptr)) {
-        GuestHeapAllocator::global().free(ptr);
-        return;
-    }
-    if (ptr >= 0x10000ULL && (ptr < mali_bionic::mem::kGuestDriverBase || ptr >= mali_bionic::mem::kGuestPltBase)) {
-        std::free(reinterpret_cast<void *>(ptr));
-    }
-}
+// Guest heap allocation (__mali_guest_malloc/calloc/aligned_alloc/realloc/free)
+// is owned by bionic_libc_plt_dispatch.cpp and routed to GuestHeapAllocator::global()
+// via mali_bionic::bindRuntimeCallbacks() below.
 
 __attribute__((visibility("default"), weak)) int64_t __mali_cxa_guard_acquire(uint64_t guard_va) {
     return mali_bionic_cxa_guard_acquire(guard_va);
@@ -322,46 +281,37 @@ std::string resolveLibcppPath(const char *ddk_so_path) {
     return std::string();
 }
 
-bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const mali_bionic::MaliDdkBssLayout *layout) {
-    uint64_t ps_addr = aot_get_kbase_page_shift_addr();
-    if (ps_addr == 0 && layout && layout->kbase_page_shift_off != 0) {
-        ps_addr = kGuestImageBase + layout->kbase_page_shift_off;
-    }
-    if (ps_addr >= kGuestImageBase && ps_addr + 4 <= kGuestImageBase + img_sz) {
-        *reinterpret_cast<uint32_t *>(ps_addr) = 12U;
-    }
-    if (!img_base || !layout || img_sz < layout->min_image_size) {
-        return false;
-    }
+void bindVulkanIcdRuntimeCallbacks() {
+    mali_bionic::BionicRuntimeBindings bindings{};
+    bindings.allocator.alloc = [](size_t size, size_t align) -> uint64_t {
+        return GuestHeapAllocator::global().alloc(size ? size : 16U, align);
+    };
+    bindings.allocator.realloc = [](uint64_t ptr, size_t size) -> uint64_t {
+        return GuestHeapAllocator::global().realloc(ptr, size ? size : 16U);
+    };
+    bindings.allocator.free = [](uint64_t ptr) {
+        GuestHeapAllocator::global().free(ptr);
+    };
+    bindings.allocator.owns = [](uint64_t ptr) -> bool {
+        return GuestHeapAllocator::global().owns(ptr);
+    };
+    bindings.kbase_ops = mali_vulkan_icd_active_backend_ops();
+    bindings.invoke_guest_va = [](AOTCPUState *cpu, uint64_t target_va) -> bool {
+        mali_vk_dispatch_indirect_target(cpu, target_va);
+        return true;
+    };
+    mali_bionic::bindRuntimeCallbacks(bindings);
+}
 
-    mali_bionic::MaliGpuDeviceProfile gpu_prof{};
-    gpu_prof.product_id = kMaliProfileG615Csf;
-    const MaliKbaseBackendOps *ops = mali_vulkan_icd_active_backend_ops();
-    if (ops && ops->open_mali && ops->ioctl_mali && ops->close_mali) {
-        int mfd = ops->open_mali("/dev/mali0", O_RDWR, 0);
-        if (mfd >= 0) {
-            uint8_t tlv[2048]{};
-            struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
-                reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
-            int sz = ops->ioctl_mali(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
-            if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
-                mali_bionic::parseGpuProductIdFromTlv(tlv, static_cast<size_t>(sz), gpu_prof.product_id);
-            }
-            ops->close_mali(mfd);
-        }
-    }
-    gpu_prof.device_name = mali_bionic::gpuNameForProductId(gpu_prof.product_id);
-    mali_bionic::MaliR54p3BssOffsets bss_off{};
-    bss_off.min_image_size      = layout->min_image_size;
-    bss_off.bss_refcount_off    = layout->ddebug_magic_off;
-    bss_off.bss_gpu_count_off   = layout->gpu_count_off;
-    bss_off.bss_gpu_tbl_off     = layout->gpu_tbl_ptr_off;
-    bss_off.bss_kver_major_off  = layout->gpu_ready_flag_off;
-    bss_off.bss_gpu_entry_a_off = layout->gpu_entry_ptr_off;
-    bss_off.bss_ddebug_a_off    = layout->ddebug_cfg_ptr1_off;
-    bss_off.bss_ddebug_b_off    = layout->ddebug_cfg_ptr2_off;
-    bss_off.bss_gpu_entry_b_off = layout->gpu_entry_alias_off;
-    return mali_bionic::seedR54p3StaticBss(img_base, img_sz, gpu_prof, bss_off);
+struct VulkanIcdRuntimeBindingsRegistrar {
+    VulkanIcdRuntimeBindingsRegistrar() { bindVulkanIcdRuntimeCallbacks(); }
+};
+static VulkanIcdRuntimeBindingsRegistrar g_vk_icd_runtime_bindings_registrar;
+
+bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const mali_bionic::MaliDdkBssLayout *layout) {
+    return mali_bionic::GuestImageBootstrap::seedMaliStaticBss(
+        img_base, img_sz, kGuestImageBase, aot_get_kbase_page_shift_addr(),
+        layout, mali_vulkan_icd_active_backend_ops(), kMaliProfileG615Csf);
 }
 
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
@@ -697,7 +647,7 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     configureVkJitSession(ddk_so_path);
     g_self_dl_handle = mali_bionic::JitFallbackSession::global().ensureSelfGlobal();
     mali_bionic_set_guest_dispatcher(&vkGuestEntryDispatcher);
-    mali_bionic_set_kbase_backend_ops(mali_vulkan_icd_active_backend_ops());
+    bindVulkanIcdRuntimeCallbacks();
     maybeInitVkPerfettoTrace();
 
     // Run lifted libc++_shared.so and libGLES_mali.so .init_array constructors under shared SIGSEGV guard.

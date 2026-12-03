@@ -286,6 +286,12 @@ public:
     /// Returns the LLVM opcode name for mc_opcode (empty if out of range).
     std::string_view opcodeName(unsigned mc_opcode) const;
 
+    /// Returns true if the LLVM AArch64 MCDisassembler stack initialized cleanly.
+    bool isValid() const { return valid_; }
+
+    /// Non-empty diagnostic string when isValid() is false.
+    const std::string &initError() const { return init_error_; }
+
 private:
     struct OpcodeMeta {
         AArch64InsnGroup group = AArch64InsnGroup::Unknown;
@@ -312,6 +318,8 @@ private:
     std::unique_ptr<llvm::MCAsmInfo> mai_;
     std::unique_ptr<llvm::MCSubtargetInfo> sti_;
     std::unique_ptr<llvm::MCInstrInfo> mii_;
+    bool valid_ = false;
+    std::string init_error_;
     std::unique_ptr<llvm::MCContext> ctx_;
     std::unique_ptr<llvm::MCDisassembler> disasm_;
     std::unique_ptr<llvm::MCInstrAnalysis> mia_;

@@ -15,7 +15,9 @@
 #include <unistd.h>
 #include <vector>
 
+#include "bionic_host_callbacks.hpp"
 #include "bionic_stub_dsl.hpp"
+#include "guest_image_bootstrap.hpp"
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_backend_abi.h"
 #include "aot_debug_line.hpp"
@@ -596,6 +598,65 @@ static void test_v50_logcat_path_filter_stat_dir_and_realloc() {
     std::printf("[PASS] test_v50_logcat_path_filter_stat_dir_and_realloc\n");
 }
 
+
+static void test_v51_runtime_bindings_and_unified_libc_stubs() {
+    // Verify lookupUnifiedLibcStub resolves all 9 deduplicated libc symbols.
+    const char* syms[] = {
+        "malloc", "free", "calloc", "realloc",
+        "strcpy", "strncpy", "snprintf", "vsnprintf", "write"
+    };
+    for (const char* s : syms) {
+        assert(mali_bionic::lookupUnifiedLibcStub(s) != nullptr);
+    }
+
+    // Verify BionicRuntimeBindings intercepts __mali_guest_malloc/calloc/free.
+    static std::atomic<int> s_alloc_calls{0};
+    static std::atomic<int> s_free_calls{0};
+    static uint64_t s_last_ptr = 0;
+    const auto saved = mali_bionic::currentRuntimeBindings();
+    mali_bionic::BionicRuntimeBindings custom{};
+    custom.allocator.alloc = [](size_t sz, size_t /*align*/) -> uint64_t {
+        s_alloc_calls.fetch_add(1);
+        void* mem = std::calloc(1, sz ? sz : 16U);
+        s_last_ptr = reinterpret_cast<uint64_t>(mem);
+        return s_last_ptr;
+    };
+    custom.allocator.owns = [](uint64_t ptr) -> bool {
+        return ptr != 0 && ptr == s_last_ptr;
+    };
+    custom.allocator.free = [](uint64_t ptr) {
+        s_free_calls.fetch_add(1);
+        std::free(reinterpret_cast<void*>(ptr));
+    };
+    mali_bionic::bindRuntimeCallbacks(custom);
+
+    AOTCPUState cpu{};
+    cpu.x[0] = 64;
+    mali_bionic::lookupUnifiedLibcStub("malloc")(&cpu);
+    assert(cpu.x[0] != 0 && s_alloc_calls.load() == 1);
+    mali_bionic::lookupUnifiedLibcStub("free")(&cpu);
+    assert(s_free_calls.load() == 1);
+
+    mali_bionic::bindRuntimeCallbacks(saved);
+
+    // Verify GuestImageBootstrap::populatePltSlotTable binds names + defaults.
+    static const char* kNames[2] = {"malloc", "unhandled_sym_test"};
+    mali_bionic::GuestImageBootstrap::PltSlotFn out_tbl[2] = {nullptr, nullptr};
+    auto dummy_default = +[](AOTCPUState*) {};
+    mali_bionic::GuestImageBootstrap::PltSlotFn defs[2] = {dummy_default, dummy_default};
+    std::unordered_map<std::string, mali_bionic::GuestImageBootstrap::PltSlotFn> smap;
+    smap["malloc"] = mali_bionic::lookupUnifiedLibcStub("malloc");
+    std::unordered_map<std::string, uint64_t> idx_map;
+    size_t bound = mali_bionic::GuestImageBootstrap::populatePltSlotTable(
+        kNames, 2, smap, out_tbl, defs, &idx_map);
+    assert(bound == 1);
+    assert(out_tbl[0] == smap["malloc"]);
+    assert(out_tbl[1] == dummy_default);
+    assert(idx_map["malloc"] == 0 && idx_map["unhandled_sym_test"] == 1);
+
+    std::printf("[PASS] test_v51_runtime_bindings_and_unified_libc_stubs (9 unified libc stubs + allocator bindings + PLT bootstrap)\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -662,5 +723,6 @@ int main() {
     test_system_property_callback_and_cached_property();
     test_static_bionic_mutex_initializers();
     test_v50_logcat_path_filter_stat_dir_and_realloc();
+    test_v51_runtime_bindings_and_unified_libc_stubs();
     return 0;
 }

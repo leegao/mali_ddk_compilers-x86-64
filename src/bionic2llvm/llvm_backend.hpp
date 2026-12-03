@@ -43,7 +43,8 @@ public:
                     const std::string& out_bc_path = "",
                     const std::string& out_obj_path = "",
                     const std::string& target_triple = "x86_64-pc-linux-gnu",
-                    const std::string& cpu_arch = "x86-64-v3") const;
+                    const std::string& cpu_arch = "x86-64-v3",
+                    std::string* out_error = nullptr) const;
 
     std::string disassemble_aarch64_inst(uint64_t pc, uint32_t word) const;
 

@@ -123,6 +123,10 @@ std::optional<AotCliConfig> AotCliConfig::parse(int argc, char** argv, std::stri
                 cfg.leaf_safe_path = argv[++i];
             } else if (std::strncmp(argv[i], "--leaf-safe=", 12) == 0) {
                 cfg.leaf_safe_path = argv[i] + 12;
+            } else if (std::strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) {
+                cfg.plugin_name = argv[++i];
+            } else if (std::strncmp(argv[i], "--plugin=", 9) == 0) {
+                cfg.plugin_name = argv[i] + 9;
             }
         }
         return cfg;
