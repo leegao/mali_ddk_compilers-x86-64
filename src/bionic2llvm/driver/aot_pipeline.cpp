@@ -658,6 +658,21 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
                         if (wrc != 0) return;
                         std::string chunkUnopt, chunkOpt, chunkObj;
                         chunk_paths(tag, chunkUnopt, chunkOpt, chunkObj);
+                        const bool useDirectInMem = (cli.direct_llvm_lowering || cfg.direct_llvm_lowering) &&
+                                                    !emitLlOnly && !emitBcOnly && !keep_ll;
+                        if (useDirectInMem) {
+                            LiftingSession direct_session(cfg);
+                            int drc = direct_session.lowerInMemoryModule(
+                                const_cast<mali_bionic::lifter::Module &>(mod),
+                                chunkObj.c_str(), /*emit_llvm=*/false, cli.run_o2,
+                                nullptr);
+                            if (drc != 0) {
+                                wrc = drc;
+                            } else {
+                                obj_out.push_back(chunkObj);
+                            }
+                            return;
+                        }
                         // Stream the IR straight to disk instead of materializing
                         // a full std::string copy of the chunk in memory.
                         size_t irBytes = mod.serialize_to_file(chunkUnopt);

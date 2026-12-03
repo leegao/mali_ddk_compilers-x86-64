@@ -525,47 +525,34 @@ int mali_jit_compile_subgraph(
     else if (batch_funcs.size() >= 16) n_slices = 4;
     else if (batch_funcs.size() >= 4) n_slices = 2;
 
-    std::vector<std::string> slice_irs(n_slices);
+    std::vector<std::unique_ptr<mali_bionic::lifter::Module>> slice_mods(n_slices);
     std::vector<std::string> slice_objs(n_slices);
     int total_lifted_insns = 0;
 
     for (size_t s = 0; s < n_slices; ++s) {
         std::vector<uint64_t> sub_funcs;
-        std::set<uint64_t> sub_set;
         for (size_t i = s; i < batch_funcs.size(); i += n_slices) {
             sub_funcs.push_back(batch_funcs[i]);
-            sub_set.insert(batch_funcs[i]);
         }
         char mod_name[160];
         std::snprintf(mod_name, sizeof(mod_name), "%s_s%zu", base_name, s);
         mali_bionic::lifter::LiftingSession lift_session(cfg);
         int slice_insns = 0;
-        auto M = lift_session.liftFunctionsToModule(
+        slice_mods[s] = lift_session.liftFunctionsToModule(
             sess.loader, sub_funcs, batch_set, sess.plt_index_map, mod_name, inst_calls, &slice_insns);
-        slice_irs[s] = M->serialize();
         slice_objs[s] = sess.cache_dir + "/" + mod_name + ".p" + std::to_string(::getpid()) + ".o";
         total_lifted_insns += slice_insns;
     }
 
     auto compile_one_slice = [&](size_t s) -> int {
-        const std::string &ir_str = slice_irs[s];
-        if (ir_str.empty()) return 1;
-        LLVMContextRef C = LLVMContextCreate();
-        LLVMMemoryBufferRef memBuf = LLVMCreateMemoryBufferWithMemoryRange(
-            ir_str.data(), ir_str.size(), base_name, 0);
-        LLVMModuleRef llvm_mod = nullptr;
-        char *errMsg = nullptr;
-        if (LLVMParseIRInContext(C, memBuf, &llvm_mod, &errMsg) != 0) {
-            fprintf(stderr, "[MALI_JIT] LLVM IR Parse Error (%s): %s\n", base_name, errMsg ? errMsg : "unknown");
-            if (errMsg) LLVMDisposeMessage(errMsg);
-            LLVMContextDispose(C);
-            return 1;
-        }
+        if (!slice_mods[s]) return 1;
         DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
-        int crc = runLoweringAndCodegenOnModule(llvm_mod, slice_objs[s].c_str(), false, true, nullptr, !verbose, true, nullptr, &vk_lower_plugin);
-        LLVMDisposeModule(llvm_mod);
-        LLVMContextDispose(C);
-        return crc;
+        mali_bionic::lifter::LiftingSession lower_session(cfg, &vk_lower_plugin);
+        return lower_session.lowerInMemoryModule(
+            *slice_mods[s], slice_objs[s].c_str(),
+            /*emit_llvm=*/false, /*run_o2=*/true,
+            /*dump_opt_ll_path=*/nullptr,
+            /*fast_jit=*/!verbose, /*emit_bitcode=*/true);
     };
 
     if (n_slices == 1) {

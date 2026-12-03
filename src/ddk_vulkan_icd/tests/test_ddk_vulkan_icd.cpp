@@ -2036,6 +2036,59 @@ static void test_v44_lifted_kbase_ioctl_read_user_page() {
                 (unsigned long long)ok1, (unsigned long long)fb1);
 }
 
+
+static void test_v46_audit_all_7_vkcube_fallback_ioctls() {
+    struct IoctlProbe {
+        const char *name;
+        unsigned long req;
+        uint8_t buf[64];
+    };
+    IoctlProbe probes[] = {
+        {"KBASE_IOCTL_READ_USER_PAGE",       0xc008803cUL, {}},
+        {"KBASE_IOCTL_STREAM_CREATE",        0x40208018UL, {}},
+        {"KBASE_IOCTL_MEM_EXEC_INIT",        0x40088026UL, {}},
+        {"KBASE_IOCTL_MEM_JIT_INIT",         0x4018800eUL, {}},
+        {"KBASE_IOCTL_CS_QUEUE_GROUP_TERM",  0x4008802bUL, {}},
+        {"KBASE_IOCTL_CS_QUEUE_TERMINATE",   0x40088029UL, {}},
+        {"KBASE_IOCTL_CS_TILER_HEAP_TERM",   0x40088031UL, {}},
+    };
+    /* Populate realistic non-zero arguments for STREAM_CREATE ("tlstream"),
+     * MEM_EXEC_INIT (4 GiB VA), and MEM_JIT_INIT (256 pages, 255 max_allocs). */
+    std::memcpy(probes[1].buf, "tlstream", 8);
+    uint64_t exec_va_pages = 0x100000ULL;
+    std::memcpy(probes[2].buf, &exec_va_pages, 8);
+    uint64_t jit_va_pages = 256ULL;
+    std::memcpy(probes[3].buf, &jit_va_pages, 8);
+    probes[3].buf[8] = 16; /* max_allocations */
+
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 0);
+
+    uint64_t ok_before = 0, fb_before = 0;
+    mali_kbase_stub_get_lifted_ioctl_router_stats(&ok_before, &fb_before);
+
+    for (auto &pr : probes) {
+        uint64_t ok0 = 0, fb0 = 0, ok1 = 0, fb1 = 0;
+        mali_kbase_stub_get_lifted_ioctl_router_stats(&ok0, &fb0);
+        int rc = mali_kbase_backend_ioctl(fd, pr.req, pr.buf);
+        mali_kbase_stub_get_lifted_ioctl_router_stats(&ok1, &fb1);
+        std::printf("[v46_audit] %-32s req=0x%08lx stub_rc=%d lifted_ok_delta=%llu fallback_delta=%llu\n",
+                    pr.name, pr.req, rc,
+                    (unsigned long long)(ok1 - ok0),
+                    (unsigned long long)(fb1 - fb0));
+        VK_CHECK(rc == 0);
+    }
+
+    uint64_t ok_after = 0, fb_after = 0;
+    mali_kbase_stub_get_lifted_ioctl_router_stats(&ok_after, &fb_after);
+    VK_CHECK(ok_after == ok_before + 7ULL);
+    VK_CHECK(fb_after == fb_before);
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+    std::printf("[PASS] test_v46_audit_all_7_vkcube_fallback_ioctls (total lifted_ok=%llu fallbacks=%llu)\n",
+                (unsigned long long)(ok_after - ok_before),
+                (unsigned long long)(fb_after - fb_before));
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -2074,5 +2127,6 @@ int main() {
     test_v41_csffw_metadata_and_backend_ops();
     test_v42_lifted_csf_queue_group_create_rc0();
     test_v44_lifted_kbase_ioctl_read_user_page();
+    test_v46_audit_all_7_vkcube_fallback_ioctls();
     return 0;
 }
