@@ -81,3 +81,4 @@ archive-oracles.zip*
 *.pyc
 predownloaded/
 .mali_vk_icd_jit_cache/
+*.perfetto-trace
