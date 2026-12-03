@@ -45,8 +45,14 @@ public:
     /** Returns the symbol used to auto-detect the compiler context `malloc` offset. */
     static std::string ctxMallocProbeSymbol();
 
+    bool domainIncludeDispatchTableRoots() const override { return false; }
+    std::vector<std::string> domainExtraSeedSymbols() const override { return compilerSeedSymbols(); }
+    std::string domainCtxMallocProbeSymbol() const override { return ctxMallocProbeSymbol(); }
+
 private:
     Options opts_;
 };
+
+void registerDdkCompilerPlugin();
 
 } // namespace mali_bionic

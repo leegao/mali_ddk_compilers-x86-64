@@ -156,6 +156,7 @@ if(LLVM21_LINK_LIBS)
     # 1. libmali_jit.so (runtime fallback JIT)
     add_library(mali_jit SHARED
         src/bionic2llvm/mali_jit_api.cpp
+        src/bionic2llvm/mali_jit_builtin_plugins.cpp
     )
     set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(mali_jit PRIVATE -O2 -fPIC)
@@ -177,7 +178,7 @@ if(LLVM21_LINK_LIBS)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
     )
-    target_link_libraries(bionic2llvm PRIVATE bionic2llvm_core mali_jit ddk_compiler_plugins ddk_vulkan_icd_plugins ${_ext_libs})
+    target_link_libraries(bionic2llvm PRIVATE bionic2llvm_core ddk_compiler_plugins ddk_vulkan_icd_plugins mali_jit ${_ext_libs})
 
     if(LLVM21_RPATH_DIR)
         set_target_properties(bionic2llvm PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}")
@@ -206,28 +207,33 @@ if(LLVM21_LINK_LIBS)
     )
     target_compile_options(lifted_kbase_abi PRIVATE -O2 -fPIC)
     target_include_directories(lifted_kbase_abi PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/aarch64_abi"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
     )
 
     # 1b. bionic2llvm_ko (unified AArch64 IR lifter + ET_REL .ko loader/plugin preserving panthor2kbase ABI)
-    set(BIONIC2LLVM_KO_SRCS
+    add_library(mali_ko_loader_lib STATIC
         src/mali_kbase_plugins/elf_ko_loader.cpp
         src/mali_kbase_plugins/ko_lifter_plugin.cpp
         src/mali_kbase_plugins/ko_lifter.cpp
     )
-    add_executable(bionic2llvm_ko
-        src/mali_kbase_plugins/ko_main.cpp
-        ${BIONIC2LLVM_KO_SRCS}
-    )
-    set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
-    target_include_directories(bionic2llvm_ko PRIVATE
+    set_target_properties(mali_ko_loader_lib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(mali_ko_loader_lib PRIVATE -O2 -fPIC)
+    target_include_directories(mali_ko_loader_lib PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/aarch64_abi"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(bionic2llvm_ko PRIVATE bionic2llvm_core ${_ext_libs})
+    target_link_libraries(mali_ko_loader_lib PUBLIC bionic2llvm_core ${_ext_libs})
+
+    add_executable(bionic2llvm_ko
+        src/mali_kbase_plugins/ko_main.cpp
+    )
+    set_target_properties(bionic2llvm_ko PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_options(bionic2llvm_ko PRIVATE -O2 -fPIC)
+    target_link_libraries(bionic2llvm_ko PRIVATE mali_ko_loader_lib)
     if(LLVM21_RPATH_DIR)
         set_target_properties(bionic2llvm_ko PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
@@ -245,17 +251,10 @@ if(LLVM21_LINK_LIBS)
 
     add_executable(test_ko_lifter
         tests/test_ko_lifter.cpp
-        ${BIONIC2LLVM_KO_SRCS}
     )
     set_target_properties(test_ko_lifter PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_ko_lifter PRIVATE -O2 -fPIC)
-    target_include_directories(test_ko_lifter PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
-        "${LLVM21_INC_DIR}"
-    )
-    target_link_libraries(test_ko_lifter PRIVATE bionic2llvm_core lifted_kbase_abi ${_ext_libs})
+    target_link_libraries(test_ko_lifter PRIVATE mali_ko_loader_lib lifted_kbase_abi)
     if(LLVM21_RPATH_DIR)
         set_target_properties(test_ko_lifter PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
@@ -465,17 +464,30 @@ if(LLVM21_LINK_LIBS)
     endif()
 
     # 4. ddk_google_r54p3_compiler (embedded AOT cmpbe + MBS2 oracle)
+    add_library(ddk_compiler_runtime_common STATIC
+        src/ddk_compiler/mali_compiler_runtime_core.cpp
+        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
+        src/ddk_compiler/mali_compiler_jit_runtime.cpp
+        src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
+        src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
+    )
+    set_target_properties(ddk_compiler_runtime_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(ddk_compiler_runtime_common PRIVATE -O2)
+    target_include_directories(ddk_compiler_runtime_common PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/aarch64_abi"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic_runtime/include"
+        "${VULKAN_INCLUDE_DIR}"
+    )
+    target_link_libraries(ddk_compiler_runtime_common PUBLIC mali_bionic_runtime)
+
     add_executable(ddk_google_r54p3_compiler
         src/ddk_compiler/panthor_r54p3_oracle.cpp
         src/ddk_compiler/profiles/ddk_profile_google_r54p3.cpp
         src/ddk_compiler/r54p3_pass_hooks.cpp
-        src/ddk_compiler/mali_compiler_runtime_core.cpp
-        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
-        src/ddk_compiler/mali_compiler_jit_runtime.cpp
         src/ddk_compiler/mali_plt_dispatch.cpp
         src/ddk_compiler/host_dispatcher.cpp
-        src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
-        src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
         "${LIFTED_OBJ}"
         "${BIONIC_RUNTIME_HELPERS_OBJ}"
         ${PANTHOR_LIBCPP_OBJ}
@@ -513,7 +525,7 @@ if(LLVM21_LINK_LIBS)
         "${VULKAN_INCLUDE_DIR}"
     )
     set_target_properties(ddk_google_r54p3_compiler PROPERTIES ENABLE_EXPORTS ON)
-    target_link_libraries(ddk_google_r54p3_compiler PRIVATE mali_trace mali_bionic_runtime valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
+    target_link_libraries(ddk_google_r54p3_compiler PRIVATE ddk_compiler_runtime_common mali_trace mali_bionic_runtime valhall_disasm_r54p3 z atomic ${CMAKE_DL_LIBS} pthread m)
 
     # Reusable multi-DDK oracle builder: lifts a minimal cmpbe closure into an
     # isolated build/aot_gen_<tag>/ directory and links panthor_<tag>_oracle.
@@ -566,14 +578,9 @@ if(LLVM21_LINK_LIBS)
                 src/ddk_compiler/panthor_r54p3_oracle.cpp
                 "${PROFILE_SRC}"
                 src/ddk_compiler/r54p3_pass_hooks.cpp
-                src/ddk_compiler/mali_compiler_runtime_core.cpp
-        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
-        src/ddk_compiler/mali_compiler_jit_runtime.cpp
-                src/ddk_compiler/mali_plt_dispatch.cpp
+                        src/ddk_compiler/mali_plt_dispatch.cpp
                 src/ddk_compiler/host_dispatcher.cpp
-                src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
-                src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
-                "${_LIFTED_OBJ}"
+                                "${_LIFTED_OBJ}"
                 "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
                 ${_EMBED_DRIVER_ASM}
@@ -611,7 +618,7 @@ if(LLVM21_LINK_LIBS)
                 "${VULKAN_INCLUDE_DIR}"
             )
             set_target_properties(ddk_${DDK_TAG}_compiler PROPERTIES ENABLE_EXPORTS ON)
-            target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE mali_trace valhall_disasm_v${CHUNKS_VER} z atomic ${CMAKE_DL_LIBS} pthread m)
+            target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE ddk_compiler_runtime_common mali_trace mali_bionic_runtime valhall_disasm_v${CHUNKS_VER} z atomic ${CMAKE_DL_LIBS} pthread m)
         endif()
     endfunction()
 
@@ -673,14 +680,9 @@ if(LLVM21_LINK_LIBS)
                 bifrost_oracle_runtime/bifrost_oracle.cpp
                 "${PROFILE_SRC}"
                 src/ddk_compiler/r54p3_pass_hooks.cpp
-                src/ddk_compiler/mali_compiler_runtime_core.cpp
-        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
-        src/ddk_compiler/mali_compiler_jit_runtime.cpp
-                src/ddk_compiler/mali_plt_dispatch.cpp
+                        src/ddk_compiler/mali_plt_dispatch.cpp
                 src/ddk_compiler/host_dispatcher.cpp
-                src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
-                src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
-                "${_LIFTED_OBJ}"
+                                "${_LIFTED_OBJ}"
                 "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
                 ${_EMBED_DRIVER_ASM}
@@ -724,7 +726,7 @@ if(LLVM21_LINK_LIBS)
                 "${VULKAN_INCLUDE_DIR}"
             )
             set_target_properties(ddk_${DDK_TAG}_compiler PROPERTIES ENABLE_EXPORTS ON)
-            target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE mali_trace bifrost_disasm_v${CHUNKS_VER} z atomic ${CMAKE_DL_LIBS} pthread m)
+            target_link_libraries(ddk_${DDK_TAG}_compiler PRIVATE ddk_compiler_runtime_common mali_trace mali_bionic_runtime bifrost_disasm_v${CHUNKS_VER} z atomic ${CMAKE_DL_LIBS} pthread m)
         endif()
     endfunction()
 
@@ -746,16 +748,7 @@ foreach(_BIF_VER 32 38)
     target_compile_options(bifrost_disasm_v${_BIF_VER} PRIVATE -O2 -Wall)
 endforeach()
 
-add_library(mali_trace STATIC
-    src/ddk_compiler/trace/trace_classifier.cpp
-    src/ddk_compiler/trace/trace_recorder.cpp
-    src/ddk_compiler/trace/trace_model.cpp
-    src/ddk_compiler/trace/trace_emitters.cpp
-)
-target_include_directories(mali_trace PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler"
-)
-target_compile_options(mali_trace PRIVATE -O2 -Wall -fPIC)
+# mali_trace is now defined in src/mali_trace/CMakeLists.txt
 
 enable_testing()
 add_executable(test_mali_trace

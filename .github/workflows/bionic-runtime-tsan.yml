@@ -1,0 +1,21 @@
+name: Bionic Runtime TSan Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tsan-bionic-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure and build test_bionic_runtime_mt under ThreadSanitizer
+        run: |
+          cmake -S . -B build-tsan -G Ninja -DMALI_ENABLE_TSAN_RUNTIME_TEST=ON
+          cmake --build build-tsan -j2 --target test_bionic_runtime_mt_tsan
+      - name: Run ThreadSanitizer suite (0 data races required)
+        env:
+          TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+        run: |
+          ctest --test-dir build-tsan -R "^test_bionic_runtime_mt_tsan$" --output-on-failure -V

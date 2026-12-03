@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -52,7 +53,7 @@ struct GuestLibcxxString {
         if (isLong() && w2 != 0) {
             if (owns_fn && free_fn && owns_fn(w2)) {
                 free_fn(w2);
-            } else if (w2 >= 0x10000ULL && (w2 < 0x400000000ULL || w2 >= 0x600000000ULL) &&
+            } else if (w2 >= 0x10000ULL && (w2 < ::mali_bionic::mem::kGuestDriverBase || w2 >= ::mali_bionic::mem::kGuestPltBase) &&
                        (!owns_fn || !owns_fn(w2))) {
                 std::free(reinterpret_cast<void *>(w2));
             }

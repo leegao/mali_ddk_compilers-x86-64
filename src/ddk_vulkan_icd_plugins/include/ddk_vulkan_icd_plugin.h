@@ -77,8 +77,15 @@ public:
     /** Returns the full Vulkan + kbase + cmpbe seed & wrapper symbol list. */
     static std::vector<std::string> vulkanSeedSymbols();
 
+    bool domainIncludeDispatchTableRoots() const override { return true; }
+    std::vector<std::string> domainExtraSeedSymbols() const override { return vulkanSeedSymbols(); }
+    std::string domainCtxMallocProbeSymbol() const override { return "_ZN4llvm11LLVMContextC1Ev"; }
+    std::map<std::string, std::string> domainPltOverrides() const override { return buildPltOverrides(); }
+
 private:
     Options opts_;
 };
+
+void registerDdkVulkanIcdPlugin();
 
 } // namespace mali_bionic

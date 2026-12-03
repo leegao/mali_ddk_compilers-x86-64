@@ -13,7 +13,7 @@
 #include "mali_kbase_plugins/ko_lifter.hpp"
 #include "llvm_backend.hpp"
 
-using namespace ultrs;
+using namespace mali_bionic;
 
 int main(int argc, char** argv) {
     if (argc >= 4 && (std::string(argv[1]) == "--lift-ko" || std::string(argv[1]) == "--lift-ko-dual")) {
@@ -27,19 +27,19 @@ int main(int argc, char** argv) {
         bool full_indirect_dispatch = false;
         bool count_insns = true;
         bool instrument_calls = true;
-        if (const char* env_full = std::getenv("HORIZON2LLVM_FULL_INDIRECT_DISPATCH")) {
+        if (const char* env_full = std::getenv("BIONIC2LLVM_KO_FULL_INDIRECT_DISPATCH")) {
             if (std::string(env_full) == "1" || std::string(env_full) == "true") {
                 full_indirect_dispatch = true;
             }
         }
-        if (const char* env_cnt = std::getenv("HORIZON2LLVM_COUNT_INSNS")) {
+        if (const char* env_cnt = std::getenv("BIONIC2LLVM_KO_COUNT_INSNS")) {
             if (std::string(env_cnt) == "0" || std::string(env_cnt) == "false") {
                 count_insns = false;
             } else if (std::string(env_cnt) == "1" || std::string(env_cnt) == "true") {
                 count_insns = true;
             }
         }
-        if (const char* env_inst = std::getenv("HORIZON2LLVM_INSTRUMENT_CALLS")) {
+        if (const char* env_inst = std::getenv("BIONIC2LLVM_KO_INSTRUMENT_CALLS")) {
             if (std::string(env_inst) == "0" || std::string(env_inst) == "false") {
                 instrument_calls = false;
             } else if (std::string(env_inst) == "1" || std::string(env_inst) == "true") {

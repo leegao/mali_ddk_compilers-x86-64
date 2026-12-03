@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace ultrs::ko_lifter {
+namespace mali_bionic::ko_lifter {
 
 namespace {
 
@@ -284,12 +284,12 @@ bool lift_ko_modules_to_c_and_ir(
     bool full_indirect_dispatch,
     bool count_insns,
     bool instrument_calls) {
-    if (const char *env_full = std::getenv("HORIZON2LLVM_FULL_INDIRECT_DISPATCH")) {
+    if (const char *env_full = std::getenv("BIONIC2LLVM_KO_FULL_INDIRECT_DISPATCH")) {
         if (std::string(env_full) == "1" || std::string(env_full) == "true") {
             full_indirect_dispatch = true;
         }
     }
-    if (const char *env_inst = std::getenv("HORIZON2LLVM_INSTRUMENT_CALLS")) {
+    if (const char *env_inst = std::getenv("BIONIC2LLVM_KO_INSTRUMENT_CALLS")) {
         if (std::string(env_inst) == "0" || std::string(env_inst) == "false") {
             instrument_calls = false;
         } else if (std::string(env_inst) == "1" || std::string(env_inst) == "true") {
@@ -452,4 +452,4 @@ bool lift_ko_modules_to_c_and_ir(
     return true;
 }
 
-} // namespace ultrs::ko_lifter
+} // namespace mali_bionic::ko_lifter

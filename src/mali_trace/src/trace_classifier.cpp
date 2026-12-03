@@ -1,6 +1,6 @@
 #include "trace_classifier.h"
 
-#include "../generated/r54p3_debug_symbols.h"
+#include "generated/r54p3_debug_symbols.h"
 
 #include <cstring>
 #include <regex>
@@ -426,3 +426,7 @@ uint8_t TraceClassifier::classify_rva_packed(uint32_t rva) const {
 }
 
 } // namespace mali_trace
+
+extern "C" const char* mali_trace_lookup_debug_symbol(uint64_t fn_va) {
+    return r54p3_lookup_debug_symbol_by_va(fn_va);
+}

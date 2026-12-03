@@ -6,7 +6,7 @@
 #include "lowering/bionic_llvm_passes.hpp"
 #include "lifting/elf_callgraph.hpp"
 #include "lifting/lifter_config.hpp"
-#include "ddk_vulkan_icd_plugin.h"
+#include "lifting/lifter_plugin_registry.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -72,6 +72,8 @@ struct MaliJitSessionState {
     ELF64LoaderAndCallGraphPass loader;
     std::map<std::string, size_t> plt_index_map;
     std::string plt_table_name = "g_aot_plt_table";
+    std::string plugin_name = "ddk_compiler";
+    std::unique_ptr<mali_bionic::AArch64LifterPlugin> discovery_plugin;
     std::vector<void*> loaded_batch_handles;
     std::unordered_map<std::string, void*> loaded_so_by_path;
     std::unordered_map<uint64_t, std::string> cached_rva_to_base;
@@ -88,7 +90,8 @@ extern "C" {
 
 __attribute__((visibility("default")))
 int mali_jit_init_session(const char *so_path, const char *cache_dir) {
-    return mali_jit_init_session_ex(so_path, cache_dir, nullptr, 0, "g_aot_plt_table");
+    return mali_jit_init_session_with_plugin(
+        so_path, cache_dir, nullptr, 0, "g_aot_plt_table", "ddk_compiler");
 }
 
 __attribute__((visibility("default")))
@@ -98,6 +101,18 @@ int mali_jit_init_session_ex(
     const char *const *plt_slot_names,
     size_t plt_slot_count,
     const char *plt_table_name) {
+    return mali_jit_init_session_with_plugin(
+        so_path, cache_dir, plt_slot_names, plt_slot_count, plt_table_name, "ddk_vulkan_icd");
+}
+
+__attribute__((visibility("default")))
+int mali_jit_init_session_with_plugin(
+    const char *so_path,
+    const char *cache_dir,
+    const char *const *plt_slot_names,
+    size_t plt_slot_count,
+    const char *plt_table_name,
+    const char *plugin_name) {
     auto &sess = getJitSession();
     std::lock_guard<std::mutex> lk(sess.mtx);
     if (sess.initialized) return 0;
@@ -201,8 +216,11 @@ int mali_jit_init_session_ex(
         ::closedir(dp);
     }
 
-    static DdkVulkanIcdLifterPlugin s_vk_discovery_plugin(DdkVulkanIcdLifterPlugin::Options{});
-    sess.loader.domain_plugin = &s_vk_discovery_plugin;
+    sess.discovery_plugin = mali_bionic::lifter::LifterPluginRegistry::instance().create(sess.plugin_name);
+    if (!sess.discovery_plugin) {
+        sess.discovery_plugin = mali_bionic::lifter::LifterPluginRegistry::instance().create("default");
+    }
+    sess.loader.domain_plugin = sess.discovery_plugin.get();
     if (!sess.loader.loadAndPrepareOnly(sess.so_path, 0x400000000ULL, false)) {
         fprintf(stderr, "[MALI_JIT] Failed to load ELF64 image from %s\n", sess.so_path.c_str());
         return -1;
@@ -546,8 +564,8 @@ int mali_jit_compile_subgraph(
 
     auto compile_one_slice = [&](size_t s) -> int {
         if (!slice_mods[s]) return 1;
-        DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
-        mali_bionic::lifter::LiftingSession lower_session(cfg, &vk_lower_plugin);
+        auto lower_plugin = mali_bionic::lifter::LifterPluginRegistry::instance().create(sess.plugin_name);
+        mali_bionic::lifter::LiftingSession lower_session(cfg, lower_plugin.get());
         return lower_session.lowerInMemoryModule(
             *slice_mods[s], slice_objs[s].c_str(),
             /*emit_llvm=*/false, /*run_o2=*/true,

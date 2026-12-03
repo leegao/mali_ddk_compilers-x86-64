@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -17,7 +18,7 @@ public:
     static constexpr uint64_t kMagicFree    = 0x4748454150465245ULL; // "GHEAPFRE"
     static constexpr uint64_t kMagicAligned = 0x4748454150414C47ULL; // "GHEAPALG"
 
-    static constexpr uint64_t kDefaultBaseAddr = 0x800000000ULL;
+    static constexpr uint64_t kDefaultBaseAddr = mali_bionic::mem::kGuestHeapBase;
     static constexpr size_t   kDefaultSlabSize = 0x10000000ULL; // 256 MiB
     static constexpr size_t   kMinBlockSize    = 32;
     static constexpr size_t   kMinBucketShift  = 5;  // 2^5 = 32 B

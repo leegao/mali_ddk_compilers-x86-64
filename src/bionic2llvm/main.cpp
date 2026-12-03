@@ -2,12 +2,16 @@
 #include "cli/cli_options.hpp"
 #include "driver/aot_pipeline.hpp"
 #include "driver/diagnostic_sink.hpp"
+#include "ddk_compiler_plugin.h"
+#include "ddk_vulkan_icd_plugin.h"
 
 #include <cstdio>
 #include <string>
 
 int main(int argc, char** argv) {
     using namespace mali_bionic::lifter;
+    mali_bionic::registerDdkCompilerPlugin();
+    mali_bionic::registerDdkVulkanIcdPlugin();
 
     std::string parse_err;
     auto cli = AotCliConfig::parse(argc, argv, parse_err);

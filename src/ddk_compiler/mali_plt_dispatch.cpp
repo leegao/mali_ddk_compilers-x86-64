@@ -1,4 +1,5 @@
 #include "mali_icd_internal.h"
+#include "guest_memory_map.h"
 #include "mali_bionic_runtime_abi.h"
 #include "plt_dispatch_registry.hpp"
 #include "generated/mali_plt_thunks_autogen.h"
@@ -182,7 +183,7 @@ static bool oracle_try_libcpp_plt(AOTCPUState* cpu, const char* sym) {
     if (std::strcmp(sym, "_ZdlPvmSt11align_val_t") == 0) {
         if (guest_heap_owns(cpu->x[0])) {
             guest_heap_free(cpu->x[0]);
-        } else if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < 0x400000000ULL) {
+        } else if (cpu->x[0] >= 0x10000ULL && cpu->x[0] < ::mali_bionic::mem::kGuestDriverBase) {
             std::free(reinterpret_cast<void*>(cpu->x[0]));
         }
         return true;
@@ -612,20 +613,17 @@ static sem_t* resolve_bionic_sem(uint64_t va, bool create_if_missing, unsigned i
     return s;
 }
 static void thunk_pthread_mutexattr_init(AOTCPUState* cpu) {
-    auto* attr = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0]));
-    if (attr) *attr = 0x4D410000U;
-    cpu->x[0] = 0;
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_pthread_mutexattr_init(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0]))));
 }
 static void thunk_pthread_mutexattr_destroy(AOTCPUState* cpu) {
-    auto* attr = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0]));
-    if (attr) *attr = 0;
-    cpu->x[0] = 0;
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_pthread_mutexattr_destroy(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0]))));
 }
 static void thunk_pthread_mutexattr_settype(AOTCPUState* cpu) {
-    auto* attr = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0]));
-    uint32_t type = static_cast<uint32_t>(cpu->x[1]);
-    if (attr) *attr = 0x4D410000U | (type & 0x3U);
-    cpu->x[0] = 0;
+    cpu->x[0] = static_cast<uint64_t>(mali_bionic_pthread_mutexattr_settype(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cpu->x[0])),
+        static_cast<int>(cpu->x[1])));
 }
 static void thunk_sem_init(AOTCPUState* cpu) {
     uint64_t va = cpu->x[0];
@@ -711,7 +709,7 @@ static void thunk_sincosf(AOTCPUState* cpu) {
     if (s && c) ::sincosf(x, s, c);
 }
 static void thunk_errno(AOTCPUState* cpu) {
-    cpu->x[0] = reinterpret_cast<uint64_t>(&errno);
+    cpu->x[0] = reinterpret_cast<uint64_t>(mali_bionic_errno());
 }
 static void thunk_gnu_strerror_r(AOTCPUState* cpu) {
     char* r = ::strerror_r(static_cast<int>(cpu->x[0]),
@@ -724,10 +722,52 @@ static void thunk_sysconf(AOTCPUState* cpu) {
     cpu->x[0] = static_cast<uint64_t>(r);
 }
 static void thunk_system_property_get(AOTCPUState* cpu) {
-    int r = mali_stubs_system_property_get_hook(
-        reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[0])),
-        reinterpret_cast<char*>(static_cast<uintptr_t>(cpu->x[1])));
+    const char* name = reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[0]));
+    char* out = reinterpret_cast<char*>(static_cast<uintptr_t>(cpu->x[1]));
+    int r = mali_bionic_runtime_get_property(name, out, 92);
+    if (r == 0) {
+        r = mali_stubs_system_property_get_hook(name, out);
+    }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+static void thunk_system_property_find(AOTCPUState* cpu) {
+    const char* name = reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[0]));
+    const void* pi = mali_bionic_runtime_find_property(name);
+    if (!pi && name) {
+        char buf[92]{};
+        if (mali_stubs_system_property_get_hook(name, buf) > 0) {
+            mali_bionic_runtime_set_property(name, buf);
+            pi = mali_bionic_runtime_find_property(name);
+        }
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(pi);
+}
+static void thunk_system_property_read_callback(AOTCPUState* cpu) {
+    const void* pi = reinterpret_cast<const void*>(static_cast<uintptr_t>(cpu->x[0]));
+    const uint64_t cb_va = cpu->x[1];
+    const uint64_t cookie = cpu->x[2];
+    const char* name = nullptr;
+    const char* value = nullptr;
+    uint32_t serial = 1;
+    if (!pi || !cb_va ||
+        mali_bionic_runtime_get_property_record(pi, &name, &value, &serial) != 0) {
+        return;
+    }
+    AOTCPUState cb_cpu = *cpu;
+    cb_cpu.x[0] = cookie;
+    cb_cpu.x[1] = reinterpret_cast<uint64_t>(name);
+    cb_cpu.x[2] = reinterpret_cast<uint64_t>(value);
+    cb_cpu.x[3] = static_cast<uint64_t>(serial);
+    aot_indirect_dispatch(&cb_cpu, cb_va);
+}
+static void thunk_cached_property_ctor(AOTCPUState* cpu) {
+    mali_bionic_cached_property_ctor(
+        cpu->x[0], reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[1])));
+}
+static void thunk_cached_property_get(AOTCPUState* cpu) {
+    const char* v = mali_bionic_cached_property_get(
+        cpu->x[0], reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(cpu->x[1])));
+    cpu->x[0] = reinterpret_cast<uint64_t>(v);
 }
 static void thunk_property_get(AOTCPUState* cpu) {
     const char* name = reinterpret_cast<const char*>(static_cast<uintptr_t>(cpu->x[0]));
@@ -991,6 +1031,10 @@ static constexpr CustomPltDesc kCustomThunks[] = {
     {"__assert2", &thunk_stack_chk_fail},
     {"sysconf", &thunk_sysconf},
     {"__system_property_get", &thunk_system_property_get},
+    {"__system_property_find", &thunk_system_property_find},
+    {"__system_property_read_callback", &thunk_system_property_read_callback},
+    {"_ZN7android4base14CachedPropertyC1EPKc", &thunk_cached_property_ctor},
+    {"_ZN7android4base14CachedProperty3GetEPb", &thunk_cached_property_get},
     {"property_get", &thunk_property_get},
     {"property_get_bool", &thunk_property_get_bool},
     {"vkCreateXcbSurfaceKHR", &thunk_vkCreateXcbSurfaceKHR},
@@ -1038,6 +1082,7 @@ static inline void register_libcpp_symbol(
 
 void mali_init_plt_tables() {
     std::call_once(g_plt_init_once, []() {
+        mali_bionic_set_guest_dispatcher(&aot_indirect_dispatch);
         std::unordered_map<std::string, MaliPltFn> reg;
 
         // 1. Auto-generated C/POSIX/libm + redirect/noop/alias thunks

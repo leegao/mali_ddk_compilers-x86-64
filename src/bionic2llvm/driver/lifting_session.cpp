@@ -2,6 +2,7 @@
 
 #include "lifting/aarch64_ir_lifter.hpp"
 #include "lowering/bionic_llvm_passes.hpp"
+#include "lowering/lowering_pipeline.hpp"
 
 #include <llvm-c/Core.h>
 #include <llvm-c/IRReader.h>
@@ -22,7 +23,8 @@ std::unique_ptr<Module> LiftingSession::liftFunctionsToModule(
     const std::map<std::string, size_t>& plt_index_map,
     const std::string& module_name,
     bool instrument_calls,
-    int* out_total_instructions) const {
+    int* out_total_instructions,
+    bool retain_llvm_body) const {
     AArch64ToLLVMIRLiftingPass lifter(loader, cfg_, plt_index_map, instrument_calls);
     lifter.func_set = visible_func_set;
 
@@ -33,11 +35,13 @@ std::unique_ptr<Module> LiftingSession::liftFunctionsToModule(
         std::string sym = cfg_.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
         auto* fn = M->create_function(sym, faddr, faddr + 4);
         lifter.liftFunction(faddr, *M, fn);
-        for (auto& bb : fn->blocks) {
-            bb->llvm_bb = nullptr;
-            for (auto& inst : bb->insts) inst.llvm_inst = nullptr;
+        if (!retain_llvm_body) {
+            for (auto& bb : fn->blocks) {
+                bb->llvm_bb = nullptr;
+                for (auto& inst : bb->insts) inst.llvm_inst = nullptr;
+            }
+            fn->release_llvm_body();
         }
-        fn->release_llvm_body();
     }
 
     lifter.populateModuleHeader(*M, def_set, false);
@@ -79,35 +83,19 @@ int LiftingSession::lowerInMemoryModule(
     bool fast_jit,
     bool emit_bitcode,
     const std::unordered_set<std::string>* external_leaf_safe) const {
-    static bool targets_inited = []() {
-        LLVMInitializeX86TargetInfo();
-        LLVMInitializeX86Target();
-        LLVMInitializeX86TargetMC();
-        LLVMInitializeX86AsmPrinter();
-        LLVMInitializeX86AsmParser();
-        return true;
-    }();
-    (void)targets_inited;
-
     const std::string ir_text = lifted_mod.serialize();
-    LLVMContextRef ctx = LLVMContextCreate();
-    LLVMMemoryBufferRef mem = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir_text.data(), ir_text.size(), "in_memory_lifted_module");
-    LLVMModuleRef mod = nullptr;
-    char* err_msg = nullptr;
-    if (LLVMParseIRInContext(ctx, mem, &mod, &err_msg) != 0) {
-        emitDiagf(diag_, DiagLevel::Error, "LiftingSession",
-                  "LiftingSession::lowerInMemoryModule IR parse error: %s",
-                  err_msg ? err_msg : "unknown");
-        if (err_msg) LLVMDisposeMessage(err_msg);
-        LLVMContextDispose(ctx);
-        return 1;
-    }
-    int rc = lowerAndEmitModule(mod, out_path, emit_llvm, run_o2,
-                                dump_opt_ll_path, fast_jit, emit_bitcode,
-                                external_leaf_safe);
-    LLVMDisposeModule(mod);
-    LLVMContextDispose(ctx);
-    return rc;
+    LoweringOptions opts;
+    opts.mode = LoweringMode::UserspaceBionicSo;
+    opts.emit_llvm = emit_llvm;
+    opts.run_o2 = run_o2;
+    opts.fast_jit = fast_jit;
+    opts.emit_bitcode = emit_bitcode;
+    if (dump_opt_ll_path) opts.dump_opt_ll_path = dump_opt_ll_path;
+    opts.external_leaf_safe = external_leaf_safe;
+    opts.plugin = plugin_;
+    LoweringResult res = lowerIrTextToOutput(
+        ir_text, "in_memory_lifted_module", out_path ? out_path : "", opts, diag_);
+    return res.ok ? 0 : 1;
 }
 
 } // namespace mali_bionic::lifter

@@ -6,7 +6,11 @@
 #   - `src/ddk_vulkan_icd/`         : Dual-mode Vulkan ICD surface + canonical backend ABI + minimal CSF test stub
 #   - `src/testing/lifting_conformance/` : Generic `bionic2llvm` vs `qemu-aarch64-static` differential harness
 
+add_subdirectory(aarch64_abi)
+add_subdirectory(common)
+add_subdirectory(mali_trace)
 add_subdirectory(bionic_runtime)
+add_subdirectory(mali_ddk_discovery)
 add_subdirectory(ddk_compiler_plugins)
 add_subdirectory(ddk_vulkan_icd_plugins)
 add_subdirectory(ddk_vulkan_icd)

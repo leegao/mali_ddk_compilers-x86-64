@@ -1,4 +1,5 @@
 #include "mali_bionic_runtime_abi.h"
+#include "guest_memory_map.h"
 #include "mali_kbase_backend_abi.h"
 #include "bionic_stub_dsl.hpp"
 
@@ -32,7 +33,7 @@ __attribute__((weak)) uint64_t __mali_guest_malloc(uint64_t size) {
 }
 
 __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
-    if (ptr >= 0x400000000ULL && ptr < 0x600000000ULL) {
+    if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
         return __mali_guest_malloc(size);
     }
     void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
@@ -40,7 +41,7 @@ __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size)
 }
 
 __attribute__((weak)) void __mali_guest_free(uint64_t ptr) {
-    if (ptr >= 0x10000ULL && (ptr < 0x400000000ULL || ptr >= 0x600000000ULL)) {
+    if (ptr >= 0x10000ULL && (ptr < mali_bionic::mem::kGuestDriverBase || ptr >= mali_bionic::mem::kGuestPltBase)) {
         std::free(reinterpret_cast<void *>(ptr));
     }
 }
@@ -585,6 +586,16 @@ void stub_stat(AOTCPUState *cpu) {
     }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
 }
+void stub_fopen(AOTCPUState *cpu) {
+    const char *path = reinterpret_cast<const char *>(cpu->x[0]);
+    const char *mode = reinterpret_cast<const char *>(cpu->x[1]);
+    if (!path || !mode || !isValidGuestPtr(cpu->x[0]) || !isValidGuestPtr(cpu->x[1])) {
+        cpu->x[0] = 0;
+        return;
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(::fopen(path, mode));
+}
+
 void stub_access(AOTCPUState *cpu) {
     const char *path = reinterpret_cast<const char *>(cpu->x[0]);
     const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
@@ -832,6 +843,7 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("stat", stub_stat),
         custom("stat64", stub_stat),
         custom("access", stub_access),
+        custom("fopen", stub_fopen),
         custom("eventfd", stub_eventfd),
         custom("getenv", stub_getenv),
         custom("getpid", stub_getpid),
@@ -861,7 +873,6 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("bsearch", stub_bsearch),
 
         // Android / libc++ helpers
-        return_arg<1>("property_get_bool"),
         custom("_ZNSt3__113__hash_memoryEPKvm", stub_hash_memory),
         custom("_ZN7android8hardware11hidl_stringC1EPKc", stub_hidl_string_ctor),
         noop("_ZN7android8hardware11hidl_stringD1Ev"),

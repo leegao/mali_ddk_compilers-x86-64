@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -55,7 +56,7 @@ public:
     std::vector<GlobDatReloc> glob_dat_relocs;
     std::vector<std::pair<std::string, uint64_t>> exported_funcs;
     std::vector<std::pair<std::string, uint64_t>> exported_data;
-    uint64_t image_base = 0x400000000ULL;
+    uint64_t image_base = mali_bionic::mem::kGuestDriverBase;
     const AArch64LifterPlugin* domain_plugin = nullptr;
     bool seed_all_dynsyms = false;
     std::string closure_mode = "minimal";
@@ -74,13 +75,13 @@ public:
     /// Loads the ELF file, maps segments, applies relocations, and parses .eh_frame/.dynsym/.plt
     /// without computing the call-graph closure (used by JIT sessions).
     bool loadAndPrepareOnly(const std::string &so_path,
-                            uint64_t img_base = 0x400000000ULL,
+                            uint64_t img_base = mali_bionic::mem::kGuestDriverBase,
                             bool seed_all = false);
 
     /// Runs the full ELF load, entrypoint discovery, call-graph closure, DWARF line load,
     /// and ctx->malloc offset detection pipeline.
     bool run(const std::string &so_path,
-             uint64_t img_base = 0x400000000ULL,
+             uint64_t img_base = mali_bionic::mem::kGuestDriverBase,
              bool seed_all = false);
 
     bool isExecutableRva(uint64_t addr) const;

@@ -3,6 +3,7 @@
 // Directly calls LLVM-21 C APIs (statically linked from third_party/prebuilts/llvm-21).
 
 #include "llvm_backend.hpp"
+#include "lowering/lowering_pipeline.hpp"
 
 #include <llvm-c/Analysis.h>
 #include <llvm-c/BitWriter.h>
@@ -57,19 +58,7 @@ LibLLVM& LibLLVM::instance() {
 }
 
 LibLLVM::LibLLVM() {
-    LLVMInitializeX86TargetInfo();
-    LLVMInitializeX86Target();
-    LLVMInitializeX86TargetMC();
-    LLVMInitializeX86AsmPrinter();
-    LLVMInitializeX86AsmParser();
-    LLVMInitializeX86Disassembler();
-
-    LLVMInitializeAArch64TargetInfo();
-    LLVMInitializeAArch64Target();
-    LLVMInitializeAArch64TargetMC();
-    LLVMInitializeAArch64AsmPrinter();
-    LLVMInitializeAArch64AsmParser();
-    LLVMInitializeAArch64Disassembler();
+    mali_bionic::lifter::ensureLlvmTargetsInitialized();
 }
 
 bool LibLLVM::process_ir(const std::string& ir_text, const std::string& module_id,
@@ -79,99 +68,26 @@ bool LibLLVM::process_ir(const std::string& ir_text, const std::string& module_i
                          const std::string& out_obj_path,
                          const std::string& target_triple,
                          const std::string& cpu_arch) const {
-    LLVMContextRef ctx = LLVMContextCreate();
-    LLVMMemoryBufferRef mem_buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(
-        ir_text.data(), ir_text.size(), module_id.c_str());
-    LLVMModuleRef mod = nullptr;
-    char* err_msg = nullptr;
+    mali_bionic::lifter::LoweringOptions opts;
+    opts.mode = mali_bionic::lifter::LoweringMode::KernelModuleKo;
+    opts.target_triple = target_triple;
+    opts.cpu_arch = cpu_arch;
+    opts.opt_pipeline = opt_pipeline;
+    opts.verify_module = verify;
+    opts.out_bc_path = out_bc_path;
+    opts.capture_optimized_ll = (out_optimized_ll != nullptr);
 
-    if (LLVMParseIRInContext(ctx, mem_buf, &mod, &err_msg) != 0) {
-        std::string err = err_msg ? err_msg : "unknown LLVM IR parse error";
-        if (err_msg) LLVMDisposeMessage(err_msg);
-        LLVMContextDispose(ctx);
-        throw std::runtime_error("LLVMParseIRInContext failed for " + module_id + ":\n" + err);
+    auto res = mali_bionic::lifter::lowerIrTextToOutput(
+        ir_text, module_id, out_obj_path, opts, mali_bionic::lifter::nullDiagnosticSink());
+    if (!res.ok) {
+        throw std::runtime_error(res.error);
     }
-
-    if (verify) {
-        char* v_err = nullptr;
-        if (LLVMVerifyModule(mod, LLVMReturnStatusAction, &v_err) != 0) {
-            std::string err = v_err ? v_err : "verifyModule failed";
-            if (v_err) LLVMDisposeMessage(v_err);
-            LLVMDisposeModule(mod);
-            LLVMContextDispose(ctx);
-            throw std::runtime_error("LLVMVerifyModule failed for " + module_id + ":\n" + err);
-        }
-        if (v_err) LLVMDisposeMessage(v_err);
-    }
-
-    LLVMTargetMachineRef tm = nullptr;
-    if (!opt_pipeline.empty() || !out_obj_path.empty()) {
-        LLVMTargetRef target = nullptr;
-        char* targ_err = nullptr;
-        if (LLVMGetTargetFromTriple(target_triple.c_str(), &target, &targ_err) != 0) {
-            if (targ_err) LLVMDisposeMessage(targ_err);
-        } else {
-            std::string arch = cpu_arch;
-            if (target_triple.find("aarch64") != std::string::npos ||
-                target_triple.find("arm64") != std::string::npos) {
-                if (arch == "x86-64-v3") arch = "generic";
-            }
-            tm = LLVMCreateTargetMachine(
-                target, target_triple.c_str(), arch.c_str(), "",
-                LLVMCodeGenLevelDefault, LLVMRelocPIC, LLVMCodeModelDefault);
-        }
-    }
-
-    if (!opt_pipeline.empty()) {
-        LLVMPassBuilderOptionsRef opts = LLVMCreatePassBuilderOptions();
-        LLVMErrorRef pass_err = LLVMRunPasses(mod, opt_pipeline.c_str(), tm, opts);
-        LLVMDisposePassBuilderOptions(opts);
-        if (pass_err) {
-            char* msg = LLVMGetErrorMessage(pass_err);
-            std::string s = msg ? msg : "LLVMRunPasses error";
-            if (msg) LLVMDisposeErrorMessage(msg);
-            if (tm) LLVMDisposeTargetMachine(tm);
-            LLVMDisposeModule(mod);
-            LLVMContextDispose(ctx);
-            throw std::runtime_error("LLVMRunPasses(" + opt_pipeline + ") failed: " + s);
-        }
-    }
-
     if (out_optimized_ll) {
-        char* s = LLVMPrintModuleToString(mod);
-        if (s) {
-            *out_optimized_ll = s;
-            LLVMDisposeMessage(s);
-        }
+        *out_optimized_ll = std::move(res.optimized_ll);
     }
-
-    if (!out_bc_path.empty()) {
-        if (LLVMWriteBitcodeToFile(mod, out_bc_path.c_str()) != 0) {
-            if (tm) LLVMDisposeTargetMachine(tm);
-            LLVMDisposeModule(mod);
-            LLVMContextDispose(ctx);
-            throw std::runtime_error("LLVMWriteBitcodeToFile failed: " + out_bc_path);
-        }
-    }
-
-    if (!out_obj_path.empty() && tm) {
-        char* emit_err = nullptr;
-        if (LLVMTargetMachineEmitToFile(tm, mod, const_cast<char*>(out_obj_path.c_str()),
-                                        LLVMObjectFile, &emit_err) != 0) {
-            std::string err = emit_err ? emit_err : "unknown codegen error";
-            if (emit_err) LLVMDisposeMessage(emit_err);
-            LLVMDisposeTargetMachine(tm);
-            LLVMDisposeModule(mod);
-            LLVMContextDispose(ctx);
-            throw std::runtime_error("LLVMTargetMachineEmitToFile failed: " + err);
-        }
-    }
-
-    if (tm) LLVMDisposeTargetMachine(tm);
-    LLVMDisposeModule(mod);
-    LLVMContextDispose(ctx);
     return true;
 }
+
 
 BackendResult process_module(
     const std::string& ir_text,
@@ -182,22 +98,33 @@ BackendResult process_module(
     const std::string& out_bc_path,
     const std::string& out_obj_path) {
     BackendResult res;
-    try {
-        std::string opt_ll;
-        LibLLVM::instance().process_ir(
-            ir_text, "bionic2llvm_module", verify, opt_pipeline,
-            (!out_ll_path.empty() ? &opt_ll : nullptr),
-            out_bc_path, out_obj_path, target_triple, "generic");
-        if (!out_ll_path.empty() && !opt_ll.empty()) {
-            std::ofstream f(out_ll_path, std::ios::binary);
-            f.write(opt_ll.data(), static_cast<std::streamsize>(opt_ll.size()));
-            res.optimized_ir = std::move(opt_ll);
-        }
-        res.ok = true;
-    } catch (const std::exception& e) {
+    mali_bionic::lifter::LoweringOptions opts;
+    opts.mode = mali_bionic::lifter::LoweringMode::KernelModuleKo;
+    opts.target_triple = target_triple;
+    opts.opt_pipeline = opt_pipeline;
+    opts.verify_module = verify;
+    opts.out_bc_path = out_bc_path;
+    opts.capture_optimized_ll = !out_ll_path.empty();
+
+    auto lr = mali_bionic::lifter::lowerIrTextToOutput(
+        ir_text, "bionic2llvm_module", out_obj_path, opts,
+        mali_bionic::lifter::nullDiagnosticSink());
+    if (!lr.ok) {
         res.ok = false;
-        res.error_message = e.what();
+        res.error_message = lr.error;
+        return res;
     }
+    if (!out_ll_path.empty()) {
+        std::ofstream ofs(out_ll_path);
+        if (!ofs) {
+            res.ok = false;
+            res.error_message = "Failed to open output .ll path: " + out_ll_path;
+            return res;
+        }
+        ofs << lr.optimized_ll;
+    }
+    res.optimized_ir = std::move(lr.optimized_ll);
+    res.ok = true;
     return res;
 }
 

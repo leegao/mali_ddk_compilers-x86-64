@@ -172,6 +172,8 @@ std::optional<AotCliConfig> AotCliConfig::parse(int argc, char** argv, std::stri
                 cfg.emit_ll_only = true;
             } else if (std::strcmp(argv[i], "--emit-bc-only") == 0) {
                 cfg.emit_bc_only = true;
+            } else if (std::strcmp(argv[i], "--direct-llvm-lowering") == 0) {
+                cfg.direct_llvm_lowering = true;
             } else if (std::strcmp(argv[i], "--verify-jtables") == 0) {
                 cfg.verify_jtables = true;
             } else if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {

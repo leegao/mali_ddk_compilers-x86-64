@@ -41,6 +41,9 @@ set(MALI_VULKAN_ICD_COMPILE_JOBS 4 CACHE STRING "Parallel workers for bionic2llv
 add_library(mali_kbase_emu_stub SHARED
     test_stub/libmali_kbase_emu_stub.c
     test_stub/mali_kbase_emu_stub_runtime.cpp
+    test_stub/stub_dmabuf_sync.cpp
+    test_stub/stub_csf_queue_engine.cpp
+    test_stub/stub_ioctl_router.cpp
     csf_emu/lifted_csffw.c
 )
 set_target_properties(mali_kbase_emu_stub PROPERTIES
@@ -55,6 +58,7 @@ target_compile_definitions(mali_kbase_emu_stub PRIVATE MALI_CSFFW_BIN_DEFAULT="$
 target_include_directories(mali_kbase_emu_stub PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/csf_emu"
+    "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
     "${CMAKE_SOURCE_DIR}/src/bionic_runtime/include"
 )
@@ -191,29 +195,23 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
     target_include_directories(${target_name} PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
-        "${CMAKE_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
+        "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
         "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
-        "${LLVM21_INC_DIR}"
     )
     if(MALI_VULKAN_ICD_ENABLE_TRACE AND TARGET mali_trace)
         target_compile_definitions(${target_name} PRIVATE MALI_VULKAN_ICD_HAS_TRACE=1)
         target_link_libraries(${target_name} PRIVATE mali_trace)
     endif()
     target_link_libraries(${target_name} PRIVATE
-        bionic2llvm_core
-        ddk_vulkan_icd_plugins
+        mali_elf_image
         mali_bionic_runtime
         ${extra_link_libs}
-        ${LLVM21_LINK_LIBS}
         ${CMAKE_DL_LIBS}
         pthread
     )
-    if(LLVM21_RPATH_DIR)
-        set_target_properties(${target_name} PROPERTIES
-            BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}"
-        )
-    endif()
+    set_target_properties(${target_name} PROPERTIES
+        BUILD_RPATH "${CMAKE_CURRENT_BINARY_DIR}"
+    )
 endfunction()
 
 # add_mali_vulkan_icd_variant(
@@ -232,7 +230,7 @@ add_mali_vulkan_icd_variant(
 # Serialize the Vulkan ICD library build behind the main cmpbe lift as well,
 # so building this target directly (not just via mali_vulkan_icd_full_aot)
 # also waits for the RAM-heavy lift to finish.
-if(TARGET r54p3_lift_cmpbe)
+if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND TARGET r54p3_lift_cmpbe)
     add_dependencies(mali_r54p3_vulkan_icd_kbase_direct r54p3_lift_cmpbe)
 endif()
 
@@ -271,3 +269,8 @@ endif()
 # mali_r54p3_vulkan_icd_uapi
 add_dependencies(test_ddk_vulkan_icd mali_r54p3_vulkan_icd_kbase_direct)
 add_test(NAME test_ddk_vulkan_icd COMMAND test_ddk_vulkan_icd)
+
+# Hygiene gate (Wave 2 Knot 2 / Wave 3): assert the runtime Vulkan ICD .so links ZERO libLLVM.
+add_test(NAME test_hygiene_no_llvm_in_icd
+    COMMAND bash -c "readelf -d $<TARGET_FILE:mali_r54p3_vulkan_icd_kbase_direct> | grep -i llvm && exit 1 || exit 0"
+)

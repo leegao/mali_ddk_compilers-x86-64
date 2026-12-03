@@ -26,6 +26,7 @@ add_library(bionic2llvm_core STATIC
     driver/chunk_cache.cpp
     driver/lifting_session.cpp
     lifting/elf_callgraph.cpp
+    lifting/lifter_plugin_registry.cpp
     lifting/pic_jump_table.cpp
     lifting/wrapper_emitter.cpp
     lifting/aarch64_ir_lifter.cpp
@@ -34,6 +35,7 @@ add_library(bionic2llvm_core STATIC
     lifting/lift_branch_sys.cpp
     lifting/aarch64_ir_lifter_simd.cpp
     lowering/bionic_llvm_passes.cpp
+    lowering/lowering_pipeline.cpp
     lowering/aarch64_opt_passes.cpp
     lowering/passes.cpp
     lowering/pass_guest_stack_alignment.cpp
@@ -47,6 +49,7 @@ set_target_properties(bionic2llvm_core PROPERTIES
 target_compile_options(bionic2llvm_core PRIVATE -O2 -fPIC)
 target_include_directories(bionic2llvm_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
     "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 target_link_libraries(bionic2llvm_core PUBLIC
@@ -90,5 +93,10 @@ add_test(NAME test_aot_jit_ir_equivalence COMMAND test_aot_jit_ir_equivalence)
 add_executable(test_direct_vs_text_lowering
     ${CMAKE_SOURCE_DIR}/tests/test_direct_vs_text_lowering.cpp
 )
+set_target_properties(test_direct_vs_text_lowering PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_compile_options(test_direct_vs_text_lowering PRIVATE -O2 -fPIC)
 target_link_libraries(test_direct_vs_text_lowering PRIVATE bionic2llvm_core)
+if(LLVM21_RPATH_DIR)
+    set_target_properties(test_direct_vs_text_lowering PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+endif()
 add_test(NAME test_direct_vs_text_lowering COMMAND test_direct_vs_text_lowering)

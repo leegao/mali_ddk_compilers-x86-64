@@ -5,7 +5,7 @@
 
 #include "mali_kbase_plugins/elf_ko_loader.h"
 
-namespace ultrs::ko_lifter {
+namespace mali_bionic::ko_lifter {
 
 using KoRelaEntry = mali_bionic::KoRelaEntry;
 using KoSymbolInfo = mali_bionic::KoSymbolInfo;
@@ -48,4 +48,4 @@ bool lift_single_ko_module_to_ir(
     bool count_insns = true,
     bool instrument_calls = true);
 
-} // namespace ultrs::ko_lifter
+} // namespace mali_bionic::ko_lifter

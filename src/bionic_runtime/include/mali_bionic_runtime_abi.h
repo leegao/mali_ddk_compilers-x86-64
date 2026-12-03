@@ -59,6 +59,24 @@ const void *mali_bionic_runtime_find_property(const char *key);
 /** Reads a property previously located by `mali_bionic_runtime_find_property`. */
 int mali_bionic_runtime_read_property(const void *prop_info, char *out_name, char *out_value);
 
+/**
+ * Retrieve stable C-string pointers and current serial for a property record
+ * returned by `mali_bionic_runtime_find_property`. Used to implement Android's
+ * `__system_property_read_callback(pi, cb, cookie)`. Returns 0 on success, -1 if invalid.
+ */
+int mali_bionic_runtime_get_property_record(const void *prop_info,
+                                            const char **out_name,
+                                            const char **out_value,
+                                            uint32_t *out_serial);
+
+/**
+ * Emulate `android::base::CachedProperty::CachedProperty(const char* name)` and
+ * `android::base::CachedProperty::Get(bool* changed)` using a layout-agnostic
+ * host side-table keyed by guest object address.
+ */
+void mali_bionic_cached_property_ctor(uint64_t self_addr, const char *prop_name);
+const char *mali_bionic_cached_property_get(uint64_t self_addr, uint8_t *out_changed);
+
 /** Returns cumulative runtime telemetry for diagnostics and tests. */
 void mali_bionic_runtime_get_stats(MaliBionicRuntimeStats *out_stats);
 

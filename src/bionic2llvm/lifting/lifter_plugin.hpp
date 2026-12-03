@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <map>
 #include <vector>
 
 #include "aarch64/abi_aapcs64.hpp"
@@ -60,6 +61,13 @@ class ELF64LoaderAndCallGraphPass;
 class AArch64LifterPlugin {
 public:
     virtual ~AArch64LifterPlugin() = default;
+
+    // Optional domain metadata hooks queried by the generic AOT/JIT drivers
+    // through LifterPluginRegistry without including concrete plugin headers.
+    virtual bool domainIncludeDispatchTableRoots() const { return true; }
+    virtual std::vector<std::string> domainExtraSeedSymbols() const { return {}; }
+    virtual std::string domainCtxMallocProbeSymbol() const { return {}; }
+    virtual std::map<std::string, std::string> domainPltOverrides() const { return {}; }
 
     // Optional domain-specific entry point discovery (e.g. Vulkan HMI/dispatch tables).
     virtual void discoverDomainEntries(ELF64LoaderAndCallGraphPass& /*loader*/) const {}

@@ -1,4 +1,5 @@
 #include "jit_fallback_session.hpp"
+#include "guest_memory_map.h"
 #include "aot_so_profiler.hpp"
 #include "runtime_config.hpp"
 
@@ -74,7 +75,7 @@ JitFallbackSession &JitFallbackSession::global() {
 void JitFallbackSession::configure(const JitSessionConfig &cfg) {
     std::lock_guard<std::mutex> lk(jit_mu_);
     cfg_ = cfg;
-    if (cfg_.image_base == 0) cfg_.image_base = 0x400000000ULL;
+    if (cfg_.image_base == 0) cfg_.image_base = mali_bionic::mem::kGuestDriverBase;
     if (cfg_.image_span == 0) cfg_.image_span = 0x04000000ULL;
     if (!cfg_.plt_table_name || !cfg_.plt_table_name[0]) {
         cfg_.plt_table_name = "g_aot_plt_table";
@@ -105,7 +106,7 @@ void *JitFallbackSession::ensureSelfGlobal() {
 }
 
 MaliJitFn JitFallbackSession::lookupFast(uint64_t target_va) const {
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint32_t h = static_cast<uint32_t>(((target_va - base) >> 2) * 0x9E3779B1U) &
                        static_cast<uint32_t>(kFastCacheSize - 1);
     for (size_t probe = 0; probe < 16; ++probe) {
@@ -122,7 +123,7 @@ MaliJitFn JitFallbackSession::lookupFast(uint64_t target_va) const {
 }
 
 void JitFallbackSession::insertFast(uint64_t target_va, MaliJitFn fn) {
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     if (mali_trace_mark_jit_rva && target_va >= base && target_va < base + 0x20000000ULL) {
         mali_trace_mark_jit_rva(static_cast<uint32_t>(target_va - base));
     }
@@ -274,7 +275,7 @@ MaliJitProfileEntry *JitFallbackSession::getOrCreateProfileEntry(uint64_t rva,
     auto ent = std::make_unique<MaliJitProfileEntry>();
     ent->rva = rva;
     ent->fn_size = fn_size;
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const char *dbg = cfg_.debug_symbol_resolver ? cfg_.debug_symbol_resolver(base + rva) : nullptr;
     if (dbg && dbg[0] && std::strncmp(dbg, "sub_", 4) != 0) {
         ent->name = dbg;
@@ -309,13 +310,13 @@ void JitFallbackSession::onCompiledCb(uint64_t rva,
     if (!fn) return;
     self->compiled_rvas_.insert(rva);
     self->getOrCreateProfileEntry(rva, fn_name, fn_size);
-    const uint64_t base = self->cfg_.image_base ? self->cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = self->cfg_.image_base ? self->cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     self->insertFast(base + rva, fn);
     self->funcs_compiled_.fetch_add(1, std::memory_order_relaxed);
 }
 
 MaliJitFn JitFallbackSession::getOrCompile(AOTCPUState *cpu, uint64_t target_va) {
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint64_t span = cfg_.image_span ? cfg_.image_span : 0x04000000ULL;
     if (target_va < base || target_va >= base + span) return nullptr;
     const uint64_t rva = target_va - base;
@@ -376,7 +377,7 @@ MaliJitFn JitFallbackSession::getOrCompile(AOTCPUState *cpu, uint64_t target_va)
 }
 
 bool JitFallbackSession::tryDispatch(AOTCPUState *cpu, uint64_t target_va) {
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint64_t span = cfg_.image_span ? cfg_.image_span : 0x04000000ULL;
     if (target_va >= base && target_va < base + span) {
         if (MaliJitFn fn = lookupFast(target_va)) {
@@ -392,7 +393,7 @@ bool JitFallbackSession::tryDispatch(AOTCPUState *cpu, uint64_t target_va) {
 }
 
 void JitFallbackSession::recordEnter(AOTCPUState *cpu, uint64_t rva, const char *fn_name, uint32_t fn_size) {
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint64_t span = cfg_.image_span ? cfg_.image_span : 0x04000000ULL;
     if (rva >= base) rva -= base;
     MaliJitProfileEntry *ent = getOrCreateProfileEntry(rva, fn_name, fn_size);
@@ -444,7 +445,7 @@ void JitFallbackSession::dumpProfile(const char *default_profile_path,
                                      const char *auto_seeds_path,
                                      bool print_summary) {
     std::lock_guard<std::mutex> dump_lk(dump_mu_);
-    const uint64_t base = cfg_.image_base ? cfg_.image_base : 0x400000000ULL;
+    const uint64_t base = cfg_.image_base ? cfg_.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint64_t span = cfg_.image_span ? cfg_.image_span : 0x04000000ULL;
 
     std::vector<const MaliJitProfileEntry *> executed;

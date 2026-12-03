@@ -9,9 +9,7 @@
 #include "jit_fallback_session.hpp"
 #include "plt_dispatch_registry.hpp"
 #include "mali_kbase_uapi.h"
-#include "lifting/elf_callgraph.hpp"
-#include "ddk_vulkan_icd_plugin.h"
-#include "mali_domain_entry_discovery.hpp"
+#include "elf64_image.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -1112,14 +1110,15 @@ int mali_vulkan_icd_discover_guest_surface(const char *ddk_so_path,
     std::memset(out_info, 0, sizeof(*out_info));
     out_info->backend_mode = MALI_VK_BACKEND_MODE;
 
-    mali_bionic::DdkVulkanIcdLifterPlugin vk_discovery_plugin(mali_bionic::DdkVulkanIcdLifterPlugin::Options{});
-    mali_bionic::ELF64LoaderAndCallGraphPass cg;
-    cg.domain_plugin = &vk_discovery_plugin;
-    if (!cg.loadAndPrepareOnly(ddk_so_path, false)) {
+    mali_bionic::elf::Elf64Image img;
+    std::string err;
+    if (!mali_bionic::elf::Elf64Image::loadFromFile(ddk_so_path, img, err)) {
         return -2;
     }
-    out_info->total_vk_entrypoints = static_cast<uint32_t>(cg.vk_dispatch_entries.size());
-    for (const auto &[name, addr] : cg.vk_dispatch_entries) {
+    mali_bionic::elf::MaliHalDiscovery hal;
+    mali_bionic::elf::discoverMaliHalEntries(img, hal);
+    out_info->total_vk_entrypoints = static_cast<uint32_t>(hal.vk_dispatch_entries.size());
+    for (const auto &[name, addr] : hal.vk_dispatch_entries) {
         if (name == "vkCreateInstance") out_info->vk_create_instance_vaddr = addr;
         else if (name == "vkCreateDevice") out_info->vk_create_device_vaddr = addr;
         else if (name == "vkQueueSubmit") out_info->vk_queue_submit_vaddr = addr;

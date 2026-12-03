@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -21,7 +22,7 @@ struct LifterConfig {
     std::string prefix = "aot";
     std::string output_prefix = "r54p3";
     std::string plt_table_name = "g_aot_plt_table";
-    uint64_t image_base = 0x400000000ULL;
+    uint64_t image_base = mali_bionic::mem::kGuestDriverBase;
     bool seed_all_dynsyms = false;
     std::string closure_mode = "minimal";
     bool closure_mode_from_env = false;

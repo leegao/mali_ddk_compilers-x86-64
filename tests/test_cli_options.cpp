@@ -67,11 +67,9 @@ int main() {
     assert(!bad.has_value() && !err.empty());
 
     {
-        const char* argv[] = {"bionic2llvm", "--lift-so", "a.so", "out.o", "--direct-llvm-lowering"};
-        AotCliConfig cfg;
-        std::string err;
-        assert(parseAotCliOptions(5, const_cast<char**>(argv), cfg, err));
-        assert(cfg.direct_llvm_lowering);
+        auto dl = parseArgs({"bionic2llvm", "--lift-so", "a.so", "out.o", "--direct-llvm-lowering"}, err);
+        assert(dl.has_value());
+        assert(dl->direct_llvm_lowering);
     }
     std::printf("[PASS] test_cli_options (6 CLI parsing scenarios verified)\n");
     return 0;

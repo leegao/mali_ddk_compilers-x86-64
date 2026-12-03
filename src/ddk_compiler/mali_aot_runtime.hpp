@@ -1,4 +1,5 @@
 #pragma once
+#include "guest_memory_map.h"
 #include "mali_ddk_r54p3_bss_seed.hpp"
 #include "crash_diagnostics.hpp"
 #include "guest_image_bootstrap.hpp"
@@ -289,7 +290,7 @@ struct MaliAotGlobalRuntime {
         }
 
 
-        stack_mem = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(0x700000000ULL), stack_size,
+        stack_mem = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(mali_bionic::mem::kGuestStackBase), stack_size,
                                                PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
         tls_mem   = static_cast<uint8_t*>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
         *reinterpret_cast<uint64_t*>(tls_mem + 0x28) = BIONIC_STACK_GUARD_CANARY;

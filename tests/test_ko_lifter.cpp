@@ -208,9 +208,9 @@ int main() {
     writeRichSyntheticKo(tmp_ko);
 
     // Verify ELF64KoLoaderPass parsing, relocations, and .rodata slice size inference
-    ultrs::ko_lifter::ParsedKoModule mod;
+    mali_bionic::ko_lifter::ParsedKoModule mod;
     std::string err;
-    bool ok = ultrs::ko_lifter::parse_elf64_ko("r44p1", tmp_ko, mod, err);
+    bool ok = mali_bionic::ko_lifter::parse_elf64_ko("r44p1", tmp_ko, mod, err);
     assert(ok && err.empty());
     assert(mod.profile_id == KO_PROFILE_R44P1);
     assert(mod.text.size() == 40U);
@@ -219,8 +219,8 @@ int main() {
     assert(mod.relocAt(0x08) != nullptr && mod.relocAt(0x08)->r_type == 275U);
     assert(mod.relocAt(0x0c) != nullptr && mod.relocAt(0x0c)->r_type == 277U);
     assert(mod.relocAt(0x18) != nullptr && mod.relocAt(0x18)->sym_name == "__kmalloc");
-    assert(ultrs::ko_lifter::infer_rodata_slice_size(mod, 0) == 8U);
-    assert(ultrs::ko_lifter::infer_rodata_slice_size(mod, 8) == 8U);
+    assert(mali_bionic::ko_lifter::infer_rodata_slice_size(mod, 0) == 8U);
+    assert(mali_bionic::ko_lifter::infer_rodata_slice_size(mod, 8) == 8U);
 
     // Verify ForeignFunctionRegistry for both Bionic .so PLTs and Linux kernel .ko shims
     {
@@ -248,7 +248,7 @@ int main() {
     }
 
     // Verify unified single-.ko IR lifting + native x86-64 object codegen
-    ok = ultrs::ko_lifter::lift_single_ko_module_to_ir(
+    ok = mali_bionic::ko_lifter::lift_single_ko_module_to_ir(
         tmp_ko, "r44p1", tmp_ll, err, tmp_obj, false, true, true);
     if (!ok) {
         std::fprintf(stderr, "lift_single_ko_module_to_ir failed: %s\n", err.c_str());

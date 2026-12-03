@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -35,7 +36,7 @@ bool aot_patch_plt_by_name(const char *sym_name, MaliAotPltFn fn);
 
 namespace mali_bionic {
 
-constexpr uint64_t kSynthPltVaBase = 0x600000000ULL;
+constexpr uint64_t kSynthPltVaBase = mali_bionic::mem::kGuestPltBase;
 
 /**
  * Unified PLT slot registry, lifted `libc++_shared.so` export map

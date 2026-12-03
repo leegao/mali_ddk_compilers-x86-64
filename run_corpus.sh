@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_corpus.sh — run every ../corpus_synth_probes/cs_*.spv through the
-# panthor_r54p3_oracle with JIT + ICD logging enabled.
+# ddk_google_r54p3_compiler with JIT + ICD logging enabled.
 #
 # Usage:
 #   ./run_corpus.sh [flags]
@@ -8,7 +8,7 @@
 # Flags:
 #   -i, --input DIR     Directory holding cs_*.spv   (default: corpus_synth_probes)
 #   -o, --output DIR    Directory for per-file logs  (default: corpus_logs/<timestamp>)
-#   -b, --binary PATH   Oracle binary                (default: build/panthor_r54p3_oracle)
+#   -b, --binary PATH   Oracle binary                (default: build/ddk_google_r54p3_compiler)
 #   -s, --stage STAGE   Shader stage                 (default: auto)
 #   -t, --timeout SEC   Per-file timeout in seconds  (default: 180; 0 = no timeout)
 #   -j, --jobs N        Run N files in parallel      (default: 1)
@@ -24,7 +24,7 @@ cd "$SCRIPT_DIR"
 
 INPUT_DIR="corpus_synth_probes"
 OUTPUT_DIR=""
-BINARY="build/panthor_r54p3_oracle"
+BINARY="build/ddk_google_r54p3_compiler"
 STAGE="auto"
 TIMEOUT=180
 JOBS=1

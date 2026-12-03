@@ -7,6 +7,7 @@
 //   - Unified PLT hook naming convention: mali_stubs_<symbol>_hook(...) (doco.PyByLvnLlstKu7bbPIb8jg)
 // ============================================================================
 #pragma once
+#include "mali_bionic_runtime_abi.h"
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -53,181 +54,77 @@ static inline uint64_t mali_stubs_vsnprintf_hook(uint64_t dst_addr, uint64_t max
     return bionic_aapcs64_vsnprintf_bridge(dst_addr, maxlen, fmt_addr, va_addr);
 }
 
-// 2. Distinct Bionic __errno() vs __set_errno_internal(int) (doco.D_X3y2z1a4b5c6d7e8f9gA)
-//    - __errno() takes 0 arguments and returns int* (&errno) in TLS.
-//    - __set_errno_internal(int n) sets errno = n and returns -1L.
+// 2. Unified Bionic __errno() vs __set_errno_internal(int) backed by mali_bionic_runtime.
 static inline uint64_t mali_stubs___errno_hook(void) {
-    return reinterpret_cast<uint64_t>(&errno);
+    return reinterpret_cast<uint64_t>(mali_bionic_errno());
 }
 static inline int64_t mali_stubs___set_errno_internal_hook(int32_t err_val) {
-    errno = err_val;
+    *mali_bionic_errno() = err_val;
     return -1LL;
 }
 
-// 3. Static Adaptation of libhybris-arlinux Bionic-to-glibc Sync & Cond Shims
-//    (bionic_mutex_t = 40B vs glibc pthread_mutex_t = 40B; magic 0x42694D78 indirection)
-static constexpr uint32_t BIONIC_HYBRIS_MUTEX_MAGIC = 0x42694D78U;
-static constexpr uint32_t BIONIC_HYBRIS_COND_MAGIC  = 0x42694364U;
-struct BionicHybrisMutexSlot {
-    uint32_t        magic;
-    uint32_t        bionic_state;
-    pthread_mutex_t* host_mtx;
-};
-static inline pthread_mutex_t* mali_hybris_resolve_mutex(uint64_t mtx_va) {
-    if (!mtx_va) return nullptr;
-    auto* slot = reinterpret_cast<BionicHybrisMutexSlot*>(mtx_va);
-    if (slot->magic != BIONIC_HYBRIS_MUTEX_MAGIC || !slot->host_mtx) {
-        slot->host_mtx = static_cast<pthread_mutex_t*>(std::calloc(1, sizeof(pthread_mutex_t)));
-        pthread_mutexattr_t attr;
-        pthread_mutexattr_init(&attr);
-        uint32_t btype = (slot->bionic_state >> 14) & 0x3U;
-        if (btype == 1U) pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-        else if (btype == 2U) pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK);
-        pthread_mutex_init(slot->host_mtx, &attr);
-        pthread_mutexattr_destroy(&attr);
-        slot->magic = BIONIC_HYBRIS_MUTEX_MAGIC;
-    }
-    return slot->host_mtx;
-}
+// 3. Unified in-place Linux SYS_futex Bionic pthread sync shims (mali_bionic_runtime).
+//    Retires the legacy unsynchronized libhybris heap-indirection mutexes so
+//    ddk_compiler and ddk_vulkan_icd share one race-free ABI.
 static inline int mali_stubs_pthread_mutex_lock_hook(uint64_t mtx_va) {
-    pthread_mutex_t* m = mali_hybris_resolve_mutex(mtx_va);
-    return m ? pthread_mutex_lock(m) : 0;
+    return mali_bionic_pthread_mutex_lock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_mutex_unlock_hook(uint64_t mtx_va) {
-    pthread_mutex_t* m = mali_hybris_resolve_mutex(mtx_va);
-    return m ? pthread_mutex_unlock(m) : 0;
+    return mali_bionic_pthread_mutex_unlock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_mutex_trylock_hook(uint64_t mtx_va) {
-    pthread_mutex_t* m = mali_hybris_resolve_mutex(mtx_va);
-    return m ? pthread_mutex_trylock(m) : 0;
+    return mali_bionic_pthread_mutex_trylock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_mutex_init_hook(uint64_t mtx_va, uint64_t attr_va) {
-    if (!mtx_va) return 22;
-    auto* slot = reinterpret_cast<BionicHybrisMutexSlot*>(mtx_va);
-    slot->magic = 0;
-    slot->bionic_state = 0;
-    if (attr_va) {
-        uint32_t raw_attr = *reinterpret_cast<const uint32_t*>(attr_va);
-        if ((raw_attr & 0xFFFF0000U) == 0x4D410000U) {
-            slot->bionic_state = (raw_attr & 0x3U) << 14;
-        } else {
-            slot->bionic_state = (raw_attr & 0x3U) << 14;
-        }
-    }
-    slot->host_mtx = nullptr;
-    return mali_hybris_resolve_mutex(mtx_va) ? 0 : 12;
+    return mali_bionic_pthread_mutex_init(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)),
+        reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_mutex_destroy_hook(uint64_t mtx_va) {
-    if (!mtx_va) return 0;
-    auto* slot = reinterpret_cast<BionicHybrisMutexSlot*>(mtx_va);
-    if (slot->magic == BIONIC_HYBRIS_MUTEX_MAGIC && slot->host_mtx) {
-        pthread_mutex_destroy(slot->host_mtx);
-        std::free(slot->host_mtx);
-        slot->host_mtx = nullptr;
-        slot->magic = 0;
-    }
-    return 0;
-}
-
-struct BionicHybrisCondSlot {
-    uint32_t       magic;
-    uint32_t       reserved;
-    pthread_cond_t* host_cond;
-};
-static inline pthread_cond_t* mali_hybris_resolve_cond(uint64_t cond_va) {
-    if (!cond_va) return nullptr;
-    auto* slot = reinterpret_cast<BionicHybrisCondSlot*>(cond_va);
-    if (slot->magic != BIONIC_HYBRIS_COND_MAGIC || !slot->host_cond) {
-        slot->host_cond = static_cast<pthread_cond_t*>(std::calloc(1, sizeof(pthread_cond_t)));
-        pthread_cond_init(slot->host_cond, nullptr);
-        slot->magic = BIONIC_HYBRIS_COND_MAGIC;
-    }
-    return slot->host_cond;
+    return mali_bionic_pthread_mutex_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_cond_init_hook(uint64_t cond_va, uint64_t attr_va) {
-    (void)attr_va;
-    if (!cond_va) return 22;
-    auto* slot = reinterpret_cast<BionicHybrisCondSlot*>(cond_va);
-    slot->magic = 0; slot->host_cond = nullptr;
-    return mali_hybris_resolve_cond(cond_va) ? 0 : 12;
+    return mali_bionic_pthread_cond_init(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
+        reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_cond_destroy_hook(uint64_t cond_va) {
-    if (!cond_va) return 0;
-    auto* slot = reinterpret_cast<BionicHybrisCondSlot*>(cond_va);
-    if (slot->magic == BIONIC_HYBRIS_COND_MAGIC && slot->host_cond) {
-        pthread_cond_destroy(slot->host_cond);
-        std::free(slot->host_cond);
-        slot->host_cond = nullptr; slot->magic = 0;
-    }
-    return 0;
+    return mali_bionic_pthread_cond_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
 }
 static inline int mali_stubs_pthread_cond_wait_hook(uint64_t cond_va, uint64_t mtx_va) {
-    pthread_cond_t* c = mali_hybris_resolve_cond(cond_va);
-    pthread_mutex_t* m = mali_hybris_resolve_mutex(mtx_va);
-    return (c && m) ? pthread_cond_wait(c, m) : 0;
+    return mali_bionic_pthread_cond_wait(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
-static inline int mali_stubs_pthread_cond_timedwait_hook(uint64_t cond_va, uint64_t mtx_va, uint64_t abstime_va) {
-    pthread_cond_t* c = mali_hybris_resolve_cond(cond_va);
-    pthread_mutex_t* m = mali_hybris_resolve_mutex(mtx_va);
-    const struct timespec* ts = reinterpret_cast<const struct timespec*>(abstime_va);
-    return (c && m && ts) ? pthread_cond_timedwait(c, m, ts) : 0;
+static inline int mali_stubs_pthread_cond_timedwait_hook(uint64_t cond_va, uint64_t mtx_va, uint64_t ts_va) {
+    return mali_bionic_pthread_cond_timedwait(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)),
+        reinterpret_cast<const struct timespec*>(static_cast<uintptr_t>(ts_va)));
 }
 static inline int mali_stubs_pthread_cond_signal_hook(uint64_t cond_va) {
-    pthread_cond_t* c = mali_hybris_resolve_cond(cond_va);
-    return c ? pthread_cond_signal(c) : 0;
+    return mali_bionic_pthread_cond_signal(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
 }
 static inline int mali_stubs_pthread_cond_broadcast_hook(uint64_t cond_va) {
-    pthread_cond_t* c = mali_hybris_resolve_cond(cond_va);
-    return c ? pthread_cond_broadcast(c) : 0;
-}
-
-static constexpr uint32_t BIONIC_HYBRIS_RWLOCK_MAGIC = 0x42695277U;
-struct BionicHybrisRwlockSlot {
-    uint32_t         magic;
-    uint32_t         reserved;
-    pthread_rwlock_t* host_rw;
-};
-static inline pthread_rwlock_t* mali_hybris_resolve_rwlock(uint64_t rw_va) {
-    if (!rw_va) return nullptr;
-    auto* slot = reinterpret_cast<BionicHybrisRwlockSlot*>(rw_va);
-    if (slot->magic != BIONIC_HYBRIS_RWLOCK_MAGIC || !slot->host_rw) {
-        slot->host_rw = static_cast<pthread_rwlock_t*>(std::calloc(1, sizeof(pthread_rwlock_t)));
-        pthread_rwlock_init(slot->host_rw, nullptr);
-        slot->magic = BIONIC_HYBRIS_RWLOCK_MAGIC;
-    }
-    return slot->host_rw;
+    return mali_bionic_pthread_cond_broadcast(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
 }
 static inline int mali_stubs_pthread_rwlock_init_hook(uint64_t rw_va, uint64_t attr_va) {
-    (void)attr_va;
-    if (!rw_va) return 22;
-    auto* slot = reinterpret_cast<BionicHybrisRwlockSlot*>(rw_va);
-    slot->magic = 0; slot->host_rw = nullptr;
-    return mali_hybris_resolve_rwlock(rw_va) ? 0 : 12;
+    return mali_bionic_pthread_rwlock_init(
+        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)),
+        reinterpret_cast<const void*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_rwlock_destroy_hook(uint64_t rw_va) {
-    if (!rw_va) return 0;
-    auto* slot = reinterpret_cast<BionicHybrisRwlockSlot*>(rw_va);
-    if (slot->magic == BIONIC_HYBRIS_RWLOCK_MAGIC && slot->host_rw) {
-        pthread_rwlock_destroy(slot->host_rw);
-        std::free(slot->host_rw);
-        slot->host_rw = nullptr; slot->magic = 0;
-    }
-    return 0;
+    return mali_bionic_pthread_rwlock_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)));
 }
 static inline int mali_stubs_pthread_rwlock_rdlock_hook(uint64_t rw_va) {
-    pthread_rwlock_t* r = mali_hybris_resolve_rwlock(rw_va);
-    return r ? pthread_rwlock_rdlock(r) : 0;
+    return mali_bionic_pthread_rwlock_rdlock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)));
 }
 static inline int mali_stubs_pthread_rwlock_wrlock_hook(uint64_t rw_va) {
-    pthread_rwlock_t* r = mali_hybris_resolve_rwlock(rw_va);
-    return r ? pthread_rwlock_wrlock(r) : 0;
+    return mali_bionic_pthread_rwlock_wrlock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)));
 }
 static inline int mali_stubs_pthread_rwlock_unlock_hook(uint64_t rw_va) {
-    pthread_rwlock_t* r = mali_hybris_resolve_rwlock(rw_va);
-    return r ? pthread_rwlock_unlock(r) : 0;
+    return mali_bionic_pthread_rwlock_unlock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)));
 }
-
-// Exported Pass 5 PLT symbols for Bionic pthread_*
 __attribute__((visibility("default"), weak, used)) int __mali_bionic_pthread_mutex_init(uint64_t m, uint64_t a) { return mali_stubs_pthread_mutex_init_hook(m, a); }
 __attribute__((visibility("default"), weak, used)) int __mali_bionic_pthread_mutex_destroy(uint64_t m) { return mali_stubs_pthread_mutex_destroy_hook(m); }
 __attribute__((visibility("default"), weak, used)) int __mali_bionic_pthread_mutex_lock(uint64_t m) { return mali_stubs_pthread_mutex_lock_hook(m); }

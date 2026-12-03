@@ -1,4 +1,5 @@
 #include "ddk_vulkan_icd_plugin.h"
+#include "lifting/lifter_plugin_registry.hpp"
 #include "mali_domain_entry_discovery.hpp"
 
 #include <cstddef>
@@ -234,5 +235,29 @@ AArch64LifterPlugin::ForeignCallLoweringResult DdkVulkanIcdLifterPlugin::tryLowe
 void DdkVulkanIcdLifterPlugin::discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const {
     discoverMaliVulkanAndKbaseEntries(loader);
 }
+
+
+static std::unique_ptr<AArch64LifterPlugin> makeVulkanIcdPlugin(std::string_view options) {
+    DdkVulkanIcdLifterPlugin::Options vk_opts;
+    if (options == "uapi" || options == "uapi_passthrough") {
+        vk_opts.backend_mode = VulkanBackendLoweringMode::UapiPassthrough;
+    } else {
+        vk_opts.backend_mode = VulkanBackendLoweringMode::KbaseEmuDirect;
+    }
+    return std::make_unique<DdkVulkanIcdLifterPlugin>(vk_opts);
+}
+
+void registerDdkVulkanIcdPlugin() {
+    auto &reg = mali_bionic::lifter::LifterPluginRegistry::instance();
+    reg.registerPlugin("ddk_vulkan_icd", &makeVulkanIcdPlugin);
+    reg.registerPlugin("default", &makeVulkanIcdPlugin);
+}
+
+namespace {
+static const mali_bionic::lifter::LifterPluginRegistrar kDdkVulkanIcdRegistrar(
+    "ddk_vulkan_icd", &makeVulkanIcdPlugin);
+static const mali_bionic::lifter::LifterPluginRegistrar kDefaultPluginRegistrar(
+    "default", &makeVulkanIcdPlugin);
+} // namespace
 
 } // namespace mali_bionic

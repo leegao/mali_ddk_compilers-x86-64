@@ -16,12 +16,22 @@
 #include "trace/trace_recorder.h"
 #include "generated/mali_aot_forwarders_autogen.h"
 #include "generated/r54p3_debug_symbols.h"
+#include "aot_so_profiler.hpp"
 
 #include <csetjmp>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+namespace {
+struct R54p3ProfilerSymbolRegistrar {
+    R54p3ProfilerSymbolRegistrar() {
+        aot_so_profiler_set_symbol_resolver(&r54p3_lookup_debug_symbol_by_va);
+    }
+};
+static R54p3ProfilerSymbolRegistrar g_r54p3_profiler_symbol_registrar;
+} // namespace
 
 extern "C" {
 void aot_cmpbe_v2_compile_multiple_shaders(AOTCPUState* cpu);

@@ -1,4 +1,5 @@
-// Unit tests for ChunkCache (SHA-256 determinism, fingerprint sensitivity, hit/miss, TTL mtime refresh).
+// Unit tests for ChunkCache (SHA-256 determinism, fingerprint/binary/plugin/CPU sensitivity,
+// fail-closed unreadable file handling, hit/miss, TTL mtime refresh).
 #include "driver/chunk_cache.hpp"
 
 #include <cassert>
@@ -22,19 +23,30 @@ int main() {
         out << "; test IR chunk\ndefine void @f(ptr %c) { ret void }\n";
     }
 
-    // 1. Key determinism across repeated calls
+    // Key determinism across repeated calls
     std::string k1 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a");
     std::string k2 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a");
     assert(k1.size() == 64);
     assert(k1 == k2);
+    assert(!ChunkCache::selfBinaryFingerprint().empty());
 
-    // 2. Key changes when codegen fingerprint or leaf-safe hash changes
+    // Key changes when codegen fingerprint, leaf-safe hash, plugin, CPU, or binary ID changes
     std::string k3 = ChunkCache::computeKey(ll_file, 0x123456789abcdef1ULL, "leafhash_a");
     std::string k4 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_b");
+    std::string k5 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "ddk_vulkan_icd");
+    std::string k6 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", "generic");
+    std::string k7 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", "x86-64-v3", "buildid:deadbeef");
     assert(k1 != k3);
     assert(k1 != k4);
+    assert(k1 != k5);
+    assert(k1 != k6);
+    assert(k1 != k7);
 
-    // 3. Leaf-safe file parsing ignores comments/empty lines and produces deterministic hash
+    // Unreadable .ll file must fail closed (empty key, never hash 0 bytes)
+    std::string missing_key = ChunkCache::computeKey(tmp_dir + "/does_not_exist.ll", 0x123456789abcdef0ULL, "leafhash_a");
+    assert(missing_key.empty());
+
+    // Leaf-safe file parsing ignores comments/empty lines and produces deterministic hash
     std::string ls_file = tmp_dir + "/leaf_safe.txt";
     {
         std::ofstream out(ls_file);
@@ -47,20 +59,20 @@ int main() {
     assert(syms.count("aot_sub_00001000") == 1);
     assert(lhash.size() == 64);
 
-    // 4. Cache miss -> populate -> cache hit refreshes mtime (defeating TTL sweeper)
+    // Cache miss -> populate -> cache hit refreshes mtime (defeating TTL sweeper)
     std::string cache_dir = ChunkCache::resolveDir(tmp_dir + "/r54p3_lifted.o", "");
     ChunkCache cache(ChunkCacheConfig{true, cache_dir});
     assert(cache.prepare());
 
     std::string hit_path;
     assert(!cache.lookup(k1, hit_path));
+    assert(!cache.lookup("", hit_path));
 
     std::string obj_path = cache.objectPathForKey(k1);
     {
         std::ofstream out(obj_path, std::ios::binary);
         out << "ELF_FAKE_OBJECT_BYTES";
     }
-    // Backdate mtime to 2020-01-01 to simulate an old cached file
     struct utimbuf old_times{};
     old_times.actime = 1577836800;
     old_times.modtime = 1577836800;
@@ -84,6 +96,6 @@ int main() {
     rmdir(cache_dir.c_str());
     rmdir(tmp_dir.c_str());
 
-    std::printf("[PASS] test_chunk_cache (determinism, fingerprint sensitivity, leaf-safe hash, TTL mtime refresh)\n");
+    std::printf("[PASS] test_chunk_cache (determinism, binary/plugin/CPU sensitivity, fail-closed missing file, TTL refresh)\n");
     return 0;
 }

@@ -1,5 +1,6 @@
 #include <cwchar>
 #include "mali_vulkan_guest_bootstrap.h"
+#include "guest_memory_map.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
 #include "crash_diagnostics.hpp"
@@ -14,14 +15,21 @@
 #include "plt_dispatch_registry.hpp"
 #include "runtime_config.hpp"
 #include "bionic_stub_dsl.hpp"
-#include "lifting/elf_callgraph.hpp"
-#include "ddk_vulkan_icd_plugin.h"
-#include "mali_domain_entry_discovery.hpp"
+#include "elf64_image.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
 #include "trace/trace_classifier.h"
 #include "trace/trace_emitters.h"
 #include "trace/trace_model.h"
 #include "trace/trace_recorder.h"
+#include "aot_so_profiler.hpp"
+namespace {
+struct VulkanIcdProfilerSymbolRegistrar {
+    VulkanIcdProfilerSymbolRegistrar() {
+        aot_so_profiler_set_symbol_resolver(&mali_trace_lookup_debug_symbol);
+    }
+};
+static VulkanIcdProfilerSymbolRegistrar g_vk_icd_profiler_symbol_registrar;
+} // namespace
 #include <sys/stat.h>
 #endif
 
@@ -83,7 +91,7 @@ __attribute__((visibility("default"), weak)) uint64_t __mali_guest_aligned_alloc
 }
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
-    if (ptr >= 0x400000000ULL && ptr < 0x600000000ULL) {
+    if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
         return __mali_guest_malloc(size);
     }
     if (ptr == 0 || GuestHeapAllocator::global().owns(ptr)) {
@@ -98,7 +106,7 @@ __attribute__((visibility("default"), weak)) void __mali_guest_free(uint64_t ptr
         GuestHeapAllocator::global().free(ptr);
         return;
     }
-    if (ptr >= 0x10000ULL && (ptr < 0x400000000ULL || ptr >= 0x600000000ULL)) {
+    if (ptr >= 0x10000ULL && (ptr < mali_bionic::mem::kGuestDriverBase || ptr >= mali_bionic::mem::kGuestPltBase)) {
         std::free(reinterpret_cast<void *>(ptr));
     }
 }
@@ -122,8 +130,8 @@ MaliAotPltFn g_libcpp_plt_table[LIBCPP_PLT_TABLE_COUNT > 0 ? LIBCPP_PLT_TABLE_CO
 
 namespace {
 
-constexpr uint64_t kGuestImageBase = 0x400000000ULL;
-constexpr uint64_t kLibcppImageBase = 0x500000000ULL;
+constexpr uint64_t kGuestImageBase = mali_bionic::mem::kGuestDriverBase;
+constexpr uint64_t kLibcppImageBase = mali_bionic::mem::kGuestLibcppBase;
 constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
 constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
@@ -354,7 +362,7 @@ void vkKoTraceSink(const char *ko_profile, const char *fn_name, uint64_t entry_p
             g_vk_trace_classifier.register_synthetic_symbol(synth_rva, ins.first->second.c_str());
         }
     }
-    const uint64_t synthetic_va = 0x400000000ULL + static_cast<uint64_t>(synth_rva);
+    const uint64_t synthetic_va = mali_bionic::mem::kGuestDriverBase + static_cast<uint64_t>(synth_rva);
     if (is_enter) {
         rec.on_fn_enter(synthetic_va, entry_pc, 0);
     } else {
@@ -545,8 +553,9 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     std::unordered_map<std::string, uint64_t> libcpp_elf_syms;
     const std::string libcpp_path = resolveLibcppPath(ddk_so_path);
     if (!libcpp_path.empty()) {
-        mali_bionic::ELF64LoaderAndCallGraphPass libcpp_loader;
-        if (libcpp_loader.loadAndPrepareOnly(libcpp_path.c_str(), kLibcppImageBase, false)) {
+        mali_bionic::elf::Elf64Image libcpp_loader;
+        std::string libcpp_err;
+        if (mali_bionic::elf::Elf64Image::loadFromFile(libcpp_path, libcpp_loader, libcpp_err)) {
             void *libcpp_mapped = MaliIcdImageMapper::mapLinearImage(kLibcppImageBase, libcpp_loader.elf);
             if (libcpp_mapped) {
                 mali_bionic::GuestImageBootstrap::rebaseRelativeDataSlots(
@@ -580,13 +589,14 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
         }
     }
 
-    mali_bionic::DdkVulkanIcdLifterPlugin vk_discovery_plugin(mali_bionic::DdkVulkanIcdLifterPlugin::Options{});
-    mali_bionic::ELF64LoaderAndCallGraphPass loader;
-    loader.domain_plugin = &vk_discovery_plugin;
-    if (!loader.loadAndPrepareOnly(ddk_so_path, kGuestImageBase, false)) {
+    mali_bionic::elf::Elf64Image loader;
+    std::string drv_err;
+    if (!mali_bionic::elf::Elf64Image::loadFromFile(ddk_so_path, loader, drv_err)) {
         if (out_res) *out_res = res;
         return -1;
     }
+    mali_bionic::elf::MaliHalDiscovery hal_info;
+    mali_bionic::elf::discoverMaliHalEntries(loader, hal_info);
 
     const size_t img_sz = loader.elf.size();
     const size_t map_sz = (img_sz > 0x04000000ULL) ? img_sz : 0x04000000ULL;
@@ -707,9 +717,9 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     }
 
     void *self_handle = g_self_dl_handle;
-    res.vk_entrypoints_discovered = static_cast<uint32_t>(loader.vk_dispatch_entries.size());
+    res.vk_entrypoints_discovered = static_cast<uint32_t>(hal_info.vk_dispatch_entries.size());
     uint32_t bound_count = 0;
-    for (const auto &entry : loader.vk_dispatch_entries) {
+    for (const auto &entry : hal_info.vk_dispatch_entries) {
         const std::string sym = "aot_sub_" + hex8(entry.second);
         void *fn_ptr = dlsym(self_handle, sym.c_str());
         if (!fn_ptr && self_handle != RTLD_DEFAULT) {

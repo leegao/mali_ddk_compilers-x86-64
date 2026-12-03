@@ -1,4 +1,5 @@
 #include "ddk_compiler_plugin.h"
+#include "lifting/lifter_plugin_registry.hpp"
 #include "mali_domain_entry_discovery.hpp"
 
 #include <utility>
@@ -54,5 +55,22 @@ std::string DdkCompilerLifterPlugin::ctxMallocProbeSymbol() {
 void DdkCompilerLifterPlugin::discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const {
     discoverMaliVulkanAndKbaseEntries(loader);
 }
+
+
+void registerDdkCompilerPlugin() {
+    mali_bionic::lifter::LifterPluginRegistry::instance().registerPlugin(
+        "ddk_compiler",
+        [](std::string_view /*options*/) -> std::unique_ptr<AArch64LifterPlugin> {
+            return std::make_unique<DdkCompilerLifterPlugin>(DdkCompilerLifterPlugin::Options{});
+        });
+}
+
+namespace {
+static const mali_bionic::lifter::LifterPluginRegistrar kDdkCompilerRegistrar(
+    "ddk_compiler",
+    [](std::string_view /*options*/) -> std::unique_ptr<AArch64LifterPlugin> {
+        return std::make_unique<DdkCompilerLifterPlugin>(DdkCompilerLifterPlugin::Options{});
+    });
+} // namespace
 
 } // namespace mali_bionic

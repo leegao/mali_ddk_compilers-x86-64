@@ -1,4 +1,5 @@
 #include "crash_diagnostics.hpp"
+#include "guest_memory_map.h"
 #include "aot_debug_line.hpp"
 #include "aot_so_profiler.hpp"
 #include "runtime_config.hpp"
@@ -19,8 +20,8 @@ MaliBionicCrashContext g_crash_ctx = {
     "<unmapped>",
     "<none>",
     "<any>",
-    0x400000000ULL,
-    0x500000000ULL,
+    mali_bionic::mem::kGuestDriverBase,
+    mali_bionic::mem::kGuestLibcppBase,
     0,
     0,
 };
@@ -91,8 +92,8 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
     }
 
     const uint64_t fault_addr = si ? reinterpret_cast<uint64_t>(si->si_addr) : 0ULL;
-    const uint64_t img_base = g_crash_ctx.image_base ? g_crash_ctx.image_base : 0x400000000ULL;
-    const uint64_t libcpp_base = g_crash_ctx.libcpp_base ? g_crash_ctx.libcpp_base : 0x500000000ULL;
+    const uint64_t img_base = g_crash_ctx.image_base ? g_crash_ctx.image_base : mali_bionic::mem::kGuestDriverBase;
+    const uint64_t libcpp_base = g_crash_ctx.libcpp_base ? g_crash_ctx.libcpp_base : mali_bionic::mem::kGuestLibcppBase;
     char diag_buf[512];
     mali_oracle::format_fault_diagnosis(
         sig, si_code, fault_addr, regs_ptr,
@@ -153,8 +154,8 @@ void mali_bionic_set_crash_context(const MaliBionicCrashContext* ctx) {
     copyStrField(g_crash_ctx.so_path, sizeof(g_crash_ctx.so_path), ctx->so_path, "<unmapped>");
     copyStrField(g_crash_ctx.build_id, sizeof(g_crash_ctx.build_id), ctx->build_id, "<none>");
     copyStrField(g_crash_ctx.expected_build_id, sizeof(g_crash_ctx.expected_build_id), ctx->expected_build_id, "<any>");
-    g_crash_ctx.image_base = ctx->image_base ? ctx->image_base : 0x400000000ULL;
-    g_crash_ctx.libcpp_base = ctx->libcpp_base ? ctx->libcpp_base : 0x500000000ULL;
+    g_crash_ctx.image_base = ctx->image_base ? ctx->image_base : mali_bionic::mem::kGuestDriverBase;
+    g_crash_ctx.libcpp_base = ctx->libcpp_base ? ctx->libcpp_base : mali_bionic::mem::kGuestLibcppBase;
     g_crash_ctx.image_mapped = ctx->image_mapped;
     g_crash_ctx.libcpp_mapped = ctx->libcpp_mapped;
 }

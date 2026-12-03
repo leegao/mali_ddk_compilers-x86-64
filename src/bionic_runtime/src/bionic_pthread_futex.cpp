@@ -313,6 +313,65 @@ void shim_system_property_read(AOTCPUState *cpu) {
         reinterpret_cast<char *>(cpu->x[1]),
         reinterpret_cast<char *>(cpu->x[2])));
 }
+void shim_system_property_read_callback(AOTCPUState *cpu) {
+    const void *pi = reinterpret_cast<const void *>(cpu->x[0]);
+    const uint64_t cb_va = cpu->x[1];
+    const uint64_t cookie = cpu->x[2];
+    const char *name = nullptr;
+    const char *value = nullptr;
+    uint32_t serial = 1;
+    if (!pi || !cb_va ||
+        mali_bionic_runtime_get_property_record(pi, &name, &value, &serial) != 0) {
+        return;
+    }
+    auto dispatch = g_guest_dispatcher.load(std::memory_order_acquire);
+    if (dispatch) {
+        AOTCPUState cb_cpu = *cpu;
+        cb_cpu.x[0] = cookie;
+        cb_cpu.x[1] = reinterpret_cast<uint64_t>(name);
+        cb_cpu.x[2] = reinterpret_cast<uint64_t>(value);
+        cb_cpu.x[3] = static_cast<uint64_t>(serial);
+        dispatch(&cb_cpu, cb_va);
+    } else {
+        using HostPropCb = void (*)(void *, const char *, const char *, uint32_t);
+        reinterpret_cast<HostPropCb>(cb_va)(
+            reinterpret_cast<void *>(cookie), name, value, serial);
+    }
+}
+void shim_property_get(AOTCPUState *cpu) {
+    const char *key = reinterpret_cast<const char *>(cpu->x[0]);
+    char *out = reinterpret_cast<char *>(cpu->x[1]);
+    const char *def = reinterpret_cast<const char *>(cpu->x[2]);
+    int n = mali_bionic_runtime_get_property(key, out, 92);
+    if (n == 0 && def && out) {
+        std::strncpy(out, def, 91);
+        out[91] = '\0';
+        n = static_cast<int>(std::strlen(out));
+    }
+    cpu->x[0] = static_cast<uint64_t>(n);
+}
+void shim_property_get_bool(AOTCPUState *cpu) {
+    const char *key = reinterpret_cast<const char *>(cpu->x[0]);
+    int def = static_cast<int>(cpu->x[1]);
+    char val[92]{};
+    int n = mali_bionic_runtime_get_property(key, val, sizeof(val));
+    if (n > 0) {
+        if (std::strcmp(val, "1") == 0 || std::strcmp(val, "true") == 0 || std::strcmp(val, "y") == 0) {
+            def = 1;
+        } else if (std::strcmp(val, "0") == 0 || std::strcmp(val, "false") == 0 || std::strcmp(val, "n") == 0) {
+            def = 0;
+        }
+    }
+    cpu->x[0] = static_cast<uint64_t>(def ? 1 : 0);
+}
+void shim_cached_property_ctor(AOTCPUState *cpu) {
+    mali_bionic_cached_property_ctor(cpu->x[0], reinterpret_cast<const char *>(cpu->x[1]));
+}
+void shim_cached_property_get(AOTCPUState *cpu) {
+    const char *v = mali_bionic_cached_property_get(
+        cpu->x[0], reinterpret_cast<uint8_t *>(cpu->x[1]));
+    cpu->x[0] = reinterpret_cast<uint64_t>(v);
+}
 void shim_sched_yield(AOTCPUState *cpu) {
     cpu->x[0] = static_cast<uint64_t>(sched_yield());
 }
@@ -434,6 +493,11 @@ BionicStubRegistry &BionicStubRegistry::defaultRegistry() {
             custom("__system_property_get", &shim_system_property_get, "Android property get"),
             custom("__system_property_find", &shim_system_property_find, "Android property find"),
             custom("__system_property_read", &shim_system_property_read, "Android property read"),
+            custom("__system_property_read_callback", &shim_system_property_read_callback, "Android property read_callback"),
+            custom("property_get", &shim_property_get, "cutils property_get"),
+            custom("property_get_bool", &shim_property_get_bool, "cutils property_get_bool"),
+            custom("_ZN7android4base14CachedPropertyC1EPKc", &shim_cached_property_ctor, "libbase CachedProperty ctor"),
+            custom("_ZN7android4base14CachedProperty3GetEPb", &shim_cached_property_get, "libbase CachedProperty::Get"),
 
             custom("dlopen", &shim_dlopen, "virtual Android dlopen"),
             custom("android_dlopen_ext", &shim_dlopen, "virtual Android dlopen_ext"),
@@ -491,7 +555,12 @@ int mali_bionic_pthread_mutexattr_gettype(const uint32_t *guest_attr, int *out_t
 int mali_bionic_pthread_mutex_init(uint32_t *guest_mutex, const uint32_t *guest_attr) {
     if (!guest_mutex) return EINVAL;
     asAtomic32(guest_mutex)->store(0, std::memory_order_relaxed);
-    int type = guest_attr ? static_cast<int>(*guest_attr) : MALI_BIONIC_PTHREAD_MUTEX_NORMAL;
+    int type = MALI_BIONIC_PTHREAD_MUTEX_NORMAL;
+    if (guest_attr) {
+        uint32_t raw_attr = *guest_attr;
+        // Accept both raw Bionic mutex type (0/1/2) and legacy 0x4D410000|type encoding.
+        type = static_cast<int>(raw_attr & 0x3U);
+    }
     std::lock_guard<std::mutex> lk(g_meta_mu);
     uintptr_t key = reinterpret_cast<uintptr_t>(guest_mutex);
     if (type == MALI_BIONIC_PTHREAD_MUTEX_NORMAL) {
@@ -520,6 +589,19 @@ int mali_bionic_pthread_mutex_lock(uint32_t *guest_mutex) {
     {
         std::lock_guard<std::mutex> lk(g_meta_mu);
         auto it = g_mutex_meta.find(key);
+        if (it == g_mutex_meta.end()) {
+            // Detect Bionic static initializers in guest .data:
+            // PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP = 0x4000 (1 << 14),
+            // PTHREAD_ERRORCHECK_MUTEX_INITIALIZER_NP = 0x8000 (2 << 14).
+            uint32_t raw = asAtomic32(guest_mutex)->load(std::memory_order_acquire);
+            if (raw == 0x4000U || raw == 0x8000U) {
+                int promoted_type = (raw == 0x4000U) ? MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE
+                                                     : MALI_BIONIC_PTHREAD_MUTEX_ERRORCHECK;
+                asAtomic32(guest_mutex)->compare_exchange_strong(
+                    raw, 0U, std::memory_order_acq_rel, std::memory_order_relaxed);
+                it = g_mutex_meta.emplace(key, MutexMeta{promoted_type, 0, 0}).first;
+            }
+        }
         if (it != g_mutex_meta.end()) {
             special_type = it->second.type;
             if (it->second.owner_tid == me) {
@@ -555,6 +637,16 @@ int mali_bionic_pthread_mutex_trylock(uint32_t *guest_mutex) {
     {
         std::lock_guard<std::mutex> lk(g_meta_mu);
         auto it = g_mutex_meta.find(key);
+        if (it == g_mutex_meta.end()) {
+            uint32_t raw = asAtomic32(guest_mutex)->load(std::memory_order_acquire);
+            if (raw == 0x4000U || raw == 0x8000U) {
+                int promoted_type = (raw == 0x4000U) ? MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE
+                                                     : MALI_BIONIC_PTHREAD_MUTEX_ERRORCHECK;
+                asAtomic32(guest_mutex)->compare_exchange_strong(
+                    raw, 0U, std::memory_order_acq_rel, std::memory_order_relaxed);
+                it = g_mutex_meta.emplace(key, MutexMeta{promoted_type, 0, 0}).first;
+            }
+        }
         if (it != g_mutex_meta.end()) {
             special_type = it->second.type;
             if (it->second.owner_tid == me) {

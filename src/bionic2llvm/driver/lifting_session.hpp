@@ -39,7 +39,8 @@ public:
         const std::map<std::string, size_t>& plt_index_map,
         const std::string& module_name,
         bool instrument_calls,
-        int* out_total_instructions = nullptr) const;
+        int* out_total_instructions = nullptr,
+        bool retain_llvm_body = false) const;
 
     // Runs the canonical LLVM C-API + NewPM lowering and x86-64 object codegen
     // pipeline on an LLVMModuleRef (passed as void* to keep this header LLVM-free).

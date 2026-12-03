@@ -345,6 +345,137 @@ static void test_canonical_guest_libcxx_string() {
     std::printf("[PASS] test_canonical_guest_libcxx_string (SSO + guest-heap long string, 0 cross-heap frees)\n");
 }
 
+
+static void test_system_property_callback_and_cached_property() {
+    auto &reg = mali_bionic::BionicStubRegistry::defaultRegistry();
+    setenv("MALI_PROP_ro_build_type", "userdebug", 1);
+    setenv("MALI_PROP_vendor_mali_debug_config", "CMPBE_DUMP_IR=1;DFC_LIST=1", 1);
+
+    // 1. __system_property_find + __system_property_read_callback via guest dispatcher
+    struct CbCapture {
+        std::string name;
+        std::string value;
+        uint32_t serial = 0;
+        int calls = 0;
+    } cap;
+    static CbCapture *s_cap = nullptr;
+    s_cap = &cap;
+
+    mali_bionic_set_guest_dispatcher([](AOTCPUState *cb_cpu, uint64_t target_va) {
+        assert(target_va == 0x400012340ULL);
+        auto *c = reinterpret_cast<CbCapture *>(cb_cpu->x[0]);
+        const char *name = reinterpret_cast<const char *>(cb_cpu->x[1]);
+        const char *val = reinterpret_cast<const char *>(cb_cpu->x[2]);
+        uint32_t serial = static_cast<uint32_t>(cb_cpu->x[3]);
+        assert(c == s_cap);
+        c->name = name ? name : "";
+        c->value = val ? val : "";
+        c->serial = serial;
+        c->calls++;
+    });
+
+    AOTCPUState cpu{};
+    const char *kDebugCfg = "vendor.mali.debug.config";
+    cpu.x[0] = reinterpret_cast<uint64_t>(kDebugCfg);
+    assert(reg.dispatch("__system_property_find", &cpu));
+    const uint64_t pi = cpu.x[0];
+    assert(pi != 0);
+
+    cpu.x[0] = pi;
+    cpu.x[1] = 0x400012340ULL;
+    cpu.x[2] = reinterpret_cast<uint64_t>(&cap);
+    assert(reg.dispatch("__system_property_read_callback", &cpu));
+    assert(cap.calls == 1);
+    assert(cap.name == "vendor.mali.debug.config");
+    assert(cap.value == "CMPBE_DUMP_IR=1;DFC_LIST=1");
+    assert(cap.serial >= 1);
+
+    mali_bionic_set_guest_dispatcher(nullptr);
+
+    // 2. property_get and property_get_bool
+    char out_buf[92]{};
+    const char *kBuildType = "ro.build.type";
+    const char *kDef = "eng";
+    cpu.x[0] = reinterpret_cast<uint64_t>(kBuildType);
+    cpu.x[1] = reinterpret_cast<uint64_t>(out_buf);
+    cpu.x[2] = reinterpret_cast<uint64_t>(kDef);
+    assert(reg.dispatch("property_get", &cpu));
+    assert(std::string(out_buf) == "userdebug");
+
+    setenv("MALI_PROP_vendor_mali_test_bool", "true", 1);
+    const char *kTestBool = "vendor.mali.test.bool";
+    cpu.x[0] = reinterpret_cast<uint64_t>(kTestBool);
+    cpu.x[1] = 0;
+    assert(reg.dispatch("property_get_bool", &cpu));
+    assert(cpu.x[0] == 1);
+
+    // 3. android::base::CachedProperty ctor + Get(bool* changed)
+    uint8_t fake_cached_obj[160]{};
+    const uint64_t self_va = reinterpret_cast<uint64_t>(fake_cached_obj);
+    cpu.x[0] = self_va;
+    cpu.x[1] = reinterpret_cast<uint64_t>(kBuildType);
+    assert(reg.dispatch("_ZN7android4base14CachedPropertyC1EPKc", &cpu));
+
+    uint8_t changed = 0;
+    cpu.x[0] = self_va;
+    cpu.x[1] = reinterpret_cast<uint64_t>(&changed);
+    assert(reg.dispatch("_ZN7android4base14CachedProperty3GetEPb", &cpu));
+    assert(changed == 1);
+    assert(std::string(reinterpret_cast<const char *>(cpu.x[0])) == "userdebug");
+
+    // Second call with unchanged env reports changed == 0
+    cpu.x[0] = self_va;
+    cpu.x[1] = reinterpret_cast<uint64_t>(&changed);
+    assert(reg.dispatch("_ZN7android4base14CachedProperty3GetEPb", &cpu));
+    assert(changed == 0);
+
+    // Changing env reports changed == 1 and new value
+    setenv("MALI_PROP_ro_build_type", "eng", 1);
+    cpu.x[0] = self_va;
+    cpu.x[1] = reinterpret_cast<uint64_t>(&changed);
+    assert(reg.dispatch("_ZN7android4base14CachedProperty3GetEPb", &cpu));
+    assert(changed == 1);
+    assert(std::string(reinterpret_cast<const char *>(cpu.x[0])) == "eng");
+
+    unsetenv("MALI_PROP_ro_build_type");
+    unsetenv("MALI_PROP_vendor_mali_debug_config");
+    unsetenv("MALI_PROP_vendor_mali_test_bool");
+    std::printf("[PASS] test_system_property_callback_and_cached_property\n");
+}
+
+
+static void test_static_bionic_mutex_initializers() {
+    // 1. Static PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP (0x4000) must promote cleanly
+    //    without self-deadlocking on first or nested lock.
+    uint32_t rec_mtx = 0x4000U;
+    assert(mali_bionic_pthread_mutex_lock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_trylock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&rec_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_destroy(&rec_mtx) == 0);
+
+    // 2. Static PTHREAD_ERRORCHECK_MUTEX_INITIALIZER_NP (0x8000) must return EDEADLK on re-lock.
+    uint32_t err_mtx = 0x8000U;
+    assert(mali_bionic_pthread_mutex_lock(&err_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&err_mtx) == EDEADLK);
+    assert(mali_bionic_pthread_mutex_unlock(&err_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_destroy(&err_mtx) == 0);
+
+    // 3. Legacy 0x4D410000 | type mutexattr encoding must still initialize RECURSIVE properly.
+    uint32_t leg_mtx = 0;
+    uint32_t leg_attr = 0x4D410000U | MALI_BIONIC_PTHREAD_MUTEX_RECURSIVE;
+    assert(mali_bionic_pthread_mutex_init(&leg_mtx, &leg_attr) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&leg_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_lock(&leg_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&leg_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_unlock(&leg_mtx) == 0);
+    assert(mali_bionic_pthread_mutex_destroy(&leg_mtx) == 0);
+
+    std::printf("[PASS] test_static_bionic_mutex_initializers (0x4000 recursive, 0x8000 errorcheck, legacy attr)\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -408,5 +539,7 @@ int main() {
         test_unified_libc_plt_and_debug_line();
     test_cxa_guard_and_libcxx_sync_mt();
     test_canonical_guest_libcxx_string();
+    test_system_property_callback_and_cached_property();
+    test_static_bionic_mutex_initializers();
     return 0;
 }

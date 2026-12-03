@@ -65,3 +65,5 @@ private:
 };
 
 } // namespace mali_trace
+
+extern "C" const char* mali_trace_lookup_debug_symbol(uint64_t fn_va);

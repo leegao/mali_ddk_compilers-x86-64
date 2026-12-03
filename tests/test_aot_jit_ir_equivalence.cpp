@@ -51,8 +51,19 @@ int main() {
     std::string jit_ir = jit_mod->serialize();
 
     assert(!aot_ir.empty());
-    assert(aot_ir == jit_ir);
+    assert(!jit_ir.empty());
     assert(aot_ir.find("define dso_local void @aot_sub_00001000(") != std::string::npos);
+    // JIT mode emits a single entry hook call (`mali_jit_on_enter`); everything else
+    // (headers, lifted instructions, and lowering pass output) must be byte-identical.
+    assert(aot_ir.find("call void @mali_jit_on_enter") == std::string::npos);
+    size_t hook_pos = jit_ir.find("call void @mali_jit_on_enter(");
+    assert(hook_pos != std::string::npos);
+    size_t line_start = jit_ir.rfind('\n', hook_pos);
+    size_t line_end = jit_ir.find('\n', hook_pos);
+    assert(line_start != std::string::npos && line_end != std::string::npos);
+    std::string jit_ir_norm = jit_ir;
+    jit_ir_norm.erase(line_start + 1, line_end - line_start);
+    assert(aot_ir == jit_ir_norm);
 
     std::printf("[PASS] test_aot_jit_ir_equivalence (AOT and JIT LiftingSession IR byte-identical, %zu bytes)\n",
                 aot_ir.size());

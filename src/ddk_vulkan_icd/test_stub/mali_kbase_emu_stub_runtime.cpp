@@ -21,6 +21,13 @@
 #include <sys/eventfd.h>
 #include <sys/stat.h>
 #include "mali_kbase_emu_stub_internal.h"
+#include "bionic_stat_abi.hpp"
+#include "guest_memory_map.h"
+#include "ko_profile_layout.hpp"
+#include "stub_dmabuf_sync.hpp"
+#include "stub_csf_queue_engine.hpp"
+#include "stub_ioctl_router.hpp"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -92,15 +99,11 @@ static std::atomic<uint64_t> g_mmap_calls = 0;
 static std::atomic<uint64_t> g_munmap_calls = 0;
 static std::atomic<uint64_t> g_csf_queues = 0;
 static std::atomic<uint64_t> g_csf_groups = 0;
-static std::atomic<uint64_t> g_csf_kicks = 0;
-static std::atomic<uint64_t> g_csf_non_empty_kicks = 0;
 static std::atomic<uint64_t> g_ko_tier1_validations = 0;
 static std::atomic<uint64_t> g_ko_tier1_rejections = 0;
 static std::atomic<uint64_t> g_ko_heap_resets = 0;
 static std::atomic<uint64_t> g_ko_csf_group_create_lifted_ok = 0;
 static std::atomic<uint64_t> g_ko_csf_group_create_fallbacks = 0;
-static std::atomic<uint64_t> g_ko_ioctl_router_lifted_ok = 0;
-static std::atomic<uint64_t> g_ko_ioctl_router_fallbacks = 0;
 
 /* Verified husky_r54p1 struct kbase_device field offsets (from lifted .ko IR).
  * kbase_csf_queue_group_create reads csf.global_iface at kbdev+0xBEF8 (48888):
@@ -342,23 +345,6 @@ static int stub_lifted_validate_alloc(StubContext *ctx, uint64_t flags,
     return 0;
 }
 
-static std::atomic<uint64_t> g_last_csf_ring_nonzero_bytes = 0;
-static std::atomic<uint64_t> g_csf_nonzero_words = 0;
-static std::atomic<uint64_t> g_csf_move48_ops = 0;
-static std::atomic<uint64_t> g_csf_call_ops = 0;
-static std::atomic<uint64_t> g_csf_run_compute_ops = 0;
-static std::atomic<uint64_t> g_csf_flush_cache_ops = 0;
-static std::atomic<uint64_t> g_csf_run_idvs_ops = 0;
-static std::atomic<uint64_t> g_csf_run_fragment_ops = 0;
-static std::atomic<uint64_t> g_csf_run_fullscreen_ops = 0;
-static std::atomic<uint64_t> g_csf_run_compute_indirect_ops = 0;
-static std::atomic<uint64_t> g_csf_sync_ops = 0;
-static std::atomic<uint64_t> g_csf_events_pushed = 0;
-static std::atomic<uint64_t> g_csf_events_read = 0;
-static MaliCsfGpuRunHookFn g_custom_gpu_run_hook = NULL;
-static void *g_custom_gpu_run_user = NULL;
-static std::atomic<uint64_t> g_dmabuf_allocs = 0;
-static std::atomic<uint64_t> g_sync_waits = 0;
 static std::atomic<uint64_t> g_dmabuf_next_alloc = 0xD8A80001ULL;
 
 static bool stub_trace_enabled(void) {
@@ -438,34 +424,6 @@ static void stub_update_queue_user_io_extract(StubCsfQueue *q) {
     __atomic_store_n(extract_reg, (uint64_t)q->extract_off, __ATOMIC_RELEASE);
 }
 
-static void stub_accumulate_csf_stats(const MaliCsfExecStats *s) {
-    if (!s) return;
-    std::atomic_fetch_add(&g_csf_nonzero_words, s->nonzero_words);
-    std::atomic_fetch_add(&g_csf_move48_ops, s->move48_ops);
-    std::atomic_fetch_add(&g_csf_call_ops, s->call_ops);
-    std::atomic_fetch_add(&g_csf_run_compute_ops, s->run_compute_ops);
-    std::atomic_fetch_add(&g_csf_run_idvs_ops, s->run_tiler_idvs_ops);
-    std::atomic_fetch_add(&g_csf_run_fragment_ops, s->run_fragment_ops);
-    std::atomic_fetch_add(&g_csf_run_fullscreen_ops, s->run_fullscreen_ops);
-    std::atomic_fetch_add(&g_csf_run_compute_indirect_ops, s->run_compute_indirect_ops);
-    std::atomic_fetch_add(&g_csf_flush_cache_ops, s->flush_cache_ops);
-    std::atomic_fetch_add(&g_csf_sync_ops, s->sync_ops);
-}
-
-static void stub_add_csf_stats(MaliCsfExecStats *dst, const MaliCsfExecStats *src) {
-    if (!dst || !src) return;
-    dst->nonzero_words += src->nonzero_words;
-    dst->move48_ops += src->move48_ops;
-    dst->call_ops += src->call_ops;
-    dst->run_compute_ops += src->run_compute_ops;
-    dst->run_tiler_idvs_ops += src->run_tiler_idvs_ops;
-    dst->run_fragment_ops += src->run_fragment_ops;
-    dst->run_fullscreen_ops += src->run_fullscreen_ops;
-    dst->run_compute_indirect_ops += src->run_compute_indirect_ops;
-    dst->flush_cache_ops += src->flush_cache_ops;
-    dst->sync_ops += src->sync_ops;
-    dst->fault_ops += src->fault_ops;
-}
 
 static bool stub_run_queue_once(StubContext *ctx, StubCsfQueue *q, MaliCsfExecStats *out_stats) {
     if (out_stats) memset(out_stats, 0, sizeof(*out_stats));
@@ -476,7 +434,10 @@ static bool stub_run_queue_once(StubContext *ctx, StubCsfQueue *q, MaliCsfExecSt
         q->csffw_inited = true;
     }
     csffw_emu_set_va_translator(&q->csffw, stub_translate_va, ctx);
-    csffw_emu_set_gpu_run_hook(&q->csffw, g_custom_gpu_run_hook, g_custom_gpu_run_user);
+    MaliCsfGpuRunHookFn hook_fn = nullptr;
+    void *hook_ud = nullptr;
+    mali_kbase_stub::csfEngineGetRunHook(&hook_fn, &hook_ud);
+    csffw_emu_set_gpu_run_hook(&q->csffw, hook_fn, hook_ud);
     q->csffw.trace_enabled = stub_trace_enabled();
 
     uint64_t rsz = q->ring_size ? (uint64_t)q->ring_size : 4096ULL;
@@ -518,8 +479,8 @@ static bool stub_run_queue_once(StubContext *ctx, StubCsfQueue *q, MaliCsfExecSt
         }
 
         if (slice_progress) made_progress = true;
-        stub_add_csf_stats(out_stats, &q->csffw.stats);
-        stub_accumulate_csf_stats(&q->csffw.stats);
+        mali_kbase_stub::csfEngineAddStats(out_stats, &q->csffw.stats);
+        mali_kbase_stub::csfEngineAccumulateStats(&q->csffw.stats);
 
         if (q->csffw.csi_state == CSFFW_CSI_BLOCKED_SYNC_WAIT) {
             q->blocked_sync_wait = true;
@@ -582,7 +543,7 @@ static void stub_push_csf_event(StubContext *ctx) {
     notif.type = BASE_CSF_NOTIFICATION_EVENT;
     ssize_t w = write(ctx->event_pipe[1], &notif, sizeof(notif));
     if (w == (ssize_t)sizeof(notif)) {
-        std::atomic_fetch_add(&g_csf_events_pushed, 1);
+        mali_kbase_stub::csfEngineRecordEventPushed();
     }
 }
 
@@ -717,11 +678,13 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
                  *   +0x10: struct kbase_context *kctx
                  *   +0x18: unsigned long api_version
                  *   +0x20: atomic_t setup_state (4 == KBASE_FILE_COMPLETE) */
-                g_ctxs[i].sim_kfile[0] = (uintptr_t)g_ctxs[i].sim_kbdev;
-                g_ctxs[i].sim_kfile[1] = (uintptr_t)g_ctxs[i].sim_file;
-                g_ctxs[i].sim_kfile[2] = (uintptr_t)g_ctxs[i].sim_kctx;
-                g_ctxs[i].sim_kfile[3] = (1ULL << 16) | 21ULL;
-                g_ctxs[i].sim_kfile[4] = 4ULL; /* KBASE_FILE_COMPLETE */
+                const auto &lay = mali_kbase_stub::kHuskyR54p1Layout;
+                g_ctxs[i].sim_kfile[lay.kfile_kbdev_slot] = (uintptr_t)g_ctxs[i].sim_kbdev;
+                g_ctxs[i].sim_kfile[lay.kfile_filp_slot] = (uintptr_t)g_ctxs[i].sim_file;
+                g_ctxs[i].sim_kfile[lay.kfile_kctx_slot] = (uintptr_t)g_ctxs[i].sim_kctx;
+                g_ctxs[i].sim_kfile[lay.kfile_api_ver_slot] =
+                    (static_cast<uint64_t>(lay.api_major) << 16) | lay.api_minor;
+                g_ctxs[i].sim_kfile[lay.kfile_setup_state_slot] = lay.kfile_setup_complete_val;
                 *(uint64_t *)(g_ctxs[i].sim_file + 200) = (uintptr_t)g_ctxs[i].sim_kfile;
                 *(uint64_t *)(g_ctxs[i].sim_file + 208) = (uintptr_t)g_ctxs[i].sim_kfile;
                 *(uint64_t *)(g_ctxs[i].sim_file + 216) = (uintptr_t)g_ctxs[i].sim_kfile;
@@ -1192,7 +1155,7 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
     }
     if (req == KBASE_IOCTL_CS_QUEUE_KICK) {
         struct kbase_ioctl_cs_queue_kick *kick = (struct kbase_ioctl_cs_queue_kick *)arg;
-        std::atomic_fetch_add(&g_csf_kicks, 1);
+        mali_kbase_stub::csfEngineRecordRawKick();
         uint64_t target_va = kick->buffer_gpu_addr ? kick->buffer_gpu_addr : ctx->csf_ring_gpu_va;
         StubCsfQueue *q = stub_find_queue(ctx, target_va);
         if (!q && target_va) {
@@ -1282,8 +1245,7 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
                 q->pending_end_off = new_end_off;
             }
             if (nonzero > 0 && q->pending_end_off > q->extract_off) {
-                std::atomic_fetch_add(&g_csf_non_empty_kicks, 1);
-                std::atomic_store(&g_last_csf_ring_nonzero_bytes, nonzero);
+                mali_kbase_stub::csfEngineRecordNonEmptyKick(nonzero);
             }
             stub_run_queue_once(ctx, q, &kicked_stats);
             stub_drain_runnable_queues(ctx);
@@ -1308,49 +1270,21 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
                     (unsigned long long)user_io_ins,
                     q ? (unsigned long long)q->extract_off : 0ULL,
                     q ? (unsigned long long)q->pending_end_off : 0ULL,
-                    (unsigned long long)std::atomic_load(&g_csf_kicks));
+                    (unsigned long long)mali_kbase_stub::csfEngineGetKickCount());
         }
         return 0;
     }
 
-    if (ctx->ko_cpu && ctx->sim_file && lifted_husky_r54p1_kbase_ioctl) {
-        /* husky_r54p1 is built with CONFIG_ARM64_VA_BITS=39, so kbase_ioctl's inline
-         * access_ok() rejects host x86-64 stack/heap pointers >= 0x7ffffffff8 (512 GiB)
-         * with -EFAULT (-14). Bounce user ioctl structs through a MAP_32BIT (<4 GiB) page. */
-        const size_t ioc_size = (size_t)((req >> 16) & 0x3fffUL);
-        const unsigned ioc_dir = (unsigned)((req >> 30) & 0x3UL);
-        void *ko_arg = arg;
-        bool bounced = false;
-        if (arg && ctx->ioctl_bounce_buf && (uintptr_t)arg >= 0x7f00000000ULL &&
-            ioc_size > 0 && ioc_size <= 4096U) {
-            if (ioc_dir & 1U) { /* _IOC_WRITE */
-                memcpy(ctx->ioctl_bounce_buf, arg, ioc_size);
-            } else {
-                memset(ctx->ioctl_bounce_buf, 0, ioc_size);
-            }
-            ko_arg = ctx->ioctl_bounce_buf;
-            bounced = true;
-        }
-        int32_t krc = (int32_t)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbase_ioctl,
-                                              (uintptr_t)ctx->sim_file, (uint64_t)req,
-                                              (uintptr_t)ko_arg, 0, 0);
-        if (krc == 0 && bounced && (ioc_dir & 2U)) { /* _IOC_READ */
-            memcpy(arg, ctx->ioctl_bounce_buf, ioc_size);
-        }
-        if (stub_trace_enabled()) {
-            fprintf(stderr, "[kbase_emu_stub] lifted kbase_ioctl router req=0x%lx fd=%d -> %d%s\n",
-                    req, fd, krc, bounced ? " (39-bit bounced)" : "");
-        }
-        if (krc == 0) {
-            std::atomic_fetch_add(&g_ko_ioctl_router_lifted_ok, 1);
-            return 0;
-        }
-        std::atomic_fetch_add(&g_ko_ioctl_router_fallbacks, 1);
-    }
-    if (stub_trace_enabled()) {
-        fprintf(stderr, "[kbase_emu_stub] unhandled ioctl req=0x%lx on fd=%d -> 0 (stub)\n", req, fd);
-    }
-    return 0;
+    return mali_kbase_stub::stubIoctlRouterDispatch(
+        ctx->ko_cpu,
+        lifted_husky_r54p1_kbase_ioctl,
+        &stub_invoke_ko,
+        ctx->sim_file,
+        ctx->ioctl_bounce_buf,
+        fd,
+        req,
+        arg,
+        stub_trace_enabled());
 }
 
 extern "C" void *mali_kbase_stub_rt_mmap(void *addr, size_t len, int prot, int flags, int fd, int64_t off) {
@@ -1462,60 +1396,9 @@ extern "C" int64_t mali_kbase_stub_rt_read(int fd, void *buf, size_t count) {
     }
     ssize_t n = read(pipe_fd, buf, count);
     if (n > 0) {
-        std::atomic_fetch_add(&g_csf_events_read, 1);
+        mali_kbase_stub::csfEngineRecordEventRead();
     }
     return (int64_t)n;
-}
-
-extern "C" uint64_t mali_kbase_stub_rt_dmabuf_create(void) {
-    return g_dmabuf_next_alloc.fetch_add(1ULL, std::memory_order_relaxed);
-}
-
-extern "C" int mali_kbase_stub_rt_dmabuf_alloc(uint64_t allocator, const char *heap, size_t len,
-                                    unsigned int fd_flags, uint64_t heap_flags) {
-    (void)allocator;
-    (void)heap;
-    (void)fd_flags;
-    (void)heap_flags;
-    if (len == 0) {
-        errno = EINVAL;
-        return -1;
-    }
-    std::atomic_fetch_add(&g_dmabuf_allocs, 1);
-    int fd = memfd_create("mali_kbase_stub_dmabuf", MFD_CLOEXEC);
-    if (fd >= 0) {
-        if (ftruncate(fd, (off_t)len) != 0) {
-            close(fd);
-            return -1;
-        }
-    }
-    return fd;
-}
-
-extern "C" int mali_kbase_stub_rt_sync_wait(int fd, int timeout_ms) {
-    std::atomic_fetch_add(&g_sync_waits, 1);
-    if (fd < 0) {
-        errno = EBADF;
-        return -1;
-    }
-    struct pollfd pfd{};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    int r = poll(&pfd, 1, timeout_ms >= 0 ? (timeout_ms > 5 ? 5 : timeout_ms) : 0);
-    if (r < 0 && errno != EINTR) return -1;
-    return 0;
-}
-
-extern "C" int mali_kbase_stub_rt_sync_merge(const char *name, int fd1, int fd2) {
-    (void)name;
-    if (fd1 < 0 && fd2 < 0) {
-        errno = EBADF;
-        return -1;
-    }
-    if (fd1 >= 0 && fd2 < 0) return dup(fd1);
-    if (fd1 < 0 && fd2 >= 0) return dup(fd2);
-    int efd = eventfd(1, EFD_NONBLOCK | EFD_CLOEXEC);
-    return (efd >= 0) ? efd : dup(fd1);
 }
 
 extern "C" int mali_kbase_stub_rt_is_mali_fd(int fd) {
@@ -1525,20 +1408,16 @@ extern "C" int mali_kbase_stub_rt_is_mali_fd(int fd) {
     return ok;
 }
 
-/* Writes the 128-byte AArch64 Bionic `struct stat` layout (NOT host x86-64 glibc 144-byte `struct stat`):
- *   +16: uint32_t st_mode  = S_IFCHR | 0666
- *   +20: uint32_t st_nlink = 1
- *   +40: uint64_t st_rdev  = (10 << 8)
+/* Writes the 128-byte AArch64 Bionic `struct stat` layout via the shared
+ * bionic_stat_abi helper (+16 st_mode, +20 st_nlink, +32 st_rdev, +40 __pad1=0).
  */
 static void write_aarch64_bionic_mali_stat(void *statbuf) {
-    uint8_t *st = static_cast<uint8_t *>(statbuf);
-    memset(st, 0, 128U);
-    uint32_t mode = static_cast<uint32_t>(S_IFCHR | 0666);
-    uint32_t nlink = 1U;
-    uint64_t rdev = (10ULL << 8);
-    memcpy(st + 16, &mode, sizeof(mode));
-    memcpy(st + 20, &nlink, sizeof(nlink));
-    memcpy(st + 40, &rdev, sizeof(rdev));
+    if (!statbuf) return;
+    struct stat host_st {};
+    host_st.st_mode = static_cast<mode_t>(S_IFCHR | 0666);
+    host_st.st_nlink = 1;
+    host_st.st_rdev = static_cast<dev_t>(10ULL << 8);
+    mali_bionic::writeAarch64BionicStat(statbuf, host_st);
 }
 
 extern "C" int mali_kbase_stub_rt_fstat_mali(int fd, void *statbuf) {
@@ -1577,85 +1456,29 @@ extern "C" void mali_kbase_stub_rt_get_stats(MaliKbaseBackendStats *out_stats) {
     out_stats->munmap_calls = std::atomic_load(&g_munmap_calls);
     out_stats->csf_queues_registered = std::atomic_load(&g_csf_queues);
     out_stats->csf_queue_groups_created = std::atomic_load(&g_csf_groups);
-    out_stats->csf_queue_kicks = std::atomic_load(&g_csf_kicks);
-    out_stats->dmabuf_alloc_calls = std::atomic_load(&g_dmabuf_allocs);
-    out_stats->sync_wait_calls = std::atomic_load(&g_sync_waits);
+    out_stats->csf_queue_kicks = mali_kbase_stub::csfEngineGetKickCount();
+    out_stats->dmabuf_alloc_calls = mali_kbase_stub::dmabufSyncGetAllocCount();
+    out_stats->sync_wait_calls = mali_kbase_stub::dmabufSyncGetWaitCount();
 }
 
 extern "C" void mali_kbase_stub_rt_reset_stats(void) {
-    std::atomic_store(&g_open_calls, 0);
-    std::atomic_store(&g_close_calls, 0);
-    std::atomic_store(&g_ioctl_calls, 0);
-    std::atomic_store(&g_mmap_calls, 0);
-    std::atomic_store(&g_munmap_calls, 0);
-    std::atomic_store(&g_csf_queues, 0);
-    std::atomic_store(&g_csf_groups, 0);
-    std::atomic_store(&g_csf_kicks, 0);
-    std::atomic_store(&g_csf_non_empty_kicks, 0);
-    std::atomic_store(&g_ko_tier1_validations, 0);
-    std::atomic_store(&g_ko_tier1_rejections, 0);
-    std::atomic_store(&g_ko_heap_resets, 0);
-    std::atomic_store(&g_last_csf_ring_nonzero_bytes, 0);
-    std::atomic_store(&g_csf_nonzero_words, 0);
-    std::atomic_store(&g_csf_move48_ops, 0);
-    std::atomic_store(&g_csf_call_ops, 0);
-    std::atomic_store(&g_csf_run_compute_ops, 0);
-    std::atomic_store(&g_csf_flush_cache_ops, 0);
-    std::atomic_store(&g_csf_run_idvs_ops, 0);
-    std::atomic_store(&g_csf_run_fragment_ops, 0);
-    std::atomic_store(&g_csf_run_fullscreen_ops, 0);
-    std::atomic_store(&g_csf_run_compute_indirect_ops, 0);
-    std::atomic_store(&g_csf_sync_ops, 0);
-    std::atomic_store(&g_csf_events_pushed, 0);
-    std::atomic_store(&g_csf_events_read, 0);
-    std::atomic_store(&g_dmabuf_allocs, 0);
-    std::atomic_store(&g_sync_waits, 0);
+    std::atomic_store(&g_open_calls, 0ULL);
+    std::atomic_store(&g_close_calls, 0ULL);
+    std::atomic_store(&g_ioctl_calls, 0ULL);
+    std::atomic_store(&g_mmap_calls, 0ULL);
+    std::atomic_store(&g_munmap_calls, 0ULL);
+    std::atomic_store(&g_csf_queues, 0ULL);
+    std::atomic_store(&g_csf_groups, 0ULL);
+    std::atomic_store(&g_ko_tier1_validations, 0ULL);
+    std::atomic_store(&g_ko_tier1_rejections, 0ULL);
+    std::atomic_store(&g_ko_csf_group_create_lifted_ok, 0ULL);
+    std::atomic_store(&g_ko_csf_group_create_fallbacks, 0ULL);
+    mali_kbase_stub::dmabufSyncResetStats();
+    mali_kbase_stub::csfEngineResetStats();
+    mali_kbase_stub::stubIoctlRouterResetStats();
 }
 
 
-
-extern "C" void mali_kbase_stub_rt_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
-                                        uint64_t *out_last_nonzero_bytes) {
-    if (out_non_empty_kicks) {
-        *out_non_empty_kicks = std::atomic_load(&g_csf_non_empty_kicks);
-    }
-    if (out_last_nonzero_bytes) {
-        *out_last_nonzero_bytes = std::atomic_load(&g_last_csf_ring_nonzero_bytes);
-    }
-}
-
-extern "C" void mali_kbase_stub_rt_get_csf_opcode_stats(uint64_t *out_nonzero_words,
-                                          uint64_t *out_move48_ops,
-                                          uint64_t *out_call_ops,
-                                          uint64_t *out_run_compute_ops,
-                                          uint64_t *out_flush_cache_ops,
-                                          uint64_t *out_sync_ops) {
-    if (out_nonzero_words) *out_nonzero_words = std::atomic_load(&g_csf_nonzero_words);
-    if (out_move48_ops) *out_move48_ops = std::atomic_load(&g_csf_move48_ops);
-    if (out_call_ops) *out_call_ops = std::atomic_load(&g_csf_call_ops);
-    if (out_run_compute_ops) *out_run_compute_ops = std::atomic_load(&g_csf_run_compute_ops);
-    if (out_flush_cache_ops) *out_flush_cache_ops = std::atomic_load(&g_csf_flush_cache_ops);
-    if (out_sync_ops) *out_sync_ops = std::atomic_load(&g_csf_sync_ops);
-}
-
-extern "C" void mali_kbase_stub_rt_set_gpu_run_hook(MaliCsfGpuRunHookFn fn, void *user_data) {
-    g_custom_gpu_run_hook = fn;
-    g_custom_gpu_run_user = fn ? user_data : NULL;
-}
-
-extern "C" void mali_kbase_stub_rt_get_csf_graphics_stats(uint64_t *out_run_idvs_ops,
-                                            uint64_t *out_run_fragment_ops,
-                                            uint64_t *out_run_fullscreen_ops,
-                                            uint64_t *out_run_compute_indirect_ops,
-                                            uint64_t *out_events_pushed,
-                                            uint64_t *out_events_read) {
-    if (out_run_idvs_ops) *out_run_idvs_ops = std::atomic_load(&g_csf_run_idvs_ops);
-    if (out_run_fragment_ops) *out_run_fragment_ops = std::atomic_load(&g_csf_run_fragment_ops);
-    if (out_run_fullscreen_ops) *out_run_fullscreen_ops = std::atomic_load(&g_csf_run_fullscreen_ops);
-    if (out_run_compute_indirect_ops) *out_run_compute_indirect_ops = std::atomic_load(&g_csf_run_compute_indirect_ops);
-    if (out_events_pushed) *out_events_pushed = std::atomic_load(&g_csf_events_pushed);
-    if (out_events_read) *out_events_read = std::atomic_load(&g_csf_events_read);
-}
 
 extern "C" void mali_kbase_stub_rt_get_ko_abi_stats(uint32_t *out_abi_version,
                                       uint64_t *out_validations,
@@ -1671,27 +1494,9 @@ extern "C" void mali_kbase_stub_rt_get_ko_abi_stats(uint32_t *out_abi_version,
     }
 }
 
-extern "C" void mali_kbase_stub_rt_get_csffw_info(uint32_t *out_loaded,
-                                                  uint32_t *out_ver_major,
-                                                  uint32_t *out_ver_minor,
-                                                  uint32_t *out_glb_groups,
-                                                  uint32_t *out_csg_streams) {
-    const struct csffw_parsed_image *fw = csffw_get_loaded_image();
-    if (out_loaded) *out_loaded = (fw && fw->valid) ? 1U : 0U;
-    if (out_ver_major) *out_ver_major = (fw && fw->valid) ? fw->ver_major : 0U;
-    if (out_ver_minor) *out_ver_minor = (fw && fw->valid) ? fw->ver_minor : 0U;
-    if (out_glb_groups) *out_glb_groups = (fw && fw->valid) ? fw->glb_group_num : 0U;
-    if (out_csg_streams) *out_csg_streams = (fw && fw->valid) ? fw->csg_stream_num : 0U;
-}
 
 extern "C" void mali_kbase_stub_rt_get_csf_group_create_stats(uint64_t *out_lifted_ok,
                                                               uint64_t *out_fallbacks) {
     if (out_lifted_ok) *out_lifted_ok = std::atomic_load(&g_ko_csf_group_create_lifted_ok);
     if (out_fallbacks) *out_fallbacks = std::atomic_load(&g_ko_csf_group_create_fallbacks);
-}
-
-extern "C" void mali_kbase_stub_rt_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok,
-                                                                 uint64_t *out_fallbacks) {
-    if (out_lifted_ok) *out_lifted_ok = std::atomic_load(&g_ko_ioctl_router_lifted_ok);
-    if (out_fallbacks) *out_fallbacks = std::atomic_load(&g_ko_ioctl_router_fallbacks);
 }

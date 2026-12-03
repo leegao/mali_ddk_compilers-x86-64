@@ -25,6 +25,19 @@ int mali_jit_init_session_ex(
     size_t plt_slot_count,
     const char *plt_table_name);
 
+/**
+ * Initializes the on-demand JIT session with an explicit LifterPluginRegistry
+ * plugin name (e.g. "ddk_compiler" vs "ddk_vulkan_icd") so compiler JIT sessions
+ * do not apply Vulkan ICD lowering hooks.
+ */
+int mali_jit_init_session_with_plugin(
+    const char *so_path,
+    const char *cache_dir,
+    const char *const *plt_slot_names,
+    size_t plt_slot_count,
+    const char *plt_table_name,
+    const char *plugin_name);
+
 uint64_t mali_jit_find_func_start(uint64_t rva);
 int mali_jit_get_func_info(uint64_t rva, const char **out_name, uint32_t *out_size);
 int mali_jit_compile_subgraph(

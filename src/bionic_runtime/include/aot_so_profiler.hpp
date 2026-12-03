@@ -5,7 +5,10 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include "aot_cpu_state.h"
+#include "guest_memory_map.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -70,32 +73,35 @@ void mali_trace_on_fn_exit(uint64_t fn_va) __attribute__((weak));
 
 } // extern "C"
 
+using AotSoSymbolResolverFn = const char* (*)(uint64_t fn_va);
+extern "C" __attribute__((visibility("default"))) void aot_so_profiler_set_symbol_resolver(AotSoSymbolResolverFn fn);
+
 #ifdef AOT_SO_PROFILER_IMPLEMENTATION
 
-#if defined(__has_include) && __has_include("generated/r54p3_debug_symbols.h")
-#include "generated/r54p3_debug_symbols.h"
-#else
-static inline const char* r54p3_lookup_debug_symbol_by_va(uint64_t) { return nullptr; }
-#endif
+namespace aot_so_prof_detail {
+static std::atomic<AotSoSymbolResolverFn> g_symbol_resolver{nullptr};
+} // namespace aot_so_prof_detail
+
+extern "C" void aot_so_profiler_set_symbol_resolver(AotSoSymbolResolverFn fn) {
+    aot_so_prof_detail::g_symbol_resolver.store(fn, std::memory_order_release);
+}
 
 static inline const char* aot_so_resolve_debug_name(uint64_t fn_va, const char* fn_name) {
     if (!fn_name || std::strncmp(fn_name, "sub_", 4) == 0) {
-        const char* sym = r54p3_lookup_debug_symbol_by_va(fn_va);
-        if (sym && sym[0] != '\0') return sym;
+        if (auto resolver = aot_so_prof_detail::g_symbol_resolver.load(std::memory_order_acquire)) {
+            const char* sym = resolver(fn_va);
+            if (sym && sym[0] != '\0') return sym;
+        }
     }
     return fn_name ? fn_name : "<sub_unknown>";
 }
 
 namespace aot_so_prof_detail {
 
-struct RawAotCpuPrefix {
-    uint64_t x[31];
-    uint64_t sp;
-    uint64_t pc;
-};
+using RawAotCpuPrefix = AOTCPUState;
 
 static uint32_t g_so_debug_flags = 0;
-static bool g_so_env_checked = false;
+static std::atomic<bool> g_so_env_checked{false};
 static bool g_so_trace_std = false;
 static size_t g_so_profile_top_n = 0;
 static thread_local AotSoStackFrame g_so_call_frames[AOT_SO_MAX_CALL_FRAMES]{};
@@ -164,7 +170,7 @@ static inline uint64_t monotonic_ns() {
 
 static inline void ensure_env_initialized() {
     if (__builtin_expect(g_so_env_checked, 1)) return;
-    g_so_env_checked = true;
+    g_so_env_checked.store(true, std::memory_order_release);
     const mali_bionic::RuntimeConfig cfg = mali_bionic::RuntimeConfig::fromEnvironment();
     uint32_t flags = cfg.so_debug_flags;
     if (cfg.so_profile_top_n > 0) {
@@ -192,7 +198,7 @@ static inline void ensure_env_initialized() {
                 char* endp = nullptr;
                 uint64_t v = std::strtoull(p, &endp, 16);
                 if (endp == p) break;
-                if (v > 0 && v < 0x400000000ULL) v += 0x400000000ULL;
+                if (v > 0 && v < mali_bionic::mem::kGuestDriverBase) v += mali_bionic::mem::kGuestDriverBase;
                 g_so_bb_targets[g_so_bb_target_count++] = v;
                 p = endp;
             }

@@ -1270,7 +1270,7 @@ static void test_v36_csf_ring_wraparound() {
         union kbase_ioctl_mem_alloc_ex a{};
         a.in.va_pages = pages;
         a.in.commit_pages = pages;
-        a.in.flags = 0x3F;
+        a.in.flags = 0xFULL; // CPU_RD|CPU_WR|GPU_RD|GPU_WR (no W^X BASE_MEM_PROT_GPU_EX)
         assert(mali_kbase_backend_ioctl(fd, KBASE_IOCTL_MEM_ALLOC_EX, &a) == 0);
         *out_va = a.out.gpu_va;
         *out_ptr = mali_kbase_backend_mmap(nullptr, pages * 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)a.out.gpu_va);
@@ -1925,17 +1925,18 @@ static void test_v41_csffw_metadata_and_backend_ops() {
 
     int mfd = ops->open_mali("/dev/mali0", O_RDWR, 0);
     VK_CHECK(mfd >= 0 && ops->is_mali_fd(mfd) == 1 && ops->is_mali_fd(-1) == 0);
-    // Verify exact 128-byte AArch64 Bionic struct stat layout (+16 st_mode, +20 st_nlink, +40 st_rdev)
+    // Verify exact 128-byte AArch64 Bionic struct stat layout (+16 st_mode, +20 st_nlink, +32 st_rdev, +40 __pad1=0)
     // and ensure 16 trailing canary bytes are untouched (no 144-byte x86-64 struct stat overflow).
     uint8_t aarch64_stat[128 + 16];
     std::memset(aarch64_stat, 0xA5, sizeof(aarch64_stat));
     VK_CHECK(ops->fstat_mali(mfd, aarch64_stat) == 0);
     uint32_t st_mode = 0, st_nlink = 0;
-    uint64_t st_rdev = 0;
+    uint64_t st_rdev = 0, pad1 = 1;
     std::memcpy(&st_mode, aarch64_stat + 16, sizeof(st_mode));
     std::memcpy(&st_nlink, aarch64_stat + 20, sizeof(st_nlink));
-    std::memcpy(&st_rdev, aarch64_stat + 40, sizeof(st_rdev));
-    VK_CHECK(S_ISCHR(st_mode) && st_nlink == 1U && st_rdev == (10ULL << 8));
+    std::memcpy(&st_rdev, aarch64_stat + 32, sizeof(st_rdev));
+    std::memcpy(&pad1, aarch64_stat + 40, sizeof(pad1));
+    VK_CHECK(S_ISCHR(st_mode) && st_nlink == 1U && st_rdev == (10ULL << 8) && pad1 == 0ULL);
     for (size_t i = 128; i < sizeof(aarch64_stat); ++i) VK_CHECK(aarch64_stat[i] == 0xA5U);
 
     std::memset(aarch64_stat, 0xA5, sizeof(aarch64_stat));
@@ -2092,6 +2093,30 @@ static void test_v46_audit_all_7_vkcube_fallback_ioctls() {
                 (unsigned long long)(fb_after - fb_before));
 }
 
+
+extern "C" void mali_kbase_stub_set_strict_mode(int enabled);
+
+static void test_v49_strict_ioctl_mode() {
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 10000);
+
+    // Non-strict mode masks unknown/failing ioctl with 0
+    mali_kbase_stub_set_strict_mode(0);
+    uint64_t dummy = 0;
+    VK_CHECK(mali_kbase_backend_ioctl(fd, 0x400880FFUL, &dummy) == 0);
+
+    // Strict mode must fail fast with rc == -1 and non-zero errno on an unknown ioctl
+    mali_kbase_stub_set_strict_mode(1);
+    errno = 0;
+    int rc_bad = mali_kbase_backend_ioctl(fd, 0x400880FFUL, &dummy);
+    VK_CHECK(rc_bad == -1 && errno != 0);
+
+    // Restore non-strict default
+    mali_kbase_stub_set_strict_mode(0);
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+    std::printf("[PASS] test_v49_strict_ioctl_mode (strict mode fails fast with errno=%d)\n", errno);
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -2131,5 +2156,6 @@ int main() {
     test_v42_lifted_csf_queue_group_create_rc0();
     test_v44_lifted_kbase_ioctl_read_user_page();
     test_v46_audit_all_7_vkcube_fallback_ioctls();
+    test_v49_strict_ioctl_mode();
     return 0;
 }

@@ -1,8 +1,7 @@
 // Decomposed AOT CLI pipeline runners using AotCliConfig, ChunkCache, and LiftingSession.
 #include "driver/aot_pipeline.hpp"
 
-#include "ddk_compiler_plugin.h"
-#include "ddk_vulkan_icd_plugin.h"
+#include "lifting/lifter_plugin_registry.hpp"
 #include "driver/chunk_cache.hpp"
 #include "driver/lifting_session.hpp"
 #include "ir/lifted_ir.hpp"
@@ -97,9 +96,9 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
             rva -= 0x400000000ULL;
         }
 
-        DdkVulkanIcdLifterPlugin vk_plugin(DdkVulkanIcdLifterPlugin::Options{});
+        auto vk_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
         ELF64LoaderAndCallGraphPass loader;
-        loader.domain_plugin = &vk_plugin;
+        loader.domain_plugin = vk_plugin.get();
         loader.closure_mode = "minimal";
         loader.closure_depth = 0;
         if (!loader.run(soPath, cfg.image_base, false)) return 1;
@@ -194,13 +193,12 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
 
 int runVerifyJtablesCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
         const std::string& soPath = cli.input_path;
-        DdkVulkanIcdLifterPlugin vk_plugin(DdkVulkanIcdLifterPlugin::Options{});
+        auto vk_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
         ELF64LoaderAndCallGraphPass loader;
-        loader.domain_plugin = &vk_plugin;
-        if (!cli.closure_mode.empty()) loader.closure_mode = cli.closure_mode;
+        loader.domain_plugin = vk_plugin.get();
+        loader.closure_mode = cli.closure_mode.empty() ? "minimal" : cli.closure_mode;
+        loader.closure_depth = (cli.closure_depth >= 0) ? cli.closure_depth : 2;
         if (!cli.seed_file.empty()) loader.seed_file = cli.seed_file;
-        loader.closure_mode = "minimal";
-        loader.closure_depth = 2;
         LifterConfig cfg;
         if (!loader.run(soPath, cfg.image_base, loader.closure_mode == "full")) return 1;
         std::map<std::string, size_t> plt_index_map;
@@ -292,7 +290,13 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         std::string chunkObj = llPath + ".o";
         std::string cacheFinalObj;
         if (cache.enabled()) {
-            std::string key = ChunkCache::computeKey(llPath, codegen_fp, leafSafeHash);
+            std::string key = ChunkCache::computeKey(
+                llPath, codegen_fp, leafSafeHash, cli.plugin_name);
+            if (key.empty()) {
+                std::fprintf(stderr, "[LLVM Backend] Error: failed to hash chunk IR %s\n", llPath.c_str());
+                rc = 1;
+                break;
+            }
             if (cache.lookup(key, cacheFinalObj)) {
                 chunk_objs.push_back(cacheFinalObj);
                 chunk_is_cached.push_back(true);
@@ -344,8 +348,8 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
             std::string emitTarget = cache.enabled()
                                          ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
                                          : chunkObj;
-            DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
-            LiftingSession session(env_cfg, &vk_lower_plugin, diag);
+            auto vk_lower_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
+            LiftingSession session(env_cfg, vk_lower_plugin.get(), diag);
             int crc = session.lowerAndEmitModule(
                 M, emitTarget.c_str(), false, true,
                 keep_ll ? chunkOpt.c_str() : nullptr,
@@ -413,34 +417,34 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
     if (!cli.bootstrap_seeds_file.empty()) cfg.bootstrap_seeds_file = cli.bootstrap_seeds_file;
     if (!cli.out_obj_name.empty()) cfg.out_obj_name = cli.out_obj_name;
 
-    if (plugin_name == "ddk_compiler") {
-        cfg.include_dispatch_table_roots = false;
-        cfg.extra_seed_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
-        cfg.extra_wrapper_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
-        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
-    } else if (plugin_name == "ddk_vulkan_icd") {
-        cfg.include_dispatch_table_roots = true;
-        cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-        cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
-        DdkVulkanIcdLifterPlugin::Options vk_opts;
-        vk_opts.backend_mode = (backend_mode_str == "uapi" || backend_mode_str == "uapi_passthrough")
-                                   ? VulkanBackendLoweringMode::UapiPassthrough
-                                   : VulkanBackendLoweringMode::KbaseEmuDirect;
-        DdkVulkanIcdLifterPlugin vk_plugin(vk_opts);
-        cfg.plt_symbol_overrides = vk_plugin.buildPltOverrides();
-    } else if (!is_libcpp) {
-        cfg.include_dispatch_table_roots = true;
-        cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-        cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+    std::unique_ptr<AArch64LifterPlugin> active_plugin;
+    if (!is_libcpp) {
+        active_plugin = LifterPluginRegistry::instance().create(plugin_name, backend_mode_str);
+        if (!active_plugin) {
+            fprintf(stderr, "WARNING: LifterPluginRegistry has no plugin '%s', falling back to 'default'\n",
+                    plugin_name.c_str());
+            active_plugin = LifterPluginRegistry::instance().create("default", backend_mode_str);
+        }
+        if (!active_plugin) {
+            fprintf(stderr, "ERROR: LifterPluginRegistry has no plugin '%s' or 'default' registered!\n",
+                    plugin_name.c_str());
+            return 1;
+        }
+        if (active_plugin) {
+            cfg.include_dispatch_table_roots = active_plugin->domainIncludeDispatchTableRoots();
+            cfg.extra_seed_symbols = active_plugin->domainExtraSeedSymbols();
+            cfg.extra_wrapper_symbols = cfg.extra_seed_symbols;
+            cfg.ctx_malloc_probe_symbol = active_plugin->domainCtxMallocProbeSymbol();
+            if (plugin_name == "ddk_vulkan_icd") {
+                cfg.plt_symbol_overrides = active_plugin->domainPltOverrides();
+            }
+        }
     }
 
         printf("[LLVM Pass 1] ELF64LoaderAndCallGraphPass (%s, plugin=%s, backend=%s): %s\n",
                cfg.prefix.c_str(), plugin_name.c_str(), backend_mode_str.c_str(), soPath.c_str());
-        DdkVulkanIcdLifterPlugin vk_discovery_plugin(DdkVulkanIcdLifterPlugin::Options{});
         ELF64LoaderAndCallGraphPass loader;
-        if (!is_libcpp) loader.domain_plugin = &vk_discovery_plugin;
+        if (!is_libcpp) loader.domain_plugin = active_plugin.get();
         loader.closure_mode = cfg.closure_mode;
         loader.closure_depth = cfg.closure_depth;
         loader.seed_file = cfg.seed_file;
@@ -626,7 +630,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
                     LLVMContextDispose(C);
                     return 1;
                 }
-                DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
+                auto vk_lower_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
                 int crc = runLoweringAndCodegenOnModule(
                     M,
                     chunkObj.c_str(),
@@ -636,7 +640,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
                     false,
                     false,
                     externalLeafSafe.empty() ? nullptr : &externalLeafSafe,
-                    &vk_lower_plugin);
+                    vk_lower_plugin.get());
                 LLVMDisposeModule(M);
                 LLVMContextDispose(C);
                 return crc;

@@ -1,6 +1,7 @@
 #include "mali_bionic_runtime_abi.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -26,7 +27,33 @@ namespace {
 struct PropRecord {
     std::string key;
     std::string value;
+    uint32_t serial = 1;
 };
+
+struct CachedPropState {
+    std::string name;
+    std::string last_value;
+    bool initialized = false;
+};
+
+std::mutex g_cached_prop_mu;
+
+std::unordered_map<uint64_t, CachedPropState> &cachedPropStore() {
+    static auto *m = new std::unordered_map<uint64_t, CachedPropState>();
+    return *m;
+}
+
+const char *lookupEnvPropOverride(const char *key) {
+    if (!key || !key[0]) return nullptr;
+    std::string env_key = "MALI_PROP_";
+    env_key.reserve(10 + std::strlen(key));
+    for (const char *p = key; *p; ++p) {
+        char c = *p;
+        if (c == '.' || c == '-') c = '_';
+        env_key.push_back(c);
+    }
+    return std::getenv(env_key.c_str());
+}
 
 std::mutex g_prop_mu;
 
@@ -46,6 +73,7 @@ std::unordered_map<std::string, std::unique_ptr<PropRecord>> &propStore() {
         add("ro.build.version.sdk", "34");
         add("ro.build.version.release", "14");
         add("ro.product.cpu.abi", "arm64-v8a");
+        add("ro.build.type", "user");
 
         // Complete debug.mali.* defaults queried by libGLES_mali.so r54p3+
         add("debug.mali.trace", "0");
@@ -80,11 +108,15 @@ int mali_bionic_runtime_set_property(const char *key, const char *value) {
     auto &m = propStore();
     auto it = m.find(key);
     if (it != m.end()) {
-        it->second->value = value;
+        if (it->second->value != value) {
+            it->second->value = value;
+            it->second->serial++;
+        }
     } else {
         auto rec = std::make_unique<PropRecord>();
         rec->key = key;
         rec->value = value;
+        rec->serial = 1;
         m.emplace(key, std::move(rec));
     }
     return 0;
@@ -94,6 +126,13 @@ int mali_bionic_runtime_get_property(const char *key, char *out_buf, size_t out_
     mali_bionic::detail::g_prop_queries.fetch_add(1, std::memory_order_relaxed);
     if (!key || !out_buf || out_cap == 0) return 0;
     out_buf[0] = '\0';
+    if (const char *env_val = lookupEnvPropOverride(key)) {
+        size_t n = std::strlen(env_val);
+        if (n >= out_cap) n = out_cap - 1;
+        std::memcpy(out_buf, env_val, n);
+        out_buf[n] = '\0';
+        return static_cast<int>(n);
+    }
     std::lock_guard<std::mutex> lk(g_prop_mu);
     auto &m = propStore();
     auto it = m.find(key);
@@ -107,10 +146,27 @@ int mali_bionic_runtime_get_property(const char *key, char *out_buf, size_t out_
 
 const void *mali_bionic_runtime_find_property(const char *key) {
     mali_bionic::detail::g_prop_queries.fetch_add(1, std::memory_order_relaxed);
-    if (!key) return nullptr;
+    if (!key || !key[0]) return nullptr;
+    const char *env_val = lookupEnvPropOverride(key);
     std::lock_guard<std::mutex> lk(g_prop_mu);
     auto &m = propStore();
     auto it = m.find(key);
+    if (env_val) {
+        if (it != m.end()) {
+            if (it->second->value != env_val) {
+                it->second->value = env_val;
+                it->second->serial++;
+            }
+            return static_cast<const void *>(it->second.get());
+        }
+        auto rec = std::make_unique<PropRecord>();
+        rec->key = key;
+        rec->value = env_val;
+        rec->serial = 1;
+        const void *ptr = rec.get();
+        m.emplace(key, std::move(rec));
+        return ptr;
+    }
     return (it != m.end()) ? static_cast<const void *>(it->second.get()) : nullptr;
 }
 
@@ -121,6 +177,55 @@ int mali_bionic_runtime_read_property(const void *prop_info, char *out_name, cha
     if (out_name) std::strcpy(out_name, rec->key.c_str());
     if (out_value) std::strcpy(out_value, rec->value.c_str());
     return static_cast<int>(rec->value.size());
+}
+
+int mali_bionic_runtime_get_property_record(const void *prop_info,
+                                            const char **out_name,
+                                            const char **out_value,
+                                            uint32_t *out_serial) {
+    if (!prop_info) return -1;
+    std::lock_guard<std::mutex> lk(g_prop_mu);
+    const auto *rec = static_cast<const PropRecord *>(prop_info);
+    if (out_name) *out_name = rec->key.c_str();
+    if (out_value) *out_value = rec->value.c_str();
+    if (out_serial) *out_serial = rec->serial;
+    return 0;
+}
+
+void mali_bionic_cached_property_ctor(uint64_t self_addr, const char *prop_name) {
+    if (!self_addr) return;
+    std::lock_guard<std::mutex> lk(g_cached_prop_mu);
+    auto &entry = cachedPropStore()[self_addr];
+    entry.name = prop_name ? prop_name : "";
+    entry.last_value.clear();
+    entry.initialized = false;
+}
+
+const char *mali_bionic_cached_property_get(uint64_t self_addr, uint8_t *out_changed) {
+    if (!self_addr) {
+        if (out_changed) *out_changed = 0;
+        return "";
+    }
+    std::string prop_name;
+    {
+        std::lock_guard<std::mutex> lk(g_cached_prop_mu);
+        auto &m = cachedPropStore();
+        auto it = m.find(self_addr);
+        if (it == m.end()) {
+            if (out_changed) *out_changed = 0;
+            return "";
+        }
+        prop_name = it->second.name;
+    }
+    char buf[512]{};
+    mali_bionic_runtime_get_property(prop_name.c_str(), buf, sizeof(buf));
+    std::lock_guard<std::mutex> lk(g_cached_prop_mu);
+    auto &entry = cachedPropStore()[self_addr];
+    const bool changed = !entry.initialized || entry.last_value != buf;
+    entry.last_value = buf;
+    entry.initialized = true;
+    if (out_changed) *out_changed = changed ? 1U : 0U;
+    return entry.last_value.c_str();
 }
 
 void mali_bionic_runtime_get_stats(MaliBionicRuntimeStats *out_stats) {

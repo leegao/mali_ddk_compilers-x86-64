@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <cstdio>
 #include <csetjmp>
 #include <csignal>
@@ -59,7 +60,7 @@ bool mali_icd_log_enabled();
 void mali_icd_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void mali_aot_icd_onload();
 // Section 1: AOT ARM64 Runtime State & Imported Symbols from mali_mbs2_aot.o
-static constexpr uint64_t IMAGE_BASE = 0x400000000ULL;
+static constexpr uint64_t IMAGE_BASE = mali_bionic::mem::kGuestDriverBase;
 static constexpr uint64_t HLE_MALLOC_MAGIC   = 0xF000FFF0ULL;
 static constexpr uint64_t HLE_TLSDESC_MAGIC  = 0xF000FFF4ULL;
 static constexpr uint64_t HLE_VK_FREE_MAGIC  = 0xF000FFF6ULL;
@@ -294,8 +295,8 @@ struct HostVkAllocatorTable {
     }
 };
 
-static constexpr uint64_t LIBCPP_IMAGE_BASE = 0x500000000ULL;
-static constexpr uint64_t SYNTH_PLT_VA_BASE = 0x600000000ULL;
+static constexpr uint64_t LIBCPP_IMAGE_BASE = mali_bionic::mem::kGuestLibcppBase;
+static constexpr uint64_t SYNTH_PLT_VA_BASE = mali_bionic::mem::kGuestPltBase;
 
 extern HostVkAllocatorTable g_host_vk_allocators;
 extern volatile sig_atomic_t g_mali_ia_sigsegv_guard;
