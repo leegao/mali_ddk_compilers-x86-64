@@ -24,24 +24,18 @@ def extract_gnu_debugdata(so_path: str) -> bytes:
             if sec is None:
                 raise RuntimeError(".gnu_debugdata section not found")
             return lzma.decompress(sec.data())
-    import struct
+    import sys
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from tools.common.elf64 import find_elf64_section
+
     with open(so_path, "rb") as f:
         data = f.read()
-    if data[:4] != b"\x7fELF" or data[4] != 2:
-        raise RuntimeError(f"{so_path} is not a 64-bit ELF")
-    e_shoff = struct.unpack_from("<Q", data, 40)[0]
-    e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 58)
-    shstr_off, shstr_sz = struct.unpack_from("<QQ", data, e_shoff + e_shstrndx * e_shentsize + 24)
-    shstr = data[shstr_off:shstr_off + shstr_sz]
-    for i in range(e_shnum):
-        off = e_shoff + i * e_shentsize
-        sh_name = struct.unpack_from("<I", data, off)[0]
-        end = shstr.find(b"\x00", sh_name)
-        name = shstr[sh_name:end].decode("ascii", errors="ignore")
-        if name == ".gnu_debugdata":
-            s_off, s_sz = struct.unpack_from("<QQ", data, off + 24)
-            return lzma.decompress(data[s_off:s_off + s_sz])
-    raise RuntimeError(".gnu_debugdata section not found")
+    sec = find_elf64_section(data, ".gnu_debugdata")
+    if sec is None:
+        raise RuntimeError(".gnu_debugdata section not found")
+    return lzma.decompress(data[sec.sh_offset : sec.sh_offset + sec.sh_size])
 
 
 def main():

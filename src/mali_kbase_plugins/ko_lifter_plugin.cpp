@@ -1,3 +1,4 @@
+#include "ko_lifter_config.hpp"
 #include "mali_kbase_plugins/ko_lifter_plugin.h"
 
 #include "lifted_kbase_cpu.h"
@@ -132,9 +133,7 @@ KoLifterPlugin::KoLifterPlugin(const ELF64KoLoaderPass &loader,
       full_indirect_dispatch_(full_indirect_dispatch),
       count_insns_(count_insns),
       instrument_calls_(instrument_calls) {
-    if (const char *v = std::getenv("BIONIC2LLVM_KO_VERBOSE")) {
-        verbose_ = (v[0] != '\0' && std::string(v) != "0" && std::string(v) != "false");
-    }
+    verbose_ = mali_bionic::ko_lifter::KoLifterConfig::fromEnvironment().verbose;
 }
 
 std::string KoLifterPlugin::formatBlockLabel(uint64_t pc) const {

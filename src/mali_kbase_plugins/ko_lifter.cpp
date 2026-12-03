@@ -1,3 +1,4 @@
+#include "ko_lifter_config.hpp"
 #include "mali_kbase_plugins/ko_lifter.hpp"
 
 #include "lifting/aarch64_ir_lifter.hpp"
@@ -172,8 +173,8 @@ void liftParsedModuleViaUnifiedLifter(
         lifter.liftFunction(faddr, ir_mod, ir_fn);
     }
 
-    if (const char *v = std::getenv("BIONIC2LLVM_KO_VERBOSE")) {
-        if (v[0] != '\0' && std::string(v) != "0" && std::string(v) != "false") {
+    if (mali_bionic::ko_lifter::KoLifterConfig::fromEnvironment().verbose) {
+        if (true) {
             const auto &ks = ko_plugin.stats();
             std::fprintf(stderr,
                          "[ko_lifter] [%s] unified lift: fns=%d insns=%d rodata_relocs=%llu "
@@ -284,17 +285,12 @@ bool lift_ko_modules_to_c_and_ir(
     bool full_indirect_dispatch,
     bool count_insns,
     bool instrument_calls) {
-    if (const char *env_full = std::getenv("BIONIC2LLVM_KO_FULL_INDIRECT_DISPATCH")) {
-        if (std::string(env_full) == "1" || std::string(env_full) == "true") {
-            full_indirect_dispatch = true;
-        }
+    const auto ko_cfg = mali_bionic::ko_lifter::KoLifterConfig::fromEnvironment();
+    if (ko_cfg.full_indirect_dispatch.has_value() && *ko_cfg.full_indirect_dispatch) {
+        full_indirect_dispatch = true;
     }
-    if (const char *env_inst = std::getenv("BIONIC2LLVM_KO_INSTRUMENT_CALLS")) {
-        if (std::string(env_inst) == "0" || std::string(env_inst) == "false") {
-            instrument_calls = false;
-        } else if (std::string(env_inst) == "1" || std::string(env_inst) == "true") {
-            instrument_calls = true;
-        }
+    if (ko_cfg.instrument_calls.has_value()) {
+        instrument_calls = *ko_cfg.instrument_calls;
     }
 
     std::vector<ParsedKoModule> parsed_mods;

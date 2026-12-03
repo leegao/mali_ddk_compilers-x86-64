@@ -1,3 +1,4 @@
+#include "guest_memory_map.h"
 #include "../ddk_profile.h"
 #include "pass_hooks_mtk_r44p1-rothko.inc"
 
@@ -11,7 +12,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*build_id_short=*/"23571731",
         /*oracle_name=*/"ddk_mtk_r44p1-rothko_compiler",
         /*default_so_path=*/"ddk/libGLES_mali-rothko-mtk-r44p1.so",
-        /*image_base=*/0x400000000ULL,
+        /*image_base=*/mali_bionic::mem::kGuestDriverBase,
         /*default_gpu_id=*/0x1c0000U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r44p1_rothko, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r44p1_rothko, free_fn)),

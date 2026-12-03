@@ -1,3 +1,4 @@
+#include "guest_memory_map.h"
 #include "../ddk_profile.h"
 #include "pass_hooks_mtk-r54p1-X6871.inc"
 
@@ -11,7 +12,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*build_id_short=*/"e211b92d",
         /*oracle_name=*/"ddk_mtk-r54p1-X6871_compiler",
         /*default_so_path=*/"ddk/libGLES_mali-X6871-mtk-r54p1.so",
-        /*image_base=*/0x400000000ULL,
+        /*image_base=*/mali_bionic::mem::kGuestDriverBase,
         /*default_gpu_id=*/0x1c0000U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r54p1_X6871, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r54p1_X6871, free_fn)),

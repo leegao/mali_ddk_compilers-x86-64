@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+import os
 import struct
+import sys
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from tools.common.elf64 import (
+    EM_AARCH64,
+    PT_LOAD,
+    parse_elf64_header,
+    parse_elf64_phdrs,
+    parse_elf64_shdrs,
+)
 
 
 @dataclass(frozen=True)
@@ -26,54 +39,38 @@ class ElfAArch64Binary:
         with open(path, "rb") as f:
             self.data = f.read()
 
-        if self.data[:4] != b"\x7fELF" or self.data[4] != 2 or self.data[5] != 1:
+        if len(self.data) < 64 or self.data[:4] != b"\x7fELF" or self.data[4] != 2 or self.data[5] != 1:
             raise ValueError(f"{path}: not a little-endian ELF64 binary")
 
-        e_machine = struct.unpack_from("<H", self.data, 18)[0]
-        if e_machine != 183:  # EM_AARCH64
-            raise ValueError(f"{path}: expected EM_AARCH64 (183), got {e_machine}")
+        hdr = parse_elf64_header(self.data)
+        if hdr.e_machine != EM_AARCH64:
+            raise ValueError(f"{path}: expected EM_AARCH64 (183), got {hdr.e_machine}")
 
-        e_phoff = struct.unpack_from("<Q", self.data, 32)[0]
-        e_shoff = struct.unpack_from("<Q", self.data, 40)[0]
-        e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from(
-            "<HHHHH", self.data, 54
-        )
+        self.loads: List[Tuple[int, int, int]] = [
+            (ph.p_vaddr, ph.p_offset, ph.p_filesz)
+            for ph in parse_elf64_phdrs(self.data, hdr)
+            if ph.p_type == PT_LOAD
+        ]
 
-        self.loads: List[Tuple[int, int, int]] = []
-        for i in range(e_phnum):
-            off = e_phoff + i * e_phentsize
-            p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _memsz = struct.unpack_from(
-                "<IIQQQQQ", self.data, off
-            )
-            if p_type == 1:  # PT_LOAD
-                self.loads.append((p_vaddr, p_offset, p_filesz))
-
-        sh_end = e_shoff + e_shnum * e_shentsize
+        sh_end = hdr.e_shoff + hdr.e_shnum * hdr.e_shentsize
         if sh_end > len(self.data):
             raise ValueError(
                 f"{path}: truncated/corrupted ELF64 section headers "
                 f"(e_shoff+e_shnum*e_shentsize={sh_end} > file_size={len(self.data)}, "
                 f"missing {sh_end - len(self.data)} bytes)"
             )
-        shstr_off = struct.unpack_from("<Q", self.data, e_shoff + e_shstrndx * e_shentsize + 24)[0]
-        self.sections: Dict[str, ElfSection] = {}
-        for i in range(e_shnum):
-            off = e_shoff + i * e_shentsize
-            sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size = struct.unpack_from(
-                "<IIQQQQ", self.data, off
+        self.sections: Dict[str, ElfSection] = {
+            sh.name: ElfSection(
+                name=sh.name,
+                sh_type=sh.sh_type,
+                sh_flags=sh.sh_flags,
+                vaddr=sh.sh_addr,
+                offset=sh.sh_offset,
+                size=sh.sh_size,
+                entsize=sh.sh_entsize,
             )
-            sh_entsize = struct.unpack_from("<Q", self.data, off + 56)[0]
-            end = self.data.index(b"\x00", shstr_off + sh_name)
-            name = self.data[shstr_off + sh_name : end].decode("ascii", "replace")
-            self.sections[name] = ElfSection(
-                name=name,
-                sh_type=sh_type,
-                sh_flags=sh_flags,
-                vaddr=sh_addr,
-                offset=sh_offset,
-                size=sh_size,
-                entsize=sh_entsize,
-            )
+            for sh in parse_elf64_shdrs(self.data, hdr)
+        }
 
         self.dynsyms: Dict[str, Tuple[int, int]] = self._parse_dynsym()
 

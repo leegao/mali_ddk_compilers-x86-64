@@ -38,6 +38,9 @@ int mali_jit_init_session_with_plugin(
     const char *plt_table_name,
     const char *plugin_name);
 
+/** Returns the active LifterPluginRegistry plugin name for the current JIT session. */
+const char *mali_jit_get_active_plugin_name(void);
+
 uint64_t mali_jit_find_func_start(uint64_t rva);
 int mali_jit_get_func_info(uint64_t rva, const char **out_name, uint32_t *out_size);
 int mali_jit_compile_subgraph(

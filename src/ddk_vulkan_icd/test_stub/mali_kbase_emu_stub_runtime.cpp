@@ -110,17 +110,7 @@ static std::atomic<uint64_t> g_ko_csf_group_create_fallbacks = 0;
  *   +0  (48888): u32 version   (major>=3 & !=3.0/3.1 allows page-aligned dvs_buf)
  *   +8  (48896): u32 group_num (>0 required, else -EINVAL / -22)
  *   +32 (48920): struct kbase_csf_cmd_stream_group_info *groups (stride 40B, +24 u32 stream_num) */
-static constexpr size_t kHuskyKbdevGpuVaBitsOffset = 10836U;
-static constexpr size_t kHuskyKbdevGpuVaBitsAltOffset = 10348U;
-static constexpr size_t kHuskyKbdevGpuIdArchMajorOffset = 10472U;
-static constexpr size_t kHuskyKbdevNeuralSupportOffset = 10494U;
-static constexpr size_t kHuskyKbdevCsfGlobalIfaceOffset = 48888U;
-static constexpr size_t kHuskyCsfGlbVersionOff = 0U;
-static constexpr size_t kHuskyCsfGlbGroupNumOff = 8U;
-static constexpr size_t kHuskyCsfGlbGroupsPtrOff = 32U;
-static constexpr size_t kHuskyCsfGroupInfoStride = 40U;
-static constexpr size_t kHuskyCsfGroupInfoStreamNumOff = 24U;
-static constexpr uint32_t kHuskyCsfMaxGroups = 8U;
+// Field offsets are defined in ko_profile_layout.hpp (mali_kbase_stub::kHuskyR54p1Layout).
 
 /* Forward declarations for lifted mali_kbase_husky_r54p1.ko functions.
  * Weakly attributed only so builds without kernel/mali_kbase_husky_r54p1.ko still link;
@@ -664,7 +654,7 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
             g_ctxs[i].ko_cpu = (LiftedKbaseCPU *)calloc(1, sizeof(LiftedKbaseCPU));
             g_ctxs[i].sim_kctx = (uint8_t *)calloc(1, 65536U);
             g_ctxs[i].sim_kbdev = (uint8_t *)calloc(1, 65536U);
-            g_ctxs[i].sim_csg_groups = (uint8_t *)calloc(kHuskyCsfMaxGroups, kHuskyCsfGroupInfoStride);
+            g_ctxs[i].sim_csg_groups = (uint8_t *)calloc(mali_kbase_stub::kHuskyR54p1Layout.csf_max_groups, mali_kbase_stub::kHuskyR54p1Layout.csf_group_info_stride);
             g_ctxs[i].sim_gpu_props = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_file = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_kfile = (uint64_t *)calloc(8, sizeof(uint64_t));
@@ -690,29 +680,30 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
                 *(uint64_t *)(g_ctxs[i].sim_file + 216) = (uintptr_t)g_ctxs[i].sim_kfile;
             }
             if (g_ctxs[i].sim_kctx && g_ctxs[i].sim_kbdev) {
-                *(uint64_t *)(g_ctxs[i].sim_kctx + 8) = (uintptr_t)g_ctxs[i].sim_kbdev;
-                *(uint32_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuVaBitsOffset) = 48U;
-                *(uint32_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuVaBitsAltOffset) = 48U;
-                *(uint16_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevGpuIdArchMajorOffset) = 11U;
-                *(uint8_t *)(g_ctxs[i].sim_kbdev + kHuskyKbdevNeuralSupportOffset) = 1U;
+                const auto &lay = mali_kbase_stub::kHuskyR54p1Layout;
+                *(uint64_t *)(g_ctxs[i].sim_kctx + lay.kctx_kbdev_off) = (uintptr_t)g_ctxs[i].sim_kbdev;
+                *(uint32_t *)(g_ctxs[i].sim_kbdev + lay.kbdev_gpu_va_bits_off) = lay.gpu_va_bits;
+                *(uint32_t *)(g_ctxs[i].sim_kbdev + lay.kbdev_gpu_va_bits_alt_off) = lay.gpu_va_bits;
+                *(uint16_t *)(g_ctxs[i].sim_kbdev + lay.kbdev_gpu_id_arch_major_off) = lay.gpu_id_arch_major;
+                *(uint8_t *)(g_ctxs[i].sim_kbdev + lay.kbdev_neural_support_off) = lay.neural_support;
 
                 const struct csffw_parsed_image *fw = csffw_get_loaded_image();
                 uint32_t fw_groups = (fw && fw->valid && fw->glb_group_num > 0U)
                                          ? fw->glb_group_num
-                                         : kHuskyCsfMaxGroups;
-                if (fw_groups > kHuskyCsfMaxGroups) fw_groups = kHuskyCsfMaxGroups;
+                                         : lay.csf_max_groups;
+                if (fw_groups > lay.csf_max_groups) fw_groups = lay.csf_max_groups;
                 uint32_t fw_streams = (fw && fw->valid && fw->csg_stream_num > 0U)
                                           ? fw->csg_stream_num
                                           : 8U;
-                uint8_t *glb = g_ctxs[i].sim_kbdev + kHuskyKbdevCsfGlobalIfaceOffset;
-                *(uint32_t *)(glb + kHuskyCsfGlbVersionOff) = 0x03020000U;
-                *(uint32_t *)(glb + kHuskyCsfGlbGroupNumOff) = fw_groups;
+                uint8_t *glb = g_ctxs[i].sim_kbdev + lay.kbdev_csf_global_iface_off;
+                *(uint32_t *)(glb + lay.csf_glb_version_off) = 0x03020000U;
+                *(uint32_t *)(glb + lay.csf_glb_group_num_off) = fw_groups;
                 if (g_ctxs[i].sim_csg_groups) {
                     for (uint32_t g = 0; g < fw_groups; ++g) {
-                        uint8_t *grp = g_ctxs[i].sim_csg_groups + g * kHuskyCsfGroupInfoStride;
-                        *(uint32_t *)(grp + kHuskyCsfGroupInfoStreamNumOff) = fw_streams;
+                        uint8_t *grp = g_ctxs[i].sim_csg_groups + g * lay.csf_group_info_stride;
+                        *(uint32_t *)(grp + lay.csf_group_info_stream_num_off) = fw_streams;
                     }
-                    *(uint64_t *)(glb + kHuskyCsfGlbGroupsPtrOff) = (uintptr_t)g_ctxs[i].sim_csg_groups;
+                    *(uint64_t *)(glb + lay.csf_glb_groups_ptr_off) = (uintptr_t)g_ctxs[i].sim_csg_groups;
                 }
             }
             if (g_ctxs[i].ko_cpu) {

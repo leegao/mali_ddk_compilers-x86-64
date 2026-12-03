@@ -1,3 +1,4 @@
+#include "guest_memory_map.h"
 #include "../ddk_profile.h"
 #include "pass_hooks_google_r54p3.inc"
 
@@ -11,7 +12,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*build_id_short=*/"6eda0781",
         /*oracle_name=*/"ddk_google_r54p3_compiler",
         /*default_so_path=*/"ddk/libGLES_mali.so",
-        /*image_base=*/0x400000000ULL,
+        /*image_base=*/mali_bionic::mem::kGuestDriverBase,
         /*default_gpu_id=*/0x1c0000U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_google_r54p3, free_fn)),

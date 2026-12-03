@@ -7,10 +7,10 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 VK_XML = ROOT / "specs" / "vk.xml"
-PHYSDEV_OUT = ROOT / "oracle_runtime" / "generated" / "mali_physdev_wrappers_autogen.inc"
-DEVICE_OUT = ROOT / "oracle_runtime" / "generated" / "mali_device_wrappers_autogen.inc"
-FORWARDERS_H_OUT = ROOT / "oracle_runtime" / "generated" / "mali_aot_forwarders_autogen.h"
-FORWARDERS_CPP_OUT = ROOT / "oracle_runtime" / "generated" / "mali_aot_forwarders_autogen.cpp"
+PHYSDEV_OUT = ROOT / "src" / "ddk_compiler" / "generated" / "mali_physdev_wrappers_autogen.inc"
+DEVICE_OUT = ROOT / "src" / "ddk_compiler" / "generated" / "mali_device_wrappers_autogen.inc"
+FORWARDERS_H_OUT = ROOT / "src" / "ddk_compiler" / "generated" / "mali_aot_forwarders_autogen.h"
+FORWARDERS_CPP_OUT = ROOT / "src" / "ddk_compiler" / "generated" / "mali_aot_forwarders_autogen.cpp"
 
 # Keyed purely by Vulkan command name; signatures come from specs/vk.xml.
 PHYSDEV_COMMANDS = [

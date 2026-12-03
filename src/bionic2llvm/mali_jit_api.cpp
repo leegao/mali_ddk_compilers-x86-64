@@ -1,4 +1,5 @@
 #include "mali_jit_api.h"
+#include "guest_memory_map.h"
 #include "driver/lifting_session.hpp"
 
 #include "lifting/aarch64_ir_lifter.hpp"
@@ -117,6 +118,7 @@ int mali_jit_init_session_with_plugin(
     std::lock_guard<std::mutex> lk(sess.mtx);
     if (sess.initialized) return 0;
     sess.plt_table_name = (plt_table_name && plt_table_name[0]) ? plt_table_name : "g_aot_plt_table";
+    sess.plugin_name = (plugin_name && plugin_name[0]) ? plugin_name : "ddk_compiler";
 
     LLVMInitializeX86TargetInfo();
     LLVMInitializeX86Target();
@@ -221,7 +223,7 @@ int mali_jit_init_session_with_plugin(
         sess.discovery_plugin = mali_bionic::lifter::LifterPluginRegistry::instance().create("default");
     }
     sess.loader.domain_plugin = sess.discovery_plugin.get();
-    if (!sess.loader.loadAndPrepareOnly(sess.so_path, 0x400000000ULL, false)) {
+    if (!sess.loader.loadAndPrepareOnly(sess.so_path, mali_bionic::mem::kGuestDriverBase, false)) {
         fprintf(stderr, "[MALI_JIT] Failed to load ELF64 image from %s\n", sess.so_path.c_str());
         return -1;
     }
@@ -245,6 +247,13 @@ int mali_jit_init_session_with_plugin(
     }
     sess.initialized = true;
     return 0;
+}
+
+__attribute__((visibility("default")))
+const char *mali_jit_get_active_plugin_name(void) {
+    auto &sess = getJitSession();
+    std::lock_guard<std::mutex> lk(sess.mtx);
+    return sess.plugin_name.c_str();
 }
 
 __attribute__((visibility("default")))
@@ -530,7 +539,7 @@ int mali_jit_compile_subgraph(
     cfg.is_libcpp = false;
     cfg.prefix = "aot";
     cfg.plt_table_name = sess.plt_table_name;
-    cfg.image_base = 0x400000000ULL;
+    cfg.image_base = mali_bionic::mem::kGuestDriverBase;
     cfg.is_jit_module = true;
     cfg.aot_known_funcs = std::move(aot_known);
 

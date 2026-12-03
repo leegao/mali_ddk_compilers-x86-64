@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime_config.hpp"
 #include "guest_memory_map.h"
 #include "mali_ddk_r54p3_bss_seed.hpp"
 #include "crash_diagnostics.hpp"
@@ -180,7 +181,8 @@ struct MaliAotGlobalRuntime {
         const auto self_dirs = mali_oracle::resolve_self_dirs(
             reinterpret_cast<const void*>(&mali_aot_icd_onload));
 
-        const char* env_libcpp = getenv("MALI_AOT_LIBCPP_SO");
+        const auto rcfg_libcpp = mali_bionic::RuntimeConfig::fromEnvironment();
+        const char* env_libcpp = rcfg_libcpp.libcpp_so_path.empty() ? nullptr : rcfg_libcpp.libcpp_so_path.c_str();
         const bool has_env_libcpp = (env_libcpp && env_libcpp[0]);
         bool libcpp_mapped = false;
         if (!has_env_libcpp && mali_oracle::has_embedded_libcpp_image()) {
@@ -213,10 +215,10 @@ struct MaliAotGlobalRuntime {
         }
 
         const auto& ddk_prof = mali_oracle::get_ddk_profile();
-        const char* allow_mismatch_env = getenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
-        const bool allow_mismatch = (allow_mismatch_env && allow_mismatch_env[0] && allow_mismatch_env[0] != '0');
-        const char* env_ddk_lib = getenv("MALI_DDK_LIB");
-        const char* env_driver_so = getenv("MALI_AOT_DRIVER_SO");
+        const auto rcfg_drv = mali_bionic::RuntimeConfig::fromEnvironment();
+        const bool allow_mismatch = rcfg_drv.allow_build_id_mismatch;
+        const char* env_ddk_lib = rcfg_drv.driver_so_path.empty() ? nullptr : rcfg_drv.driver_so_path.c_str();
+        const char* env_driver_so = nullptr;
         const bool has_env_driver = (env_ddk_lib && env_ddk_lib[0]) || (env_driver_so && env_driver_so[0]);
 
         volatile bool mapped_ok = false;
@@ -261,7 +263,7 @@ struct MaliAotGlobalRuntime {
             }
         }
         if (!mapped_ok) {
-            const char* allow_synth_env = getenv("MALI_AOT_ALLOW_SYNTH_FALLBACK");
+            const char* allow_synth_env = mali_bionic::RuntimeConfig::fromEnvironment().allow_synth_fallback ? "1" : nullptr;
             const bool allow_synth = (allow_synth_env && allow_synth_env[0] && allow_synth_env[0] != '0');
             if (!allow_synth || resolve_res.explicit_env_used || !resolve_res.mismatched_candidates.empty()) {
                 std::fprintf(stderr, "%s", resolve_res.error_message.c_str());

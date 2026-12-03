@@ -1,4 +1,5 @@
 #include "bionic_stub_dsl.hpp"
+#include "runtime_config.hpp"
 #include "mali_bionic_runtime_abi.h"
 
 #include <atomic>
@@ -402,6 +403,46 @@ void shim_cxa_thread_atexit_impl(AOTCPUState *cpu) {
         mali_bionic_cxa_thread_atexit_impl(cpu->x[0], cpu->x[1], cpu->x[2]));
 }
 
+
+char android_log_prio_char(int prio) {
+    switch (prio) {
+        case 2: return 'V';
+        case 3: return 'D';
+        case 4: return 'I';
+        case 5: return 'W';
+        case 6: return 'E';
+        case 7: return 'F';
+        default: return 'I';
+    }
+}
+
+bool android_log_ptr_valid(uint64_t p) {
+    return p >= 0x10000ULL && p < 0x0000800000000000ULL;
+}
+
+void shim_android_log_write(AOTCPUState *cpu) {
+    int prio = static_cast<int>(cpu->x[0]);
+    const char *tag = android_log_ptr_valid(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "Mali";
+    const char *text = android_log_ptr_valid(cpu->x[2]) ? reinterpret_cast<const char *>(cpu->x[2]) : "";
+    if (mali_bionic::RuntimeConfig::fromEnvironment().logcat_stderr) {
+        std::fprintf(stderr, "[mali_logcat][%c/%s] %s\n", android_log_prio_char(prio), tag, text);
+    }
+    cpu->x[0] = 0;
+}
+
+void shim_android_log_print(AOTCPUState *cpu) {
+    int prio = static_cast<int>(cpu->x[0]);
+    const char *tag = android_log_ptr_valid(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "Mali";
+    const char *fmt = android_log_ptr_valid(cpu->x[2]) ? reinterpret_cast<const char *>(cpu->x[2]) : "";
+    if (mali_bionic::RuntimeConfig::fromEnvironment().logcat_stderr) {
+        char buf[1024];
+        std::snprintf(buf, sizeof(buf), fmt,
+                      cpu->x[3], cpu->x[4], cpu->x[5], cpu->x[6], cpu->x[7]);
+        std::fprintf(stderr, "[mali_logcat][%c/%s] %s\n", android_log_prio_char(prio), tag, buf);
+    }
+    cpu->x[0] = 0;
+}
+
 } // namespace
 
 namespace mali_bionic {
@@ -423,8 +464,8 @@ BionicStubRegistry &BionicStubRegistry::defaultRegistry() {
             noop("android_fdsan_exchange_owner_tag", "Android fdsan owner tag"),
 
             // Constant-0 stubs (log/audit/attr-destroy helpers that return 0 on success)
-            const_zero("__android_log_print", "Android logcat print"),
-            const_zero("__android_log_write", "Android logcat write"),
+            custom("__android_log_print", &shim_android_log_print, "Android logcat print"),
+            custom("__android_log_write", &shim_android_log_write, "Android logcat write"),
             const_zero("__android_log_vprint", "Android logcat vprint"),
             const_zero("__android_log_is_loggable", "Android logcat filter"),
             const_zero("atrace_setup", "Android systrace init"),

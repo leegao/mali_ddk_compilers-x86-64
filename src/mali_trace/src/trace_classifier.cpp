@@ -1,9 +1,16 @@
 #include "trace_classifier.h"
 
-#include "generated/r54p3_debug_symbols.h"
+#include <atomic>
 
 #include <cstring>
 #include <regex>
+
+
+namespace {
+std::atomic<MaliTraceDebugSymbolLookupFn> g_debug_sym_lookup{nullptr};
+std::atomic<MaliTraceDebugSymbolEnumFn> g_debug_sym_enum{nullptr};
+std::atomic<size_t> g_debug_sym_approx_count{0};
+} // namespace
 
 namespace mali_trace {
 
@@ -365,7 +372,8 @@ void TraceClassifier::initialize_from_symbols(const uint32_t* rvas,
 
 void TraceClassifier::initialize(const std::vector<PassSlotMeta>& pass_catalog,
                                  const std::string& include_regex) {
-    size_t min_cap = (kR54p3DebugSymbolCount + pass_catalog.size() + 64) * 2;
+    const size_t approx_syms = g_debug_sym_approx_count.load(std::memory_order_acquire);
+    size_t min_cap = (approx_syms + pass_catalog.size() + 64) * 2;
     size_t cap = 1024;
     while (cap < min_cap) cap <<= 1;
     table_.assign(cap, ClassifiedSymbol{});
@@ -382,14 +390,21 @@ void TraceClassifier::initialize(const std::vector<PassSlotMeta>& pass_catalog,
         }
     }
 
-    for (size_t i = 0; i < kR54p3DebugSymbolCount; ++i) {
-        const auto& e = kR54p3DebugSymbols[i];
-        SymbolTier tier = classify_symbol_name(e.name);
-        if (use_regex && tier == SymbolTier::Noise && e.name && std::regex_search(e.name, re)) {
-            tier = SymbolTier::DdkSemantic;
-        }
-        CompilerLayer layer = infer_layer_from_name(e.name);
-        insert_entry(e.rva, pack_tier_and_layer(tier, layer), e.name);
+    if (auto enum_fn = g_debug_sym_enum.load(std::memory_order_acquire)) {
+        struct Ctx {
+            TraceClassifier* self;
+            bool use_regex;
+            const std::regex* re;
+        } ctx{this, use_regex, &re};
+        enum_fn([](uint32_t rva, const char* name, void* user) {
+            auto* c = static_cast<Ctx*>(user);
+            SymbolTier tier = classify_symbol_name(name);
+            if (c->use_regex && tier == SymbolTier::Noise && name && std::regex_search(name, *c->re)) {
+                tier = SymbolTier::DdkSemantic;
+            }
+            CompilerLayer layer = infer_layer_from_name(name);
+            c->self->insert_entry(rva, pack_tier_and_layer(tier, layer), name);
+        }, &ctx);
     }
 
     // Promote registered Tier-0 pass entrypoints and top-level compile driver.
@@ -427,6 +442,18 @@ uint8_t TraceClassifier::classify_rva_packed(uint32_t rva) const {
 
 } // namespace mali_trace
 
+extern "C" void mali_trace_set_debug_symbol_provider(
+    MaliTraceDebugSymbolLookupFn lookup_fn,
+    MaliTraceDebugSymbolEnumFn enum_fn,
+    size_t approx_count) {
+    g_debug_sym_lookup.store(lookup_fn, std::memory_order_release);
+    g_debug_sym_enum.store(enum_fn, std::memory_order_release);
+    g_debug_sym_approx_count.store(approx_count, std::memory_order_release);
+}
+
 extern "C" const char* mali_trace_lookup_debug_symbol(uint64_t fn_va) {
-    return r54p3_lookup_debug_symbol_by_va(fn_va);
+    if (auto fn = g_debug_sym_lookup.load(std::memory_order_acquire)) {
+        return fn(fn_va);
+    }
+    return nullptr;
 }

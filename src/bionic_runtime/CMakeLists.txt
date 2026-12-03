@@ -16,7 +16,6 @@ set_target_properties(mali_bionic_runtime PROPERTIES
 target_compile_options(mali_bionic_runtime PRIVATE -O2 -fPIC)
 target_include_directories(mali_bionic_runtime PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 target_link_libraries(mali_bionic_runtime PUBLIC aarch64_abi pthread ${CMAKE_DL_LIBS})
 
@@ -51,8 +50,7 @@ if(MALI_ENABLE_TSAN_RUNTIME_TEST)
     target_include_directories(test_bionic_runtime_mt_tsan PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
-        "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
-    )
+        )
     target_compile_options(test_bionic_runtime_mt_tsan PRIVATE -O1 -g -fsanitize=thread)
     target_link_options(test_bionic_runtime_mt_tsan PRIVATE -fsanitize=thread)
     target_link_libraries(test_bionic_runtime_mt_tsan PRIVATE aarch64_abi pthread ${CMAKE_DL_LIBS})

@@ -2,6 +2,7 @@
 #include "guest_memory_map.h"
 #include "mali_kbase_backend_abi.h"
 #include "bionic_stub_dsl.hpp"
+#include "bionic_host_callbacks.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +20,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -34,7 +36,18 @@ __attribute__((weak)) uint64_t __mali_guest_malloc(uint64_t size) {
 
 __attribute__((weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
     if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
-        return __mali_guest_malloc(size);
+        const size_t req = size ? static_cast<size_t>(size) : 16U;
+        const size_t max_avail = static_cast<size_t>(mali_bionic::mem::kGuestPltBase - ptr);
+        const size_t copy_len = req < max_avail ? req : max_avail;
+        std::fprintf(stderr,
+                     "[mali_bionic] WARNING: __mali_guest_realloc(0x%" PRIx64 ", size=%zu) on guest-image pointer; "
+                     "allocating fresh buffer and copying %zu bytes\n",
+                     ptr, req, copy_len);
+        uint64_t dst = __mali_guest_malloc(req);
+        if (dst && copy_len > 0) {
+            std::memcpy(reinterpret_cast<void *>(dst), reinterpret_cast<const void *>(ptr), copy_len);
+        }
+        return dst;
     }
     void *p = std::realloc(reinterpret_cast<void *>(ptr), size ? static_cast<size_t>(size) : 16U);
     return reinterpret_cast<uint64_t>(p);
@@ -415,12 +428,24 @@ void stub_div(AOTCPUState *cpu) {
 }
 
 // POSIX, Mali device I/O & sync
+
+static bool isMaliDeviceNodePath(const char *path) {
+    if (!path) return false;
+    return std::strncmp(path, "/dev/mali", 9) == 0;
+}
+
+static_assert(offsetof(struct dirent, d_ino) == 0, "AArch64 Bionic dirent.d_ino offset");
+static_assert(offsetof(struct dirent, d_off) == 8, "AArch64 Bionic dirent.d_off offset");
+static_assert(offsetof(struct dirent, d_reclen) == 16, "AArch64 Bionic dirent.d_reclen offset");
+static_assert(offsetof(struct dirent, d_type) == 18, "AArch64 Bionic dirent.d_type offset");
+static_assert(offsetof(struct dirent, d_name) == 19, "AArch64 Bionic dirent.d_name offset");
+
 void stub_open_impl(AOTCPUState *cpu, bool is_openat) {
     const char *path = reinterpret_cast<const char *>(is_openat ? cpu->x[1] : cpu->x[0]);
     int flags = static_cast<int>(is_openat ? cpu->x[2] : cpu->x[1]);
     unsigned int mode = static_cast<unsigned int>(is_openat ? cpu->x[3] : cpu->x[2]);
     const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
-    if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path)) && std::strstr(path, "mali") != nullptr) {
+    if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path)) && isMaliDeviceNodePath(path)) {
         if (hooks && hooks->open_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->open_mali(path, flags, mode)));
             return;
@@ -569,13 +594,23 @@ void stub_fstat(AOTCPUState *cpu) {
         cpu->x[0] = 0;
         return;
     }
+    if (st && isValidGuestPtr(cpu->x[1])) {
+        struct stat hst{};
+        int r = ::fstat(fd, &hst);
+        if (r == 0) {
+            mali_bionic::writeAarch64BionicStat(st, hst);
+            cpu->x[0] = 0;
+            return;
+        }
+        *mali_bionic_errno() = errno;
+    }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
 }
 void stub_stat(AOTCPUState *cpu) {
     const char *p = reinterpret_cast<const char *>(cpu->x[0]);
     uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
     const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
-    if (p && isValidGuestPtr(cpu->x[0]) && std::strstr(p, "mali") != nullptr && st && isValidGuestPtr(cpu->x[1])) {
+    if (p && isValidGuestPtr(cpu->x[0]) && isMaliDeviceNodePath(p) && st && isValidGuestPtr(cpu->x[1])) {
         if (hooks && hooks->stat_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->stat_mali(p, st)));
             return;
@@ -584,7 +619,74 @@ void stub_stat(AOTCPUState *cpu) {
         cpu->x[0] = 0;
         return;
     }
+    if (p && isValidGuestPtr(cpu->x[0]) && st && isValidGuestPtr(cpu->x[1])) {
+        struct stat hst{};
+        int r = ::stat(p, &hst);
+        if (r == 0) {
+            mali_bionic::writeAarch64BionicStat(st, hst);
+            cpu->x[0] = 0;
+            return;
+        }
+        *mali_bionic_errno() = errno;
+    }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+}
+void stub_lstat(AOTCPUState *cpu) {
+    const char *p = reinterpret_cast<const char *>(cpu->x[0]);
+    uint8_t *st = reinterpret_cast<uint8_t *>(cpu->x[1]);
+    const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
+    if (p && isValidGuestPtr(cpu->x[0]) && isMaliDeviceNodePath(p) && st && isValidGuestPtr(cpu->x[1])) {
+        if (hooks && hooks->stat_mali) {
+            cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->stat_mali(p, st)));
+            return;
+        }
+        writeDefaultMaliCharStat(st);
+        cpu->x[0] = 0;
+        return;
+    }
+    if (p && isValidGuestPtr(cpu->x[0]) && st && isValidGuestPtr(cpu->x[1])) {
+        struct stat hst{};
+        int r = ::lstat(p, &hst);
+        if (r == 0) {
+            mali_bionic::writeAarch64BionicStat(st, hst);
+            cpu->x[0] = 0;
+            return;
+        }
+        *mali_bionic_errno() = errno;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+}
+void stub_opendir(AOTCPUState *cpu) {
+    const char *p = reinterpret_cast<const char *>(cpu->x[0]);
+    if (!p || !isValidGuestPtr(cpu->x[0])) {
+        *mali_bionic_errno() = EINVAL;
+        cpu->x[0] = 0;
+        return;
+    }
+    DIR *d = ::opendir(p);
+    if (!d) *mali_bionic_errno() = errno;
+    cpu->x[0] = reinterpret_cast<uint64_t>(d);
+}
+void stub_readdir(AOTCPUState *cpu) {
+    DIR *d = reinterpret_cast<DIR *>(cpu->x[0]);
+    if (!d || !isValidGuestPtr(cpu->x[0])) {
+        cpu->x[0] = 0;
+        return;
+    }
+    errno = 0;
+    struct dirent *de = ::readdir(d);
+    if (!de && errno != 0) *mali_bionic_errno() = errno;
+    cpu->x[0] = reinterpret_cast<uint64_t>(de);
+}
+void stub_closedir(AOTCPUState *cpu) {
+    DIR *d = reinterpret_cast<DIR *>(cpu->x[0]);
+    if (!d || !isValidGuestPtr(cpu->x[0])) {
+        cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(-1));
+        return;
+    }
+    int r = ::closedir(d);
+    if (r != 0) *mali_bionic_errno() = errno;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 void stub_fopen(AOTCPUState *cpu) {
     const char *path = reinterpret_cast<const char *>(cpu->x[0]);
@@ -599,7 +701,7 @@ void stub_fopen(AOTCPUState *cpu) {
 void stub_access(AOTCPUState *cpu) {
     const char *path = reinterpret_cast<const char *>(cpu->x[0]);
     const MaliKbaseBackendOps *hooks = g_kbase_hooks.load(std::memory_order_acquire);
-    if (path && isValidGuestPtr(cpu->x[0]) && std::strstr(path, "mali") != nullptr) {
+    if (path && isValidGuestPtr(cpu->x[0]) && isMaliDeviceNodePath(path)) {
         if (hooks && hooks->access_mali) {
             cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(hooks->access_mali(path, static_cast<int>(cpu->x[1]))));
             return;
@@ -842,6 +944,12 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("fstat64", stub_fstat),
         custom("stat", stub_stat),
         custom("stat64", stub_stat),
+        custom("lstat", stub_lstat),
+        custom("lstat64", stub_lstat),
+        custom("opendir", stub_opendir),
+        custom("readdir", stub_readdir),
+        custom("readdir64", stub_readdir),
+        custom("closedir", stub_closedir),
         custom("access", stub_access),
         custom("fopen", stub_fopen),
         custom("eventfd", stub_eventfd),

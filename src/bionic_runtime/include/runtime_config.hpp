@@ -18,6 +18,7 @@ namespace mali_bionic {
 struct RuntimeConfig {
     bool stub_trace = false;
     bool icd_log = false;
+    bool logcat_stderr = false;
 
     uint32_t so_debug_flags = 0;
     size_t so_profile_top_n = 0;
@@ -48,6 +49,15 @@ struct RuntimeConfig {
     std::string driver_so_path;
     std::string libcpp_so_path;
     std::string vk_trace_out;
+    std::string expected_build_id;
+    bool vulkan_icd_auto_bootstrap = false;
+    std::string vulkan_icd_ddk_so;
+    bool lir_dump_raw = false;
+    bool lir_dump_full = false;
+    int watchdog_seconds = 0;
+    bool plt_profile = false;
+    bool jit_batch_max_explicit = false;
+    bool jit_depth_explicit = false;
 
     static bool envFlagOn(const char *name) {
         const char *v = std::getenv(name);
@@ -70,6 +80,7 @@ struct RuntimeConfig {
 
         const char *icd = std::getenv("MALI_AOT_ICD_LOG");
         cfg.icd_log = (icd && icd[0] && icd[0] != '0');
+        cfg.logcat_stderr = envFlagOn("MALI_BIONIC_LOGCAT") || envFlagOn("MALI_LOGCAT") || envFlagOn("MALI_DFC_LIST");
 
         if (const char *raw_mask = firstNonEmptyEnv("AOT_SO_DEBUG_FLAGS", "MALI_SO_DEBUG_FLAGS")) {
             cfg.so_debug_flags |= static_cast<uint32_t>(std::strtoul(raw_mask, nullptr, 0)) & 0xFU;
@@ -120,12 +131,15 @@ struct RuntimeConfig {
         }
         if (const char *bm = firstNonEmptyEnv("MALI_AOT_JIT_BATCH_MAX")) {
             cfg.jit_batch_max = std::max(1, std::atoi(bm));
+            cfg.jit_batch_max_explicit = true;
         } else if (envFlagOn("MALI_AOT_JIT_SINGLE")) {
             cfg.jit_batch_max = 1;
+            cfg.jit_batch_max_explicit = true;
         }
         cfg.jit_depth = (cfg.jit_batch_max == 1) ? 0 : 3;
         if (const char *bd = firstNonEmptyEnv("MALI_AOT_JIT_DEPTH")) {
             cfg.jit_depth = std::max(0, std::atoi(bd));
+            cfg.jit_depth_explicit = true;
         }
         cfg.jit_log = envFlagOn("MALI_AOT_JIT_LOG");
 
@@ -152,6 +166,19 @@ struct RuntimeConfig {
             cfg.so_debug_flags |= 8U;
         }
 
+        if (const char *v = firstNonEmptyEnv("MALI_AOT_EXPECTED_BUILD_ID")) {
+            cfg.expected_build_id = v;
+        }
+        cfg.vulkan_icd_auto_bootstrap = envFlagOn("MALI_VULKAN_ICD_AUTO_BOOTSTRAP");
+        if (const char *v = firstNonEmptyEnv("MALI_VULKAN_ICD_DDK_SO")) {
+            cfg.vulkan_icd_ddk_so = v;
+        }
+        cfg.lir_dump_raw = envFlagOn("MALI_LIR_DUMP_RAW");
+        cfg.lir_dump_full = envFlagOn("MALI_LIR_DUMP_FULL");
+        if (const char *wd = firstNonEmptyEnv("AOT_SO_WATCHDOG_S", "MALI_AOT_WATCHDOG_S")) {
+            cfg.watchdog_seconds = std::atoi(wd);
+        }
+        cfg.plt_profile = envFlagOn("MALI_PLT_PROFILE");
         return cfg;
     }
 };

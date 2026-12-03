@@ -25,11 +25,20 @@ struct KbaseProfileLayout {
     size_t kfile_setup_state_slot;
     uint64_t kfile_setup_complete_val;
 
-    // struct kbase_device field byte offsets
+    // struct kbase_device field byte offsets (verified from lifted .ko IR)
     size_t kbdev_gpu_va_bits_off;
     size_t kbdev_gpu_va_bits_alt_off;
     size_t kbdev_gpu_id_arch_major_off;
     size_t kbdev_neural_support_off;
+    size_t kbdev_csf_global_iface_off;
+
+    // struct kbase_csf_global_iface and group_info layout
+    size_t csf_glb_version_off;
+    size_t csf_glb_group_num_off;
+    size_t csf_glb_groups_ptr_off;
+    size_t csf_group_info_stride;
+    size_t csf_group_info_stream_num_off;
+    uint32_t csf_max_groups;
 
     // struct kbase_context field byte offsets
     size_t kctx_kbdev_off;
@@ -48,10 +57,17 @@ inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*kfile_api_ver_slot=*/3,
     /*kfile_setup_state_slot=*/4,
     /*kfile_setup_complete_val=*/4ULL,
-    /*kbdev_gpu_va_bits_off=*/0xBEF8U,
-    /*kbdev_gpu_va_bits_alt_off=*/0xBF00U,
-    /*kbdev_gpu_id_arch_major_off=*/0x0802U,
-    /*kbdev_neural_support_off=*/0x0804U,
+    /*kbdev_gpu_va_bits_off=*/10836U,       // 0x2A54
+    /*kbdev_gpu_va_bits_alt_off=*/10348U,   // 0x286C
+    /*kbdev_gpu_id_arch_major_off=*/10472U, // 0x28E8
+    /*kbdev_neural_support_off=*/10494U,    // 0x28FE
+    /*kbdev_csf_global_iface_off=*/48888U,  // 0xBEF8
+    /*csf_glb_version_off=*/0U,
+    /*csf_glb_group_num_off=*/8U,
+    /*csf_glb_groups_ptr_off=*/32U,
+    /*csf_group_info_stride=*/40U,
+    /*csf_group_info_stream_num_off=*/24U,
+    /*csf_max_groups=*/8U,
     /*kctx_kbdev_off=*/8U,
 };
 

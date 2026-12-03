@@ -8,9 +8,21 @@ Parses PT_LOAD segments, section headers, .dynsym/.dynstr, .rela.dyn
 from __future__ import annotations
 
 import bisect
+import os
 import struct
+import sys
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from tools.common.elf64 import (
+    parse_elf64_header,
+    parse_elf64_phdrs,
+    parse_elf64_shdrs,
+    read_cstr as _read_cstr,
+)
 
 R_AARCH64_ABS64 = 257
 R_AARCH64_RELATIVE = 1027
@@ -250,22 +262,15 @@ def _parse_eh_frame(blob: bytes, sec: Section) -> List[Tuple[int, int]]:
 def load_elf(path: str) -> ElfBinary:
     with open(path, "rb") as f:
         data = f.read()
-    if data[:4] != b"\x7fELF" or data[4] != 2:
-        raise ValueError(f"Not an ELF64 binary: {path}")
-
+    hdr = parse_elf64_header(data)
     elf = ElfBinary(path=path, data=data)
-    e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
-    e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", data, 54)
 
-    for i in range(e_phnum):
-        off = e_phoff + i * e_phentsize
-        p_type, p_flags, p_offset, p_vaddr, _, p_filesz, p_memsz, _ = struct.unpack_from("<IIQQQQQQ", data, off)
-        if p_type == PT_LOAD:
-            elf.segments.append(Segment(p_vaddr, p_offset, p_filesz, p_memsz, p_flags))
-        elif p_type == PT_NOTE and p_filesz >= 16:
-            # Parse GNU build-id note (type == 3, name == "GNU\0")
-            npos = p_offset
-            nend = p_offset + p_filesz
+    for ph in parse_elf64_phdrs(data, hdr):
+        if ph.p_type == PT_LOAD:
+            elf.segments.append(Segment(ph.p_vaddr, ph.p_offset, ph.p_filesz, ph.p_memsz, ph.p_flags))
+        elif ph.p_type == PT_NOTE and ph.p_filesz >= 16:
+            npos = ph.p_offset
+            nend = ph.p_offset + ph.p_filesz
             while npos + 12 <= nend:
                 namesz, descsz, ntype = struct.unpack_from("<III", data, npos)
                 npos += 12
@@ -276,19 +281,11 @@ def load_elf(path: str) -> ElfBinary:
                 if ntype == 3 and name.startswith(b"GNU"):
                     elf.build_id = desc.hex()
 
-    # Section headers
-    shstr_hdr_off = e_shoff + e_shstrndx * e_shentsize
-    shstr_off = struct.unpack_from("<Q", data, shstr_hdr_off + 24)[0]
     raw_secs: List[Section] = []
-    for i in range(e_shnum):
-        off = e_shoff + i * e_shentsize
-        sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, _, _, sh_entsize = struct.unpack_from(
-            "<IIQQQQIIQQ", data, off
-        )
-        name = _read_cstr(data, shstr_off + sh_name)
-        sec = Section(name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, sh_entsize)
+    for sh in parse_elf64_shdrs(data, hdr):
+        sec = Section(sh.name, sh.sh_type, sh.sh_flags, sh.sh_addr, sh.sh_offset, sh.sh_size, sh.sh_link, sh.sh_entsize)
         raw_secs.append(sec)
-        elf.sections[name] = sec
+        elf.sections[sh.name] = sec
 
     if ".text" in elf.sections:
         t = elf.sections[".text"]

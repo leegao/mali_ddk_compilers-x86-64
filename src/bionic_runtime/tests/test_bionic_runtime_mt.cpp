@@ -5,6 +5,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <cstring>
 #include <ctime>
 #include <set>
@@ -476,6 +479,123 @@ static void test_static_bionic_mutex_initializers() {
     std::printf("[PASS] test_static_bionic_mutex_initializers (0x4000 recursive, 0x8000 errorcheck, legacy attr)\n");
 }
 
+
+extern "C" uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size);
+
+static void test_v50_logcat_path_filter_stat_dir_and_realloc() {
+    auto &reg = mali_bionic::BionicStubRegistry::defaultRegistry();
+
+    // 1. Non-Mali path containing "mali" (e.g. /tmp/mali_v50_probe.txt) must NOT be hijacked to kbase stub.
+    const char *probe_path = "/tmp/mali_v50_probe.txt";
+    {
+        FILE *f = std::fopen(probe_path, "wb");
+        assert(f != nullptr);
+        std::fwrite("hello_v50", 1, 9, f);
+        std::fclose(f);
+    }
+
+    const auto *stat_stub = reg.find("stat");
+    const auto *lstat_stub = reg.find("lstat");
+    const auto *fstat_stub = reg.find("fstat");
+    const auto *access_stub = reg.find("access");
+    const auto *opendir_stub = reg.find("opendir");
+    const auto *readdir_stub = reg.find("readdir");
+    const auto *closedir_stub = reg.find("closedir");
+    const auto *log_print_stub = reg.find("__android_log_print");
+    const auto *log_write_stub = reg.find("__android_log_write");
+    assert(stat_stub && lstat_stub && fstat_stub && access_stub);
+    assert(opendir_stub && readdir_stub && closedir_stub);
+    assert(log_print_stub && log_write_stub);
+
+    uint8_t st_buf[128]{};
+    AOTCPUState cpu{};
+    cpu.x[0] = reinterpret_cast<uint64_t>(probe_path);
+    cpu.x[1] = reinterpret_cast<uint64_t>(st_buf);
+    stat_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+    // AArch64 struct stat: st_size is at +48 (0x30)
+    int64_t st_size = 0;
+    std::memcpy(&st_size, st_buf + 48, sizeof(st_size));
+    assert(st_size == 9);
+
+    std::memset(st_buf, 0, sizeof(st_buf));
+    cpu.x[0] = reinterpret_cast<uint64_t>(probe_path);
+    cpu.x[1] = reinterpret_cast<uint64_t>(st_buf);
+    lstat_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+    std::memcpy(&st_size, st_buf + 48, sizeof(st_size));
+    assert(st_size == 9);
+
+    int host_fd = ::open(probe_path, O_RDONLY);
+    assert(host_fd >= 0);
+    std::memset(st_buf, 0, sizeof(st_buf));
+    cpu.x[0] = static_cast<uint64_t>(host_fd);
+    cpu.x[1] = reinterpret_cast<uint64_t>(st_buf);
+    fstat_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+    std::memcpy(&st_size, st_buf + 48, sizeof(st_size));
+    assert(st_size == 9);
+    ::close(host_fd);
+
+    // Non-existent /tmp/mali_does_not_exist must return -1 from access(), not 0 from kbase stub
+    const char *missing_mali_path = "/tmp/mali_v50_nonexistent_xyz";
+    cpu.x[0] = reinterpret_cast<uint64_t>(missing_mali_path);
+    cpu.x[1] = F_OK;
+    access_stub->custom_fn(&cpu);
+    assert(static_cast<int64_t>(cpu.x[0]) == -1);
+
+    // 2. opendir / readdir / closedir on /tmp finds mali_v50_probe.txt
+    const char *tmp_dir = "/tmp";
+    cpu.x[0] = reinterpret_cast<uint64_t>(tmp_dir);
+    opendir_stub->custom_fn(&cpu);
+    uint64_t dirp = cpu.x[0];
+    assert(dirp != 0);
+    bool found_probe = false;
+    for (int iter = 0; iter < 10000; ++iter) {
+        cpu.x[0] = dirp;
+        readdir_stub->custom_fn(&cpu);
+        if (cpu.x[0] == 0) break;
+        const auto *de = reinterpret_cast<const struct dirent *>(cpu.x[0]);
+        if (std::strcmp(de->d_name, "mali_v50_probe.txt") == 0) {
+            found_probe = true;
+            break;
+        }
+    }
+    assert(found_probe);
+    cpu.x[0] = dirp;
+    closedir_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+    std::remove(probe_path);
+
+    // 3. __android_log_write / __android_log_print execute cleanly when gated on
+    setenv("MALI_BIONIC_LOGCAT", "1", 1);
+    const char *tag = "MaliV50Test";
+    const char *msg = "logcat_write_ok";
+    cpu.x[0] = 4; // ANDROID_LOG_INFO
+    cpu.x[1] = reinterpret_cast<uint64_t>(tag);
+    cpu.x[2] = reinterpret_cast<uint64_t>(msg);
+    log_write_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+
+    const char *fmt = "logcat_print_val=%llu";
+    cpu.x[0] = 4;
+    cpu.x[1] = reinterpret_cast<uint64_t>(tag);
+    cpu.x[2] = reinterpret_cast<uint64_t>(fmt);
+    cpu.x[3] = 50ULL;
+    log_print_stub->custom_fn(&cpu);
+    assert(cpu.x[0] == 0);
+    unsetenv("MALI_BIONIC_LOGCAT");
+
+    // 4. Verify __mali_guest_realloc preserves bytes on host-heap realloc
+    uint64_t p = reinterpret_cast<uint64_t>(std::malloc(16));
+    std::memcpy(reinterpret_cast<void *>(p), "ABCDEFGHIJKLMNO", 16);
+    uint64_t p2 = __mali_guest_realloc(p, 64);
+    assert(p2 != 0 && std::memcmp(reinterpret_cast<void *>(p2), "ABCDEFGHIJKLMNO", 16) == 0);
+    std::free(reinterpret_cast<void *>(p2));
+
+    std::printf("[PASS] test_v50_logcat_path_filter_stat_dir_and_realloc\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -541,5 +661,6 @@ int main() {
     test_canonical_guest_libcxx_string();
     test_system_property_callback_and_cached_property();
     test_static_bionic_mutex_initializers();
+    test_v50_logcat_path_filter_stat_dir_and_realloc();
     return 0;
 }

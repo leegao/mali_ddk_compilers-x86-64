@@ -35,6 +35,7 @@
 #include "mali_vulkan_icd_surface.h"
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_guest_bootstrap.h"
+#include "guest_memory_map.h"
 #include <fstream>
 
 extern "C" void mali_kbase_stub_get_csf_ring_stats(uint64_t *out_non_empty_kicks,
@@ -709,10 +710,10 @@ void exerciseGuestBootstrap() {
     VK_CHECK(rc == 0);
     VK_CHECK(res.ok == 1);
     VK_CHECK(res.libcpp_mapped == 1);
-    VK_CHECK(res.libcpp_image_base == 0x500000000ULL);
+    VK_CHECK(res.libcpp_image_base == mali_bionic::mem::kGuestLibcppBase);
     VK_CHECK(res.bss_seeded == 1);
     VK_CHECK(is_ready() == 1);
-    VK_CHECK(res.image_base == 0x400000000ULL);
+    VK_CHECK(res.image_base == mali_bionic::mem::kGuestDriverBase);
     VK_CHECK(res.image_size > 0x1000000ULL);
     VK_CHECK(res.relative_relocs_applied > 0);
     VK_CHECK(res.glob_dat_relocs_applied > 0);
@@ -2117,7 +2118,34 @@ static void test_v49_strict_ioctl_mode() {
     std::printf("[PASS] test_v49_strict_ioctl_mode (strict mode fails fast with errno=%d)\n", errno);
 }
 
+
+static void test_v50_jit_plugin_name_propagation() {
+    pid_t pid = fork();
+    VK_CHECK(pid >= 0);
+    if (pid == 0) {
+        void *h = dlopen("./libmali_jit.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!h) h = dlopen("./build/libmali_jit.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!h) _exit(0);
+        using InitExFn = int (*)(const char *, const char *, const char *const *, size_t, const char *);
+        using GetPlugFn = const char *(*)();
+        auto init_ex = reinterpret_cast<InitExFn>(dlsym(h, "mali_jit_init_session_ex"));
+        auto get_plug = reinterpret_cast<GetPlugFn>(dlsym(h, "mali_jit_get_active_plugin_name"));
+        if (!init_ex || !get_plug) _exit(2);
+        int rc = init_ex("ddk/libGLES_mali.so", "/tmp/mali_v50_jit_cache", nullptr, 0, "g_aot_plt_table");
+        if (rc != 0) _exit(3);
+        const char *active = get_plug();
+        if (!active || std::strcmp(active, "ddk_vulkan_icd") != 0) _exit(4);
+        dlclose(h);
+        _exit(0);
+    }
+    int status = 0;
+    VK_CHECK(waitpid(pid, &status, 0) == pid);
+    VK_CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    std::printf("[PASS] test_v50_jit_plugin_name_propagation (active=ddk_vulkan_icd)\n");
+}
+
 int main() {
+    test_v50_jit_plugin_name_propagation();
     testPluginDualModeLowering();
 
     mali_kbase_backend_reset_stats();

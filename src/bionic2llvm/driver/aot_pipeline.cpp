@@ -1,5 +1,6 @@
 // Decomposed AOT CLI pipeline runners using AotCliConfig, ChunkCache, and LiftingSession.
 #include "driver/aot_pipeline.hpp"
+#include "guest_memory_map.h"
 
 #include "lifting/lifter_plugin_registry.hpp"
 #include "driver/chunk_cache.hpp"
@@ -89,11 +90,11 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
         const bool irOnly = cli.ir_only;
         const bool runOpt = cli.run_opt;
         LifterConfig cfg;
-        if (rva >= 0x500000000ULL) {
-            cfg.is_libcpp = true; cfg.prefix = "libcpp"; cfg.image_base = 0x500000000ULL;
-            rva -= 0x500000000ULL;
-        } else if (rva >= 0x400000000ULL) {
-            rva -= 0x400000000ULL;
+        if (rva >= mali_bionic::mem::kGuestLibcppBase) {
+            cfg.is_libcpp = true; cfg.prefix = "libcpp"; cfg.image_base = mali_bionic::mem::kGuestLibcppBase;
+            rva -= mali_bionic::mem::kGuestLibcppBase;
+        } else if (rva >= mali_bionic::mem::kGuestDriverBase) {
+            rva -= mali_bionic::mem::kGuestDriverBase;
         }
 
         auto vk_plugin = LifterPluginRegistry::instance().create("ddk_vulkan_icd");
@@ -403,7 +404,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
     cfg.is_libcpp = is_libcpp;
     cfg.prefix = is_libcpp ? "libcpp" : "aot";
     cfg.plt_table_name = is_libcpp ? "g_libcpp_plt_table" : "g_aot_plt_table";
-    cfg.image_base = is_libcpp ? 0x500000000ULL : 0x400000000ULL;
+    cfg.image_base = is_libcpp ? mali_bionic::mem::kGuestLibcppBase : mali_bionic::mem::kGuestDriverBase;
     cfg.seed_all_dynsyms = is_libcpp;
 
     const std::string& soPath = cli.input_path;

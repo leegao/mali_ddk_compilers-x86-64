@@ -1,3 +1,4 @@
+#include "runtime_config.hpp"
 #include "mali_icd_internal.h"
 #include "mali_bionic_runtime_abi.h"
 
@@ -14,7 +15,7 @@ volatile sig_atomic_t g_mali_ia_sigsegv_guard = 0;
 bool mali_icd_log_enabled() {
     static int cached = -1;
     if (cached < 0) {
-        const char* env = std::getenv("MALI_AOT_ICD_LOG");
+        const char* env = mali_bionic::RuntimeConfig::fromEnvironment().icd_log ? "1" : nullptr;
         cached = (env && env[0] && env[0] != '0') ? 1 : 0;
     }
     return cached != 0;
@@ -84,4 +85,41 @@ uint64_t icdAllocKbaseBo(MaliIcdDevice* dev, uint64_t pages, uint64_t flags) {
         return bionic_mali_mmap_stub(0, pages * 4096, PROT_READ | PROT_WRITE, MAP_SHARED, static_cast<uint64_t>(fd), cookie_or_va);
     }
     return cookie_or_va;
+}
+
+const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks* upstream) {
+    static std::mutex s_alloc_mtx;
+    static std::vector<std::unique_ptr<VkAllocationCallbacks>> s_upstream_copies;
+    static std::vector<std::unique_ptr<VkAllocationCallbacks>> s_wrapper_allocs;
+    static VkAllocationCallbacks s_default_alloc = []() {
+        VkAllocationCallbacks cb{};
+        cb.pUserData = nullptr;
+        cb.pfnAllocation = icdSidecarVkAlloc;
+        cb.pfnReallocation = icdSidecarVkRealloc;
+        cb.pfnFree = icdSidecarVkFree;
+        return cb;
+    }();
+    g_host_vk_allocators.registerCallbacks(&s_default_alloc);
+    if (!upstream || !upstream->pfnAllocation) {
+        return &s_default_alloc;
+    }
+    std::lock_guard<std::mutex> lk(s_alloc_mtx);
+    for (size_t i = 0; i < s_upstream_copies.size(); ++i) {
+        const auto& u = *s_upstream_copies[i];
+        if (u.pUserData == upstream->pUserData &&
+            u.pfnAllocation == upstream->pfnAllocation &&
+            u.pfnReallocation == upstream->pfnReallocation &&
+            u.pfnFree == upstream->pfnFree) {
+            return s_wrapper_allocs[i].get();
+        }
+    }
+    auto ucopy = std::make_unique<VkAllocationCallbacks>(*upstream);
+    auto wrap = std::make_unique<VkAllocationCallbacks>(s_default_alloc);
+    wrap->pUserData = ucopy.get();
+    if (upstream->pfnInternalAllocation) wrap->pfnInternalAllocation = upstream->pfnInternalAllocation;
+    if (upstream->pfnInternalFree) wrap->pfnInternalFree = upstream->pfnInternalFree;
+    const VkAllocationCallbacks* ret = wrap.get();
+    s_upstream_copies.push_back(std::move(ucopy));
+    s_wrapper_allocs.push_back(std::move(wrap));
+    return ret;
 }

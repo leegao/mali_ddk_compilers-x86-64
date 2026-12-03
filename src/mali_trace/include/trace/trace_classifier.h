@@ -66,4 +66,11 @@ private:
 
 } // namespace mali_trace
 
+using MaliTraceDebugSymbolLookupFn = const char* (*)(uint64_t fn_va);
+using MaliTraceSymbolVisitorFn = void (*)(uint32_t rva, const char* name, void* user);
+using MaliTraceDebugSymbolEnumFn = void (*)(MaliTraceSymbolVisitorFn visitor, void* user);
+extern "C" void mali_trace_set_debug_symbol_provider(
+    MaliTraceDebugSymbolLookupFn lookup_fn,
+    MaliTraceDebugSymbolEnumFn enum_fn,
+    size_t approx_count);
 extern "C" const char* mali_trace_lookup_debug_symbol(uint64_t fn_va);

@@ -1,3 +1,4 @@
+#include "runtime_config.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -240,14 +241,10 @@ int main(int argc, char** argv) {
     sigaction(SIGALRM, &wa, nullptr);
     sigaction(SIGUSR1, &wa, nullptr);
 
-    const char* wd_env = std::getenv("AOT_SO_WATCHDOG_S");
-    if (!wd_env || !wd_env[0]) wd_env = std::getenv("MALI_AOT_WATCHDOG_S");
-    if (wd_env && wd_env[0]) {
-        unsigned long sec = std::strtoul(wd_env, nullptr, 10);
-        if (sec > 0) {
-            g_watchdog_seconds = static_cast<unsigned>(sec);
-            alarm(g_watchdog_seconds);
-        }
+    const int wd_sec = mali_bionic::RuntimeConfig::fromEnvironment().watchdog_seconds;
+    if (wd_sec > 0) {
+        g_watchdog_seconds = static_cast<unsigned>(wd_sec);
+        alarm(g_watchdog_seconds);
     }
 
     std::string spirv_path;

@@ -21,25 +21,21 @@ from typing import Any, Dict, List
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ddk_probe import probe_ddk
 from elf_aarch64 import ElfAArch64Binary
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from tools.common.elf64 import parse_elf32_shdrs
 from pass_recover import recover_passes
 
 
 def _audit_elf32_arm(so_path: str, data: bytes) -> Dict[str, Any]:
     """Inspect an ELF32 ARMv7/Thumb-2 Mali DDK binary without crashing."""
-    e_shoff, _, _, _, _, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<IIHHHHHH", data, 32)
     vers = sorted(set(m.decode() for m in re.findall(rb"r\d+p\d+-[0-9a-z]+", data)))
     version = vers[-1] if vers else "unknown"
     chunks_ver = 32 if version.startswith("r32") else (38 if version.startswith("r38") else 44)
     relocs = []
     lir_n = 0
     exidx_n = 0
-    if e_shoff + e_shnum * e_shentsize <= len(data):
-        shstr_off = struct.unpack_from("<I", data, e_shoff + e_shstrndx * e_shentsize + 16)[0]
-        secs: Dict[str, tuple[int, int, int]] = {}
-        for i in range(e_shnum):
-            sh_name, _, _, sh_addr, sh_offset, sh_size = struct.unpack_from("<IIIIII", data, e_shoff + i * e_shentsize)
-            end = data.find(b"\x00", shstr_off + sh_name)
-            secs[data[shstr_off + sh_name : end].decode("ascii", "replace")] = (sh_addr, sh_offset, sh_size)
+    secs = parse_elf32_shdrs(data)
+    if secs:
         if ".relr.dyn" in secs:
             relocs.append("RELR")
         if ".rel.dyn" in secs:

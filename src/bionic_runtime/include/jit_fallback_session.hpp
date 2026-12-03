@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -27,7 +28,7 @@ struct MaliJitProfileEntry {
 };
 
 struct JitSessionConfig {
-    uint64_t image_base = 0x400000000ULL;
+    uint64_t image_base = mali_bionic::mem::kGuestDriverBase;
     uint64_t image_span = 0x04000000ULL;
     std::string so_path;
     std::string default_cache_dir;

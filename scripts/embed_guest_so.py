@@ -43,33 +43,16 @@ STRIPPABLE_CODE_SECTIONS = frozenset({
 
 def parse_elf64_sections(data: bytes):
     """Parse ELF64 section headers and return a list of (name, sh_addr, sh_offset, sh_size, sh_type)."""
-    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
-        raise ValueError("Input is not a valid little-endian ELF64 binary")
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from tools.common.elf64 import parse_elf64_header, parse_elf64_shdrs
 
-    e_shoff = struct.unpack_from("<Q", data, 0x28)[0]
-    e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 0x3A)
-    if e_shoff == 0 or e_shnum == 0 or e_shstrndx >= e_shnum:
+    hdr = parse_elf64_header(data)
+    shdrs = parse_elf64_shdrs(data, hdr)
+    if not shdrs:
         raise ValueError("ELF64 binary has no valid section header table")
-
-    shstr_hdr = e_shoff + e_shstrndx * e_shentsize
-    shstr_off = struct.unpack_from("<Q", data, shstr_hdr + 24)[0]
-    shstr_sz = struct.unpack_from("<Q", data, shstr_hdr + 32)[0]
-    shstr_end = shstr_off + shstr_sz
-    if shstr_end > len(data):
-        raise ValueError("Section header string table extends past EOF")
-
-    sections = []
-    for i in range(e_shnum):
-        off = e_shoff + i * e_shentsize
-        sh_name, sh_type = struct.unpack_from("<II", data, off)
-        sh_addr, sh_offset, sh_size = struct.unpack_from("<QQQ", data, off + 16)
-        name_start = shstr_off + sh_name
-        name_end = data.find(b"\x00", name_start, shstr_end)
-        if name_end < 0:
-            name_end = shstr_end
-        name = data[name_start:name_end].decode("utf-8", errors="replace")
-        sections.append((name, sh_addr, sh_offset, sh_size, sh_type))
-    return sections
+    return [(sh.name, sh.sh_addr, sh.sh_offset, sh.sh_size, sh.sh_type) for sh in shdrs]
 
 
 def count_text_ldr_literals(data: bytes, text_addr: int, text_off: int, text_sz: int) -> int:

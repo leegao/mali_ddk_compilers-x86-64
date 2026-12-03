@@ -195,6 +195,7 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
     target_include_directories(${target_name} PRIVATE
+        "${CMAKE_SOURCE_DIR}/src/ddk_compiler"
         "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
         "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
     )

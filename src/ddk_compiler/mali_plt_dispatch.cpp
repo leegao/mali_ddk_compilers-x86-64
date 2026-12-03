@@ -1,3 +1,4 @@
+#include "runtime_config.hpp"
 #include "mali_icd_internal.h"
 #include "guest_memory_map.h"
 #include "mali_bionic_runtime_abi.h"
@@ -203,7 +204,7 @@ void __mali_report_unhandled_plt(AOTCPUState* cpu, const char* tbl, int idx, con
         std::lock_guard<std::mutex> lk(s_log_mtx);
         first = s_logged.insert(key).second;
     }
-    const char* trap_env = std::getenv("MALI_AOT_TRAP_UNHANDLED_PLT");
+    const char* trap_env = ::mali_bionic::RuntimeConfig::fromEnvironment().trap_unhandled_plt ? "1" : nullptr;
     bool do_trap = (trap_env && trap_env[0] == '1');
     if (first || do_trap) {
         std::fprintf(stderr,
@@ -1118,7 +1119,7 @@ void mali_init_plt_tables() {
                 g_libcpp_plt_table[i] = it->second;
             }
         }
-        const char* prof_env = std::getenv("MALI_PLT_PROFILE");
+        const char* prof_env = ::mali_bionic::RuntimeConfig::fromEnvironment().plt_profile ? "1" : nullptr;
         if (prof_env && prof_env[0] == '1') {
             for (int i = 0; i < kAotPltCount; ++i) g_aot_plt_real[i] = g_aot_plt_table[i];
             for (int i = 0; i < kLibcppPltCount; ++i) g_libcpp_plt_real[i] = g_libcpp_plt_table[i];

@@ -101,7 +101,7 @@ namespace aot_so_prof_detail {
 using RawAotCpuPrefix = AOTCPUState;
 
 static uint32_t g_so_debug_flags = 0;
-static std::atomic<bool> g_so_env_checked{false};
+static std::once_flag g_so_env_once;
 static bool g_so_trace_std = false;
 static size_t g_so_profile_top_n = 0;
 static thread_local AotSoStackFrame g_so_call_frames[AOT_SO_MAX_CALL_FRAMES]{};
@@ -169,8 +169,7 @@ static inline uint64_t monotonic_ns() {
 }
 
 static inline void ensure_env_initialized() {
-    if (__builtin_expect(g_so_env_checked, 1)) return;
-    g_so_env_checked.store(true, std::memory_order_release);
+    std::call_once(g_so_env_once, []() {
     const mali_bionic::RuntimeConfig cfg = mali_bionic::RuntimeConfig::fromEnvironment();
     uint32_t flags = cfg.so_debug_flags;
     if (cfg.so_profile_top_n > 0) {
@@ -213,6 +212,7 @@ static inline void ensure_env_initialized() {
         flags |= AOT_SO_DEBUG_RECORD_STACKFRAMES;
     }
     g_so_debug_flags |= flags;
+    });
 }
 
 static inline bool is_std_trace_suppressed(const char* fn_name) {

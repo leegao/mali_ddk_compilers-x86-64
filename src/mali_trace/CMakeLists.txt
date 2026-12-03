@@ -6,7 +6,7 @@ add_library(mali_trace STATIC
     src/trace_emitters.cpp
 )
 set_target_properties(mali_trace PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
@@ -15,6 +15,7 @@ target_include_directories(mali_trace PUBLIC
 )
 target_include_directories(mali_trace PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include/trace"
-    "${CMAKE_SOURCE_DIR}/src/ddk_compiler"
 )
 target_compile_options(mali_trace PRIVATE -O2 -Wall -fPIC)
+
+target_link_libraries(mali_trace PUBLIC aarch64_abi)

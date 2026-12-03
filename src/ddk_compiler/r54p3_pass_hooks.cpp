@@ -1,3 +1,4 @@
+#include "runtime_config.hpp"
 #ifndef CMPBE_CHUNKS_VERSION
 #define CMPBE_CHUNKS_VERSION 54
 #endif
@@ -698,8 +699,9 @@ void emit_lir_stats(const PassHookState& st, const PassHookSlot& slot, const voi
     } else {
         std::fprintf(out, "=== [CMPBE LIR PASS #%02d: %s] BBs=%d LIRNodes=%d TopOpcodes={%s} ===\n",
                      st.lir_step, slot.name, bbs, nodes, hss.str().c_str());
-        const bool dump_raw = (std::getenv("MALI_LIR_DUMP_RAW") != nullptr);
-        const bool dump_full = (mode == "lir-full") || dump_raw || (std::getenv("MALI_LIR_DUMP_FULL") != nullptr);
+        const auto lir_cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+        const bool dump_raw = lir_cfg.lir_dump_raw;
+        const bool dump_full = (mode == "lir-full") || dump_raw || lir_cfg.lir_dump_full;
         if (dump_full && bbs > 0) {
             for (size_t fi = 0; fi < funcs.size(); ++fi) {
                 if (funcs.size() > 1) {

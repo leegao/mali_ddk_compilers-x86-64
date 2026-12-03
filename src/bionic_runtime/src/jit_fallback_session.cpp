@@ -344,10 +344,8 @@ MaliJitFn JitFallbackSession::getOrCompile(AOTCPUState *cpu, uint64_t target_va)
     }
 
     const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
-    const int batch_max = std::getenv("MALI_AOT_JIT_BATCH_MAX") || std::getenv("MALI_AOT_JIT_SINGLE")
-                              ? rcfg.jit_batch_max
-                              : cfg_.default_batch_max;
-    const int batch_depth = std::getenv("MALI_AOT_JIT_DEPTH")
+    const int batch_max = rcfg.jit_batch_max_explicit ? rcfg.jit_batch_max : cfg_.default_batch_max;
+    const int batch_depth = rcfg.jit_depth_explicit
                                 ? rcfg.jit_depth
                                 : ((batch_max == 1) ? 0 : cfg_.default_batch_depth);
 

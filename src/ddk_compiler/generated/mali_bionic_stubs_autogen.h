@@ -64,8 +64,6 @@ static inline int64_t mali_stubs___set_errno_internal_hook(int32_t err_val) {
 }
 
 // 3. Unified in-place Linux SYS_futex Bionic pthread sync shims (mali_bionic_runtime).
-//    Retires the legacy unsynchronized libhybris heap-indirection mutexes so
-//    ddk_compiler and ddk_vulkan_icd share one race-free ABI.
 static inline int mali_stubs_pthread_mutex_lock_hook(uint64_t mtx_va) {
     return mali_bionic_pthread_mutex_lock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
@@ -76,31 +74,22 @@ static inline int mali_stubs_pthread_mutex_trylock_hook(uint64_t mtx_va) {
     return mali_bionic_pthread_mutex_trylock(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_mutex_init_hook(uint64_t mtx_va, uint64_t attr_va) {
-    return mali_bionic_pthread_mutex_init(
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)),
-        reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
+    return mali_bionic_pthread_mutex_init(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)), reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_mutex_destroy_hook(uint64_t mtx_va) {
     return mali_bionic_pthread_mutex_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_cond_init_hook(uint64_t cond_va, uint64_t attr_va) {
-    return mali_bionic_pthread_cond_init(
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
-        reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
+    return mali_bionic_pthread_cond_init(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)), reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_cond_destroy_hook(uint64_t cond_va) {
     return mali_bionic_pthread_cond_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
 }
 static inline int mali_stubs_pthread_cond_wait_hook(uint64_t cond_va, uint64_t mtx_va) {
-    return mali_bionic_pthread_cond_wait(
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
+    return mali_bionic_pthread_cond_wait(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)), reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)));
 }
 static inline int mali_stubs_pthread_cond_timedwait_hook(uint64_t cond_va, uint64_t mtx_va, uint64_t ts_va) {
-    return mali_bionic_pthread_cond_timedwait(
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)),
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)),
-        reinterpret_cast<const struct timespec*>(static_cast<uintptr_t>(ts_va)));
+    return mali_bionic_pthread_cond_timedwait(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)), reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(mtx_va)), reinterpret_cast<const struct timespec*>(static_cast<uintptr_t>(ts_va)));
 }
 static inline int mali_stubs_pthread_cond_signal_hook(uint64_t cond_va) {
     return mali_bionic_pthread_cond_signal(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
@@ -109,9 +98,7 @@ static inline int mali_stubs_pthread_cond_broadcast_hook(uint64_t cond_va) {
     return mali_bionic_pthread_cond_broadcast(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(cond_va)));
 }
 static inline int mali_stubs_pthread_rwlock_init_hook(uint64_t rw_va, uint64_t attr_va) {
-    return mali_bionic_pthread_rwlock_init(
-        reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)),
-        reinterpret_cast<const void*>(static_cast<uintptr_t>(attr_va)));
+    return mali_bionic_pthread_rwlock_init(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)), reinterpret_cast<const void*>(static_cast<uintptr_t>(attr_va)));
 }
 static inline int mali_stubs_pthread_rwlock_destroy_hook(uint64_t rw_va) {
     return mali_bionic_pthread_rwlock_destroy(reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(rw_va)));

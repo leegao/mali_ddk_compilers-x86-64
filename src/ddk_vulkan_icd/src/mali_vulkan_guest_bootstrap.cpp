@@ -18,6 +18,10 @@
 #include "elf64_image.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
 #include "trace/trace_classifier.h"
+#if __has_include("generated/r54p3_debug_symbols.h")
+#include "generated/r54p3_debug_symbols.h"
+#define MALI_VK_ICD_HAS_R54P3_DEBUG_SYMS 1
+#endif
 #include "trace/trace_emitters.h"
 #include "trace/trace_model.h"
 #include "trace/trace_recorder.h"
@@ -25,6 +29,16 @@
 namespace {
 struct VulkanIcdProfilerSymbolRegistrar {
     VulkanIcdProfilerSymbolRegistrar() {
+        #if defined(MALI_VK_ICD_HAS_R54P3_DEBUG_SYMS)
+        mali_trace_set_debug_symbol_provider(
+            &r54p3_lookup_debug_symbol_by_va,
+            [](MaliTraceSymbolVisitorFn visitor, void* user) {
+                for (size_t i = 0; i < kR54p3DebugSymbolCount; ++i) {
+                    visitor(kR54p3DebugSymbols[i].rva, kR54p3DebugSymbols[i].name, user);
+                }
+            },
+            kR54p3DebugSymbolCount);
+#endif
         aot_so_profiler_set_symbol_resolver(&mali_trace_lookup_debug_symbol);
     }
 };
@@ -92,7 +106,18 @@ __attribute__((visibility("default"), weak)) uint64_t __mali_guest_aligned_alloc
 
 __attribute__((visibility("default"), weak)) uint64_t __mali_guest_realloc(uint64_t ptr, uint64_t size) {
     if (ptr >= mali_bionic::mem::kGuestDriverBase && ptr < mali_bionic::mem::kGuestPltBase) {
-        return __mali_guest_malloc(size);
+        const size_t req = size ? static_cast<size_t>(size) : 16U;
+        const size_t max_avail = static_cast<size_t>(mali_bionic::mem::kGuestPltBase - ptr);
+        const size_t copy_len = req < max_avail ? req : max_avail;
+        std::fprintf(stderr,
+                     "[mali_bionic] WARNING: __mali_guest_realloc(0x%" PRIx64 ", size=%zu) on guest-image pointer; "
+                     "allocating fresh buffer and copying %zu bytes\n",
+                     ptr, req, copy_len);
+        uint64_t dst = __mali_guest_malloc(req);
+        if (dst && copy_len > 0) {
+            std::memcpy(reinterpret_cast<void *>(dst), reinterpret_cast<const void *>(ptr), copy_len);
+        }
+        return dst;
     }
     if (ptr == 0 || GuestHeapAllocator::global().owns(ptr)) {
         return GuestHeapAllocator::global().realloc(ptr, size ? static_cast<size_t>(size) : 16U);
@@ -538,7 +563,8 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     // Verify GNU Build-ID if MALI_AOT_EXPECTED_BUILD_ID is requested.
     std::string actual_bid;
     std::string bid_err;
-    const char *expected_bid = std::getenv("MALI_AOT_EXPECTED_BUILD_ID");
+    const std::string expected_bid_str = mali_bionic::RuntimeConfig::fromEnvironment().expected_build_id;
+    const char *expected_bid = expected_bid_str.empty() ? nullptr : expected_bid_str.c_str();
     if (!mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
             ddk_so_path, expected_bid, false, &actual_bid, &bid_err)) {
         std::fprintf(stderr, "%s\n", bid_err.c_str());

@@ -1,3 +1,4 @@
+#include "guest_memory_map.h"
 #include "../ddk_profile.h"
 #include "pass_hooks_mtk_r44p1-lava.inc"
 
@@ -11,7 +12,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*build_id_short=*/"d3a84430",
         /*oracle_name=*/"ddk_mtk_r44p1-lava_compiler",
         /*default_so_path=*/"ddk/libGLES_mali-lava-mtk-r44p1.so",
-        /*image_base=*/0x400000000ULL,
+        /*image_base=*/mali_bionic::mem::kGuestDriverBase,
         /*default_gpu_id=*/0x1c0000U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r44p1_lava, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r44p1_lava, free_fn)),

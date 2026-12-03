@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include "guest_memory_map.h"
 #include <string>
 #include <vector>
 
 namespace mali_trace {
 
 /// Guest virtual address base of libGLES_mali.so in panthor_r54p3_oracle.
-static constexpr uint64_t kMaliImageBase = 0x400000000ULL;
+static constexpr uint64_t kMaliImageBase = mali_bionic::mem::kGuestDriverBase;
 
 /// Semantic importance tier assigned to each DDK function RVA at startup.
 enum class SymbolTier : uint8_t {

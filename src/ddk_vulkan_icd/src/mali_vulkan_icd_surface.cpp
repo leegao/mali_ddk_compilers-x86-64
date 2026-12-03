@@ -1,4 +1,5 @@
 #include "mali_vulkan_icd_surface.h"
+#include "runtime_config.hpp"
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_guest_bootstrap.h"
 #include <mutex>
@@ -1271,14 +1272,15 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
 std::once_flag g_auto_bootstrap_once;
 void ensureLiftedGuestAutoBootstrapped() {
 #if !(defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT)
-    const char *force_auto = std::getenv("MALI_VULKAN_ICD_AUTO_BOOTSTRAP");
+    const auto rcfg_auto = mali_bionic::RuntimeConfig::fromEnvironment();
+    const char *force_auto = rcfg_auto.vulkan_icd_auto_bootstrap ? "1" : nullptr;
     if (!force_auto || force_auto[0] == '\0' || force_auto[0] == '0') {
         return;
     }
 #endif
-    std::call_once(g_auto_bootstrap_once, []() {
+    std::call_once(g_auto_bootstrap_once, [&rcfg_auto]() {
         if (g_lifted_dispatch != nullptr) return;
-        const char *ddk_path = std::getenv("MALI_VULKAN_ICD_DDK_SO");
+        const char *ddk_path = rcfg_auto.vulkan_icd_ddk_so.empty() ? nullptr : rcfg_auto.vulkan_icd_ddk_so.c_str();
         if (!ddk_path || !ddk_path[0]) {
             ddk_path = "ddk/libGLES_mali.so";
         }

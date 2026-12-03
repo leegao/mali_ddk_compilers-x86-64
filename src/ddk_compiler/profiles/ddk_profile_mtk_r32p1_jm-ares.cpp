@@ -1,3 +1,4 @@
+#include "guest_memory_map.h"
 #include "../ddk_profile.h"
 #include "pass_hooks_mtk_r32p1_jm-ares.inc"
 
@@ -11,7 +12,7 @@ const MaliDdkProfile& get_ddk_profile() {
         /*build_id_short=*/"c67a6db0",
         /*oracle_name=*/"ddk_mtk_r32p1_jm-ares_compiler",
         /*default_so_path=*/"ddk/libGLES_mali-ares-mtk-r32p1-jm.so",
-        /*image_base=*/0x400000000ULL,
+        /*image_base=*/mali_bionic::mem::kGuestDriverBase,
         /*default_gpu_id=*/0x110001U,
         /*ctx_malloc_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_jm_ares, malloc_fn)),
         /*ctx_free_offset=*/static_cast<uint32_t>(offsetof(CmpbeCtx_mtk_r32p1_jm_ares, free_fn)),

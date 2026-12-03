@@ -1,3 +1,4 @@
+#include "ko_lifter_config.hpp"
 // Split-out Kernel Module (.ko ET_REL) Lifter & Native Object Recompiler CLI.
 //
 // Preserves the exact `panthor2kbase` `bionic2llvm --lift-ko / --lift-ko-dual /
@@ -27,24 +28,15 @@ int main(int argc, char** argv) {
         bool full_indirect_dispatch = false;
         bool count_insns = true;
         bool instrument_calls = true;
-        if (const char* env_full = std::getenv("BIONIC2LLVM_KO_FULL_INDIRECT_DISPATCH")) {
-            if (std::string(env_full) == "1" || std::string(env_full) == "true") {
-                full_indirect_dispatch = true;
-            }
+        const auto ko_cfg = mali_bionic::ko_lifter::KoLifterConfig::fromEnvironment();
+        if (ko_cfg.full_indirect_dispatch.has_value() && *ko_cfg.full_indirect_dispatch) {
+            full_indirect_dispatch = true;
         }
-        if (const char* env_cnt = std::getenv("BIONIC2LLVM_KO_COUNT_INSNS")) {
-            if (std::string(env_cnt) == "0" || std::string(env_cnt) == "false") {
-                count_insns = false;
-            } else if (std::string(env_cnt) == "1" || std::string(env_cnt) == "true") {
-                count_insns = true;
-            }
+        if (ko_cfg.count_insns.has_value()) {
+            count_insns = *ko_cfg.count_insns;
         }
-        if (const char* env_inst = std::getenv("BIONIC2LLVM_KO_INSTRUMENT_CALLS")) {
-            if (std::string(env_inst) == "0" || std::string(env_inst) == "false") {
-                instrument_calls = false;
-            } else if (std::string(env_inst) == "1" || std::string(env_inst) == "true") {
-                instrument_calls = true;
-            }
+        if (ko_cfg.instrument_calls.has_value()) {
+            instrument_calls = *ko_cfg.instrument_calls;
         }
         int opt_start = 4;
         if (argc >= 6 && argv[4][0] != '-' && argv[5][0] != '-') {

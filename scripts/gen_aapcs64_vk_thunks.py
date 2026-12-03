@@ -52,7 +52,7 @@ VULKAN_LIFTED_THUNK_SPECS = [
 
 def generate_dispatch_table_header(
     dispatch_hpp="scripts/r54p3_dispatch_table.hpp",
-    out_h="oracle_runtime/generated/mali_vk_dispatch_table_autogen.h",
+    out_h="src/ddk_compiler/generated/mali_vk_dispatch_table_autogen.h",
 ):
     import os
     import re
@@ -118,7 +118,7 @@ def generate_dispatch_table_header(
 
 if __name__ == "__main__":
     n = generate_dispatch_table_header()
-    print(f"// Generated oracle_runtime/generated/mali_vk_dispatch_table_autogen.h ({n} Vulkan entrypoints) and {len(VULKAN_LIFTED_THUNK_SPECS)} typed thunk specs.")
+    print(f"// Generated src/ddk_compiler/generated/mali_vk_dispatch_table_autogen.h ({n} Vulkan entrypoints) and {len(VULKAN_LIFTED_THUNK_SPECS)} typed thunk specs.")
     for ret_ty, name, params in VULKAN_LIFTED_THUNK_SPECS:
         param_sig = ", ".join(f"{pty} {pname}" for pty, pname in params)
         arg_names = ", ".join(pname for _, pname in params)

@@ -25,42 +25,7 @@ struct MaliMfbdDescriptor {
 
 #include "mali_icd_sidecar.hpp"
 
-static inline const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks* upstream) {
-    static std::mutex s_alloc_mtx;
-    static std::vector<std::unique_ptr<VkAllocationCallbacks>> s_upstream_copies;
-    static std::vector<std::unique_ptr<VkAllocationCallbacks>> s_wrapper_allocs;
-    static VkAllocationCallbacks s_default_alloc = []() {
-        VkAllocationCallbacks cb{};
-        cb.pUserData = nullptr;
-        cb.pfnAllocation = icdSidecarVkAlloc;
-        cb.pfnReallocation = icdSidecarVkRealloc;
-        cb.pfnFree = icdSidecarVkFree;
-        return cb;
-    }();
-    g_host_vk_allocators.registerCallbacks(&s_default_alloc);
-    if (!upstream || !upstream->pfnAllocation) {
-        return &s_default_alloc;
-    }
-    std::lock_guard<std::mutex> lk(s_alloc_mtx);
-    for (size_t i = 0; i < s_upstream_copies.size(); ++i) {
-        const auto& u = *s_upstream_copies[i];
-        if (u.pUserData == upstream->pUserData &&
-            u.pfnAllocation == upstream->pfnAllocation &&
-            u.pfnReallocation == upstream->pfnReallocation &&
-            u.pfnFree == upstream->pfnFree) {
-            return s_wrapper_allocs[i].get();
-        }
-    }
-    auto ucopy = std::make_unique<VkAllocationCallbacks>(*upstream);
-    auto wrap = std::make_unique<VkAllocationCallbacks>(s_default_alloc);
-    wrap->pUserData = ucopy.get();
-    if (upstream->pfnInternalAllocation) wrap->pfnInternalAllocation = upstream->pfnInternalAllocation;
-    if (upstream->pfnInternalFree) wrap->pfnInternalFree = upstream->pfnInternalFree;
-    const VkAllocationCallbacks* ret = wrap.get();
-    s_upstream_copies.push_back(std::move(ucopy));
-    s_wrapper_allocs.push_back(std::move(wrap));
-    return ret;
-}
+const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks* upstream);
 
 // Dispatchable ICD Handles (MUST start with uintptr_t loader_magic = 0x01CDC0DE)
 struct MaliIcdPhysicalDevice {
