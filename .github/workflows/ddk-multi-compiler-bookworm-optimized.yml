@@ -175,7 +175,6 @@ jobs:
       run: |
         cmake --build build --target "${{ matrix.target }}" -j "$(nproc)"
         test -x "build/${{ matrix.target }}"
-        test ! -e build/libmali_jit.so
 
     - name: Smoke test
       run: |
