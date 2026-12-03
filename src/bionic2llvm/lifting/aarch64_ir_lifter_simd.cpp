@@ -5,6 +5,38 @@
 
 namespace mali_bionic {
 
+namespace {
+
+using IRType = AArch64ToLLVMIRLiftingPass::IRType;
+using IRValue = AArch64ToLLVMIRLiftingPass::IRValue;
+using IRBuilder = AArch64ToLLVMIRLiftingPass::IRBuilder;
+
+IRValue emitVectorCompareMask(IRBuilder &builder, const char *pred, IRType vty_t,
+                              const IRValue &a, const IRValue &b,
+                              const char *cmp_name, const char *sext_name) {
+    const IRValue cmp = builder.icmp(pred, vty_t, a, b, cmp_name);
+    return builder.cast("sext", cmp, vty_t, sext_name);
+}
+
+IRValue emitVectorMinMax(IRBuilder &builder, const char *pred, IRType vty_t,
+                         const IRValue &a, const IRValue &b,
+                         const char *cmp_name, const char *sel_name) {
+    const IRValue cmp = builder.icmp(pred, vty_t, a, b, cmp_name);
+    return builder.select(vty_t, cmp, a, b, sel_name);
+}
+
+IRValue emitBitwiseSelect(IRBuilder &builder, IRType vty_t, const IRValue &mask,
+                          const IRValue &on_true, const IRValue &on_false,
+                          const char *not_name, const char *t1_name,
+                          const char *t2_name, const char *out_name) {
+    const IRValue nmask = builder.binop("xor", vty_t, mask, IRValue::imm(vty_t, ~0ULL), not_name);
+    const IRValue t1 = builder.binop("and", vty_t, mask, on_true, t1_name);
+    const IRValue t2 = builder.binop("and", vty_t, nmask, on_false, t2_name);
+    return builder.binop("or", vty_t, t1, t2, out_name);
+}
+
+} // namespace
+
 bool AArch64ToLLVMIRLiftingPass::lift_fp_simd(IRBuilder &builder, const DecodedAArch64Insn &inst) {
     if ((inst.raw_word & 0xbfe0fc00U) == 0x0e20e000U) {
         const bool is_hi = ((inst.raw_word >> 30) & 1U) != 0;
@@ -557,119 +589,98 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_shift_imm(IRBuilder &builder, const D
 
 bool AArch64ToLLVMIRLiftingPass::lift_simd_logical(IRBuilder &builder, const DecodedAArch64Insn &inst) {
     const unsigned sz = inst.sub_op;
-    const bool Q = inst.vec_q;
     const bool U = inst.vec_u;
-    const IRType vty_t = Q ? IRType::Int128 : IRType::Int64;
-    const IRValue a = loadVec(inst.rn, vty_t);
-    const IRValue b = loadVec(inst.rm, vty_t);
-    IRValue res;
-    if (!U) {
-        if (sz == 0U) res = builder.binop("and", vty_t, a, b, "vand");
-        else if (sz == 1U) {
-            const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "vbic_n");
-            res = builder.binop("and", vty_t, a, nb, "vbic");
-        } else if (sz == 2U) res = builder.binop("or", vty_t, a, b, "vorr");
-        else {
-            const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "vorn_n");
-            res = builder.binop("or", vty_t, a, nb, "vorn");
+    const IRType vty_t = inst.vec_q ? IRType::Int128 : IRType::Int64;
+    return emitVectorBinaryOp(inst, vty_t, [&](const IRValue &a, const IRValue &b, IRValue &res) {
+        if (!U) {
+            if (sz == 0U) res = builder.binop("and", vty_t, a, b, "vand");
+            else if (sz == 1U) {
+                const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "vbic_n");
+                res = builder.binop("and", vty_t, a, nb, "vbic");
+            } else if (sz == 2U) res = builder.binop("or", vty_t, a, b, "vorr");
+            else {
+                const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "vorn_n");
+                res = builder.binop("or", vty_t, a, nb, "vorn");
+            }
+        } else {
+            if (sz == 0U) res = builder.binop("xor", vty_t, a, b, "veor");
+            else if (sz == 1U) { // BSL
+                const IRValue d = loadVec(inst.rd, vty_t);
+                res = emitBitwiseSelect(builder, vty_t, d, a, b, "bsl_nd", "bsl_1", "bsl_2", "vbsl");
+            } else if (sz == 2U) { // BIT
+                const IRValue d = loadVec(inst.rd, vty_t);
+                res = emitBitwiseSelect(builder, vty_t, b, a, d, "bit_nb", "bit_1", "bit_2", "vbit");
+            } else { // BIF
+                const IRValue d = loadVec(inst.rd, vty_t);
+                const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "bif_nb");
+                const IRValue t1 = builder.binop("and", vty_t, nb, a, "bif_1");
+                const IRValue t2 = builder.binop("and", vty_t, b, d, "bif_2");
+                res = builder.binop("or", vty_t, t1, t2, "vbif");
+            }
         }
-    } else {
-        if (sz == 0U) res = builder.binop("xor", vty_t, a, b, "veor");
-        else if (sz == 1U) { // BSL
-            const IRValue d = loadVec(inst.rd, vty_t);
-            const IRValue nd = builder.binop("xor", vty_t, d, IRValue::imm(vty_t, ~0ULL), "bsl_nd");
-            const IRValue t1 = builder.binop("and", vty_t, d, a, "bsl_1");
-            const IRValue t2 = builder.binop("and", vty_t, nd, b, "bsl_2");
-            res = builder.binop("or", vty_t, t1, t2, "vbsl");
-        } else if (sz == 2U) { // BIT
-            const IRValue d = loadVec(inst.rd, vty_t);
-            const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "bit_nb");
-            const IRValue t1 = builder.binop("and", vty_t, b, a, "bit_1");
-            const IRValue t2 = builder.binop("and", vty_t, nb, d, "bit_2");
-            res = builder.binop("or", vty_t, t1, t2, "vbit");
-        } else { // BIF
-            const IRValue d = loadVec(inst.rd, vty_t);
-            const IRValue nb = builder.binop("xor", vty_t, b, IRValue::imm(vty_t, ~0ULL), "bif_nb");
-            const IRValue t1 = builder.binop("and", vty_t, nb, a, "bif_1");
-            const IRValue t2 = builder.binop("and", vty_t, b, d, "bif_2");
-            res = builder.binop("or", vty_t, t1, t2, "vbif");
-        }
-    }
-    storeVec(inst.rd, res, !Q);
-    return true;
+        return true;
+    });
 }
 
 bool AArch64ToLLVMIRLiftingPass::lift_simd_three_same(IRBuilder &builder, const DecodedAArch64Insn &inst) {
     const unsigned esz = inst.vec_esize;
     const unsigned lanes = inst.vec_lanes;
     const unsigned opcode = inst.sub_op;
-    const bool Q = inst.vec_q;
     const bool U = inst.vec_u;
     const IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
-    const IRValue a = loadVec(inst.rn, vty_t);
-    const IRValue b = loadVec(inst.rm, vty_t);
-    IRValue res = a;
-
-    if (opcode == 0x10U) {
-        res = builder.binop(U ? "sub" : "add", vty_t, a, b, "vaddsub");
-    } else if (opcode == 0x11U && U) {
-        const IRValue cmp = builder.icmp("eq", vty_t, a, b, "vcmeq_c");
-        res = builder.cast("sext", cmp, vty_t, "vcmeq");
-    } else if (opcode == 0x11U && !U) {
-        const IRValue an = builder.binop("and", vty_t, a, b, "vcmtst_a");
-        const IRValue cmp = builder.icmp("ne", vty_t, an, IRValue::zero_vec(vty_t), "vcmtst_c");
-        res = builder.cast("sext", cmp, vty_t, "vcmtst");
-    } else if (opcode == 0x06U) {
-        const IRValue cmp = builder.icmp(U ? "ugt" : "sgt", vty_t, a, b, "vcmgt_c");
-        res = builder.cast("sext", cmp, vty_t, "vcmgt");
-    } else if (opcode == 0x07U) {
-        const IRValue cmp = builder.icmp(U ? "uge" : "sge", vty_t, a, b, "vcmge_c");
-        res = builder.cast("sext", cmp, vty_t, "vcmge");
-    } else if (opcode == 0x08U) { // SSHL / USHL
-        const unsigned bits = esz * 8U;
-        const IRType b8_t = vecIntTypeFor(lanes, 8U);
-        const IRValue b_tr = (esz > 1U) ? builder.cast("trunc", b, b8_t, "vshl_b8") : b;
-        const IRValue sh_s = (esz > 1U) ? builder.cast("sext", b_tr, vty_t, "vshl_sx") : b_tr;
-        const IRValue is_neg = builder.icmp("slt", vty_t, sh_s, IRValue::zero_vec(vty_t), "vshl_neg");
-        const IRValue neg_sh = builder.binop("sub", vty_t, IRValue::zero_vec(vty_t), sh_s, "vshl_ns");
-        const IRValue max_sh = splatUIntVec(vty_t, lanes, bits, bits - 1U);
-        const IRValue sh_l_oob = builder.icmp("sge", vty_t, sh_s, splatUIntVec(vty_t, lanes, bits, bits), "vshl_lo");
-        const IRValue sh_l_amt = builder.select(vty_t, sh_l_oob, IRValue::zero_vec(vty_t), sh_s, "vshl_la");
-        const IRValue lval_raw = builder.binop("shl", vty_t, a, sh_l_amt, "vshl_lr");
-        const IRValue lval = builder.select(vty_t, sh_l_oob, IRValue::zero_vec(vty_t), lval_raw, "vshl_l");
-        const IRValue sh_r_oob = builder.icmp("sge", vty_t, neg_sh, splatUIntVec(vty_t, lanes, bits, bits), "vshl_ro");
-        const IRValue sh_r_amt = builder.select(vty_t, sh_r_oob, max_sh, neg_sh, "vshl_ra");
-        const IRValue rval_raw = builder.binop(U ? "lshr" : "ashr", vty_t, a, sh_r_amt, "vshl_rr");
-        const IRValue rval = U ? builder.select(vty_t, sh_r_oob, IRValue::zero_vec(vty_t), rval_raw, "vshl_r") : rval_raw;
-        res = builder.select(vty_t, is_neg, rval, lval, "vshl");
-    } else if (opcode == 0x0CU) {
-        const IRValue cmp = builder.icmp(U ? "ugt" : "sgt", vty_t, a, b, "vmax_c");
-        res = builder.select(vty_t, cmp, a, b, "vmax");
-    } else if (opcode == 0x0DU) {
-        const IRValue cmp = builder.icmp(U ? "ult" : "slt", vty_t, a, b, "vmin_c");
-        res = builder.select(vty_t, cmp, a, b, "vmin");
-    } else if (opcode == 0x13U && !U) {
-        res = builder.binop("mul", vty_t, a, b, "vmul");
-    } else {
-        return false;
-    }
-    storeVec(inst.rd, res, !Q);
-    return true;
+    return emitVectorBinaryOp(inst, vty_t, [&](const IRValue &a, const IRValue &b, IRValue &res) {
+        if (opcode == 0x10U) {
+            res = builder.binop(U ? "sub" : "add", vty_t, a, b, "vaddsub");
+        } else if (opcode == 0x11U && U) {
+            res = emitVectorCompareMask(builder, "eq", vty_t, a, b, "vcmeq_c", "vcmeq");
+        } else if (opcode == 0x11U && !U) {
+            const IRValue an = builder.binop("and", vty_t, a, b, "vcmtst_a");
+            res = emitVectorCompareMask(builder, "ne", vty_t, an, IRValue::zero_vec(vty_t), "vcmtst_c", "vcmtst");
+        } else if (opcode == 0x06U) {
+            res = emitVectorCompareMask(builder, U ? "ugt" : "sgt", vty_t, a, b, "vcmgt_c", "vcmgt");
+        } else if (opcode == 0x07U) {
+            res = emitVectorCompareMask(builder, U ? "uge" : "sge", vty_t, a, b, "vcmge_c", "vcmge");
+        } else if (opcode == 0x08U) { // SSHL / USHL
+            const unsigned bits = esz * 8U;
+            const IRType b8_t = vecIntTypeFor(lanes, 8U);
+            const IRValue b_tr = (esz > 1U) ? builder.cast("trunc", b, b8_t, "vshl_b8") : b;
+            const IRValue sh_s = (esz > 1U) ? builder.cast("sext", b_tr, vty_t, "vshl_sx") : b_tr;
+            const IRValue is_neg = builder.icmp("slt", vty_t, sh_s, IRValue::zero_vec(vty_t), "vshl_neg");
+            const IRValue neg_sh = builder.binop("sub", vty_t, IRValue::zero_vec(vty_t), sh_s, "vshl_ns");
+            const IRValue max_sh = splatUIntVec(vty_t, lanes, bits, bits - 1U);
+            const IRValue sh_l_oob = builder.icmp("sge", vty_t, sh_s, splatUIntVec(vty_t, lanes, bits, bits), "vshl_lo");
+            const IRValue sh_l_amt = builder.select(vty_t, sh_l_oob, IRValue::zero_vec(vty_t), sh_s, "vshl_la");
+            const IRValue lval_raw = builder.binop("shl", vty_t, a, sh_l_amt, "vshl_lr");
+            const IRValue lval = builder.select(vty_t, sh_l_oob, IRValue::zero_vec(vty_t), lval_raw, "vshl_l");
+            const IRValue sh_r_oob = builder.icmp("sge", vty_t, neg_sh, splatUIntVec(vty_t, lanes, bits, bits), "vshl_ro");
+            const IRValue sh_r_amt = builder.select(vty_t, sh_r_oob, max_sh, neg_sh, "vshl_ra");
+            const IRValue rval_raw = builder.binop(U ? "lshr" : "ashr", vty_t, a, sh_r_amt, "vshl_rr");
+            const IRValue rval = U ? builder.select(vty_t, sh_r_oob, IRValue::zero_vec(vty_t), rval_raw, "vshl_r") : rval_raw;
+            res = builder.select(vty_t, is_neg, rval, lval, "vshl");
+        } else if (opcode == 0x0CU) {
+            res = emitVectorMinMax(builder, U ? "ugt" : "sgt", vty_t, a, b, "vmax_c", "vmax");
+        } else if (opcode == 0x0DU) {
+            res = emitVectorMinMax(builder, U ? "ult" : "slt", vty_t, a, b, "vmin_c", "vmin");
+        } else if (opcode == 0x13U && !U) {
+            res = builder.binop("mul", vty_t, a, b, "vmul");
+        } else {
+            return false;
+        }
+        return true;
+    });
 }
 
 bool AArch64ToLLVMIRLiftingPass::lift_simd_three_same_sat(IRBuilder &builder, const DecodedAArch64Insn &inst) {
-    const unsigned esz = inst.vec_esize;
+    const unsigned bits = inst.vec_esize * 8U;
     const unsigned lanes = inst.vec_lanes;
-    const unsigned bits = esz * 8U;
     const IRType vty_t = vecIntTypeFor(lanes, bits);
-    const IRValue a = loadVec(inst.rn, vty_t);
-    const IRValue b = loadVec(inst.rm, vty_t);
-    const std::string intr = std::string("llvm.") + (inst.vec_u ? "u" : "s") +
-                             (inst.is_sub ? "sub" : "add") + ".sat.v" +
-                             std::to_string(lanes) + "i" + std::to_string(bits);
-    const IRValue res = builder.CreateCall(vty_t, intr, {a, b}, "vsat", IROpTag::RawIR);
-    storeVec(inst.rd, res, !inst.vec_q);
-    return true;
+    return emitVectorBinaryOp(inst, vty_t, [&](const IRValue &a, const IRValue &b, IRValue &res) {
+        const std::string intr = std::string("llvm.") + (inst.vec_u ? "u" : "s") +
+                                 (inst.is_sub ? "sub" : "add") + ".sat.v" +
+                                 std::to_string(lanes) + "i" + std::to_string(bits);
+        res = builder.CreateCall(vty_t, intr, {a, b}, "vsat", IROpTag::RawIR);
+        return true;
+    });
 }
 
 bool AArch64ToLLVMIRLiftingPass::lift_simd_indexed(IRBuilder &builder, const DecodedAArch64Insn &inst) {
@@ -756,8 +767,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
         else if (opcode == 0x09U && U) pred = "sle";
         else if (opcode == 0x0AU && !U) pred = "slt";
         const IRValue vin = loadVec(inst.rn, vty_t);
-        const IRValue cmp = builder.icmp(pred, vty_t, vin, IRValue::zero_vec(vty_t), "vcm0_c");
-        storeVec(inst.rd, builder.cast("sext", cmp, vty_t, "vcm0"), !Q);
+        storeVec(inst.rd, emitVectorCompareMask(builder, pred, vty_t, vin, IRValue::zero_vec(vty_t), "vcm0_c", "vcm0"), !Q);
     } else if (opcode == 0x0BU && !U) { // ABS
         const IRValue vin = loadVec(inst.rn, vty_t);
         const IRValue neg = builder.binop("sub", vty_t, IRValue::zero_vec(vty_t), vin, "vabs_n");

@@ -2009,6 +2009,33 @@ static void test_v42_lifted_csf_queue_group_create_rc0() {
                 (unsigned long long)ok1, (unsigned long long)fb1);
 }
 
+extern "C" void mali_kbase_stub_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok,
+                                                              uint64_t *out_fallbacks);
+
+static void test_v44_lifted_kbase_ioctl_read_user_page() {
+    /* Verify that husky_r54p1::kbase_ioctl passes kbase_file_get_kctx_if_setup_complete
+     * (sim_kfile+16 == kctx, sim_kfile+32 == 4 == KBASE_FILE_COMPLETE) and dispatches
+     * KBASE_IOCTL_READ_USER_PAGE (0xc008803c) cleanly with rc=0 instead of -1 (-EPERM). */
+    constexpr unsigned long kIoctlReadUserPage = 0xc008803cUL;
+    uint64_t ok0 = 0, fb0 = 0;
+    mali_kbase_stub_get_lifted_ioctl_router_stats(&ok0, &fb0);
+
+    int fd = mali_kbase_backend_open("/dev/mali0", O_RDWR, 0);
+    VK_CHECK(fd >= 0);
+
+    uint64_t user_page_arg = 0; /* offset == 0 (LATEST_FLUSH) */
+    VK_CHECK(mali_kbase_backend_ioctl(fd, kIoctlReadUserPage, &user_page_arg) == 0);
+
+    uint64_t ok1 = 0, fb1 = 0;
+    mali_kbase_stub_get_lifted_ioctl_router_stats(&ok1, &fb1);
+    VK_CHECK(ok1 == ok0 + 1ULL);
+    VK_CHECK(fb1 == fb0);
+
+    VK_CHECK(mali_kbase_backend_close(fd) == 0);
+    std::printf("[PASS] test_v44_lifted_kbase_ioctl_read_user_page (lifted_ok=%llu fallbacks=%llu)\n",
+                (unsigned long long)ok1, (unsigned long long)fb1);
+}
+
 int main() {
     testPluginDualModeLowering();
 
@@ -2046,5 +2073,6 @@ int main() {
     test_v40_full_lifted_ko_tier2_and_perfetto_bridge();
     test_v41_csffw_metadata_and_backend_ops();
     test_v42_lifted_csf_queue_group_create_rc0();
+    test_v44_lifted_kbase_ioctl_read_user_page();
     return 0;
 }

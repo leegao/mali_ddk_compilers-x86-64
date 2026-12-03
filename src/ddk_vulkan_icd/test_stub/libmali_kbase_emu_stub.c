@@ -155,3 +155,10 @@ void mali_kbase_stub_get_csf_group_create_stats(uint64_t *out_lifted_ok,
                                                 uint64_t *out_fallbacks) {
     mali_kbase_stub_rt_get_csf_group_create_stats(out_lifted_ok, out_fallbacks);
 }
+
+extern void mali_kbase_stub_rt_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok, uint64_t *out_fallbacks);
+
+void mali_kbase_stub_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok,
+                                                   uint64_t *out_fallbacks) {
+    mali_kbase_stub_rt_get_lifted_ioctl_router_stats(out_lifted_ok, out_fallbacks);
+}

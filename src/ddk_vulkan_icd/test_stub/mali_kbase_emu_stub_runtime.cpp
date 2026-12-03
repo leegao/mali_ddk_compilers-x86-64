@@ -78,6 +78,7 @@ typedef struct StubContext {
     uint8_t *sim_gpu_props;
     uint8_t *sim_file;
     uint64_t *sim_kfile;
+    uint8_t *ioctl_bounce_buf;
     uint64_t last_alloc_va;
     bool last_alloc_ok;
 } StubContext;
@@ -98,6 +99,8 @@ static std::atomic<uint64_t> g_ko_tier1_rejections = 0;
 static std::atomic<uint64_t> g_ko_heap_resets = 0;
 static std::atomic<uint64_t> g_ko_csf_group_create_lifted_ok = 0;
 static std::atomic<uint64_t> g_ko_csf_group_create_fallbacks = 0;
+static std::atomic<uint64_t> g_ko_ioctl_router_lifted_ok = 0;
+static std::atomic<uint64_t> g_ko_ioctl_router_fallbacks = 0;
 
 /* Verified husky_r54p1 struct kbase_device field offsets (from lifted .ko IR).
  * kbase_csf_queue_group_create reads csf.global_iface at kbdev+0xBEF8 (48888):
@@ -704,10 +707,21 @@ extern "C" int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int
             g_ctxs[i].sim_gpu_props = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_file = (uint8_t *)calloc(1, 4096U);
             g_ctxs[i].sim_kfile = (uint64_t *)calloc(8, sizeof(uint64_t));
+            void *b = mmap(nullptr, 4096U, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+            g_ctxs[i].ioctl_bounce_buf = (b != MAP_FAILED) ? (uint8_t *)b : nullptr;
             if (g_ctxs[i].sim_file && g_ctxs[i].sim_kfile) {
+                /* husky_r54p1 struct kbase_file layout (verified from lifted kbase_ioctl bb_0228a8/bb_0228b4):
+                 *   +0x00: struct kbase_device *kbdev
+                 *   +0x08: struct file *filp
+                 *   +0x10: struct kbase_context *kctx
+                 *   +0x18: unsigned long api_version
+                 *   +0x20: atomic_t setup_state (4 == KBASE_FILE_COMPLETE) */
                 g_ctxs[i].sim_kfile[0] = (uintptr_t)g_ctxs[i].sim_kbdev;
-                g_ctxs[i].sim_kfile[1] = (uintptr_t)g_ctxs[i].sim_kctx;
-                g_ctxs[i].sim_kfile[2] = (1ULL << 16) | 21ULL;
+                g_ctxs[i].sim_kfile[1] = (uintptr_t)g_ctxs[i].sim_file;
+                g_ctxs[i].sim_kfile[2] = (uintptr_t)g_ctxs[i].sim_kctx;
+                g_ctxs[i].sim_kfile[3] = (1ULL << 16) | 21ULL;
+                g_ctxs[i].sim_kfile[4] = 4ULL; /* KBASE_FILE_COMPLETE */
                 *(uint64_t *)(g_ctxs[i].sim_file + 200) = (uintptr_t)g_ctxs[i].sim_kfile;
                 *(uint64_t *)(g_ctxs[i].sim_file + 208) = (uintptr_t)g_ctxs[i].sim_kfile;
                 *(uint64_t *)(g_ctxs[i].sim_file + 216) = (uintptr_t)g_ctxs[i].sim_kfile;
@@ -778,6 +792,7 @@ extern "C" int mali_kbase_stub_rt_close(int fd) {
     if (ctx->sim_gpu_props) { free(ctx->sim_gpu_props); ctx->sim_gpu_props = NULL; }
     if (ctx->sim_file) { free(ctx->sim_file); ctx->sim_file = NULL; }
     if (ctx->sim_kfile) { free(ctx->sim_kfile); ctx->sim_kfile = NULL; }
+    if (ctx->ioctl_bounce_buf) { munmap(ctx->ioctl_bounce_buf, 4096U); ctx->ioctl_bounce_buf = NULL; }
     ctx->in_use = false;
     pthread_mutex_unlock(&g_stub_mu);
     if (stub_trace_enabled()) {
@@ -1299,14 +1314,38 @@ static int mali_kbase_backend_ioctl_locked(int fd, unsigned long req, void *arg)
     }
 
     if (ctx->ko_cpu && ctx->sim_file && lifted_husky_r54p1_kbase_ioctl) {
+        /* husky_r54p1 is built with CONFIG_ARM64_VA_BITS=39, so kbase_ioctl's inline
+         * access_ok() rejects host x86-64 stack/heap pointers >= 0x7ffffffff8 (512 GiB)
+         * with -EFAULT (-14). Bounce user ioctl structs through a MAP_32BIT (<4 GiB) page. */
+        const size_t ioc_size = (size_t)((req >> 16) & 0x3fffUL);
+        const unsigned ioc_dir = (unsigned)((req >> 30) & 0x3UL);
+        void *ko_arg = arg;
+        bool bounced = false;
+        if (arg && ctx->ioctl_bounce_buf && (uintptr_t)arg >= 0x7f00000000ULL &&
+            ioc_size > 0 && ioc_size <= 4096U) {
+            if (ioc_dir & 1U) { /* _IOC_WRITE */
+                memcpy(ctx->ioctl_bounce_buf, arg, ioc_size);
+            } else {
+                memset(ctx->ioctl_bounce_buf, 0, ioc_size);
+            }
+            ko_arg = ctx->ioctl_bounce_buf;
+            bounced = true;
+        }
         int32_t krc = (int32_t)stub_invoke_ko(ctx->ko_cpu, lifted_husky_r54p1_kbase_ioctl,
                                               (uintptr_t)ctx->sim_file, (uint64_t)req,
-                                              (uintptr_t)arg, 0, 0);
-        if (stub_trace_enabled()) {
-            fprintf(stderr, "[kbase_emu_stub] lifted kbase_ioctl router req=0x%lx fd=%d -> %d\n",
-                    req, fd, krc);
+                                              (uintptr_t)ko_arg, 0, 0);
+        if (krc == 0 && bounced && (ioc_dir & 2U)) { /* _IOC_READ */
+            memcpy(arg, ctx->ioctl_bounce_buf, ioc_size);
         }
-        if (krc == 0) return 0;
+        if (stub_trace_enabled()) {
+            fprintf(stderr, "[kbase_emu_stub] lifted kbase_ioctl router req=0x%lx fd=%d -> %d%s\n",
+                    req, fd, krc, bounced ? " (39-bit bounced)" : "");
+        }
+        if (krc == 0) {
+            std::atomic_fetch_add(&g_ko_ioctl_router_lifted_ok, 1);
+            return 0;
+        }
+        std::atomic_fetch_add(&g_ko_ioctl_router_fallbacks, 1);
     }
     if (stub_trace_enabled()) {
         fprintf(stderr, "[kbase_emu_stub] unhandled ioctl req=0x%lx on fd=%d -> 0 (stub)\n", req, fd);
@@ -1649,4 +1688,10 @@ extern "C" void mali_kbase_stub_rt_get_csf_group_create_stats(uint64_t *out_lift
                                                               uint64_t *out_fallbacks) {
     if (out_lifted_ok) *out_lifted_ok = std::atomic_load(&g_ko_csf_group_create_lifted_ok);
     if (out_fallbacks) *out_fallbacks = std::atomic_load(&g_ko_csf_group_create_fallbacks);
+}
+
+extern "C" void mali_kbase_stub_rt_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok,
+                                                                 uint64_t *out_fallbacks) {
+    if (out_lifted_ok) *out_lifted_ok = std::atomic_load(&g_ko_ioctl_router_lifted_ok);
+    if (out_fallbacks) *out_fallbacks = std::atomic_load(&g_ko_ioctl_router_fallbacks);
 }

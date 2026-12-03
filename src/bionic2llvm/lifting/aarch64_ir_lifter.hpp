@@ -157,6 +157,15 @@ private:
     void storeGprOrSp(unsigned r, const IRValue &val, bool is64 = true);
     IRValue loadVec(unsigned vr, IRType vt);
     void storeVec(unsigned vr, const IRValue &val, bool zero_full = true);
+    template <typename EmitFn>
+    bool emitVectorBinaryOp(const DecodedAArch64Insn &inst, IRType vty_t, EmitFn &&emit_fn) {
+        const IRValue a = loadVec(inst.rn, vty_t);
+        const IRValue b = loadVec(inst.rm, vty_t);
+        IRValue res;
+        if (!emit_fn(a, b, res)) return false;
+        storeVec(inst.rd, res, !inst.vec_q);
+        return true;
+    }
     IRValue emitGuestLoad(IRType ty, const IRValue &addr_i64, uint64_t pc, unsigned align = 1);
     void emitGuestStore(const IRValue &val, const IRValue &addr_i64, uint64_t pc, unsigned align = 1);
     void emitFlagsLogic(const IRValue &res, bool is64);

@@ -29,6 +29,9 @@ add_library(bionic2llvm_core STATIC
     lifting/pic_jump_table.cpp
     lifting/wrapper_emitter.cpp
     lifting/aarch64_ir_lifter.cpp
+    lifting/lift_scalar_alu.cpp
+    lifting/lift_memory_atomic.cpp
+    lifting/lift_branch_sys.cpp
     lifting/aarch64_ir_lifter_simd.cpp
     lowering/bionic_llvm_passes.cpp
     lowering/aarch64_opt_passes.cpp

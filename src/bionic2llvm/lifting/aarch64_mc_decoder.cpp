@@ -45,6 +45,149 @@ bool parseTrailingRegNumber(std::string_view s, size_t prefix_len, unsigned max_
     return true;
 }
 
+
+struct OpcodePropertyRule {
+    std::string_view name;
+    AArch64InsnGroup group;
+    AArch64OpcodeKind kind;
+    bool is_64bit = false;
+    bool is_sub = false;
+    bool sets_flags = false;
+    bool is_non_zero_branch = false;
+    uint8_t mem_access_bytes = 0;
+    bool is_signed_load = false;
+    bool uses_vec_or_fp = false;
+};
+
+constexpr std::array<OpcodePropertyRule, 83> kExactOpcodeProperties = {{
+    // Control-flow & system instructions
+    {"B",       AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::BranchUncond},
+    {"BL",      AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::BranchLink},
+    {"Bcc",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::BranchCond},
+    {"CBZW",    AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::CompareBranch, false, false, false, false},
+    {"CBZX",    AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::CompareBranch, true,  false, false, false},
+    {"CBNZW",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::CompareBranch, false, false, false, true},
+    {"CBNZX",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::CompareBranch, true,  false, false, true},
+    {"TBZW",    AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::TestBranch,    false, false, false, false},
+    {"TBZX",    AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::TestBranch,    true,  false, false, false},
+    {"TBNZW",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::TestBranch,    false, false, false, true},
+    {"TBNZX",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::TestBranch,    true,  false, false, true},
+    {"BR",      AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectBranch, true},
+    {"BLR",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectCall,   true},
+    {"RET",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Return,         true},
+    {"RETAA",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Return,         true},
+    {"RETAB",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Return,         true},
+    {"MRS",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Mrs,            true},
+    {"MSR",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Msr},
+    {"HINT",    AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Hint},
+    {"NOP",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Hint},
+    {"DMB",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Barrier},
+    {"DSB",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Barrier},
+    {"ISB",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Barrier},
+    {"CLREX",   AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Barrier},
+    {"SVC",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Svc},
+    {"BRK",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Brk},
+    {"HLT",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Brk},
+    // Data processing -- immediate
+    {"ADRP",    AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Adrp,      true},
+    {"ADR",     AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Adr,       true},
+    {"ADDXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, true,  false, false},
+    {"ADDWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, false, false, false},
+    {"ADDSXri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, true,  false, true},
+    {"ADDSWri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, false, false, true},
+    {"SUBXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, true,  true,  false},
+    {"SUBWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, false, true,  false},
+    {"SUBSXri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, true,  true,  true},
+    {"SUBSWri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::AddSubImm, false, true,  true},
+    {"ANDXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, true,  false, false},
+    {"ANDWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, false, false, false},
+    {"ANDSXri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, true,  false, true},
+    {"ANDSWri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, false, false, true},
+    {"ORRXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, true,  false, false},
+    {"ORRWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, false, false, false},
+    {"EORXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, true,  false, false},
+    {"EORWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::LogicalImm, false, false, false},
+    {"MOVZXi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   true},
+    {"MOVZWi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   false},
+    {"MOVNXi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   true},
+    {"MOVNWi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   false},
+    {"MOVKXi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   true},
+    {"MOVKWi",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::MoveWide,   false},
+    {"SBFMXri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   true},
+    {"SBFMWri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   false},
+    {"BFMXri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   true},
+    {"BFMWri",  AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   false},
+    {"UBFMXri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   true},
+    {"UBFMWri", AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Bitfield,   false},
+    {"EXTRXrri",AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Extract,    true},
+    {"EXTRWrri",AArch64InsnGroup::DataProcImm, AArch64OpcodeKind::Extract,    false},
+    // Specific load/store opcodes used by jump-table / PLT / ctx-offset analysis
+    {"LDRBBroX",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 1, false},
+    {"LDRBBroW",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 1, false},
+    {"LDRSBWroX", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 1, true},
+    {"LDRSBWroW", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 1, true},
+    {"LDRSBXroX", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 1, true},
+    {"LDRSBXroW", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 1, true},
+    {"LDRHHroX",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 2, false},
+    {"LDRHHroW",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 2, false},
+    {"LDRSHWroX", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 2, true},
+    {"LDRSHWroW", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 2, true},
+    {"LDRSHXroX", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 2, true},
+    {"LDRSHXroW", AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 2, true},
+    {"LDRWroX",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 4, false},
+    {"LDRWroW",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    false, false, false, false, 4, false},
+    {"LDRSWroX",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 4, true},
+    {"LDRSWroW",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 4, true},
+    {"LDRXroX",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 8, false},
+    {"LDRXroW",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadRegOffset,    true,  false, false, false, 8, false},
+    {"LDRBBui",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  false, false, false, false, 1, false},
+    {"LDRSBWui",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  false, false, false, false, 1, true},
+    {"LDRSBXui",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  true,  false, false, false, 1, true},
+    {"LDRHHui",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  false, false, false, false, 2, false},
+    {"LDRSHWui",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  false, false, false, false, 2, true},
+    {"LDRSHXui",  AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  true,  false, false, false, 2, true},
+}};
+
+constexpr std::array<OpcodePropertyRule, 13> kExtraExactOpcodeProperties = {{
+    {"LDRWui",    AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  false, false, false, false, 4, false},
+    {"LDRSWui",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  true,  false, false, false, 4, true},
+    {"LDRXui",    AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadImmUnsigned,  true,  false, false, false, 8, false},
+    {"STRBBui",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::StoreImmUnsigned, false, false, false, false, 1, false},
+    {"STRHHui",   AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::StoreImmUnsigned, false, false, false, false, 2, false},
+    {"STRWui",    AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::StoreImmUnsigned, false, false, false, false, 4, false},
+    {"STRXui",    AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::StoreImmUnsigned, true,  false, false, false, 8, false},
+    {"LDRWl",     AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, false},
+    {"LDRXl",     AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, false},
+    {"LDRSWl",    AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, false},
+    {"LDRSl",     AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, true},
+    {"LDRDl",     AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, true},
+    {"LDRQl",     AArch64InsnGroup::LoadStoreAtomic, AArch64OpcodeKind::LoadLiteral,      false, false, false, false, 0, false, true},
+}};
+
+constexpr std::array<OpcodePropertyRule, 8> kPrefixOpcodeProperties = {{
+    {"BRAA",      AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectBranch, true},
+    {"BRAB",      AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectBranch, true},
+    {"BLRAA",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectCall,   true},
+    {"BLRAB",     AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::IndirectCall,   true},
+    {"MSRpstate", AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Msr},
+    {"PAC",       AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Hint},
+    {"AUT",       AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Hint},
+    {"XPAC",      AArch64InsnGroup::BranchSystem, AArch64OpcodeKind::Hint},
+}};
+
+const OpcodePropertyRule *lookupOpcodeProperty(std::string_view name) {
+    for (const auto &r : kExactOpcodeProperties) {
+        if (r.name == name) return &r;
+    }
+    for (const auto &r : kExtraExactOpcodeProperties) {
+        if (r.name == name) return &r;
+    }
+    for (const auto &r : kPrefixOpcodeProperties) {
+        if (startsWith(name, r.name)) return &r;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 unsigned DecodedAArch64Insn::operandRegIndex(unsigned op_idx) const {
@@ -189,165 +332,16 @@ void AArch64MCDecoder::buildOpcodeTable() {
         const llvm::MCInstrDesc &desc = mii_->get(opc);
         OpcodeMeta meta{};
 
-        // Control-flow & system instructions
-        if (name == "B") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::BranchUncond;
-        } else if (name == "BL") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::BranchLink;
-        } else if (name == "Bcc") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::BranchCond;
-        } else if (name == "CBZW" || name == "CBZX" || name == "CBNZW" || name == "CBNZX") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::CompareBranch;
-            meta.is_64bit = endsWith(name, "X");
-            meta.is_non_zero_branch = startsWith(name, "CBNZ");
-        } else if (name == "TBZW" || name == "TBZX" || name == "TBNZW" || name == "TBNZX") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::TestBranch;
-            meta.is_64bit = endsWith(name, "X");
-            meta.is_non_zero_branch = startsWith(name, "TBNZ");
-        } else if (name == "BR" || startsWith(name, "BRAA") || startsWith(name, "BRAB")) {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::IndirectBranch;
-            meta.is_64bit = true;
-        } else if (name == "BLR" || startsWith(name, "BLRAA") || startsWith(name, "BLRAB")) {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::IndirectCall;
-            meta.is_64bit = true;
-        } else if (name == "RET" || name == "RETAA" || name == "RETAB") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Return;
-            meta.is_64bit = true;
-        } else if (name == "MRS") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Mrs;
-            meta.is_64bit = true;
-        } else if (name == "MSR" || startsWith(name, "MSRpstate")) {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Msr;
-        } else if (name == "HINT" || name == "NOP" || startsWith(name, "PAC") ||
-                   startsWith(name, "AUT") || startsWith(name, "XPAC")) {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Hint;
-        } else if (name == "DMB" || name == "DSB" || name == "ISB" || name == "CLREX") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Barrier;
-        } else if (name == "SVC") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Svc;
-        } else if (name == "BRK" || name == "HLT") {
-            meta.group = AArch64InsnGroup::BranchSystem;
-            meta.kind = AArch64OpcodeKind::Brk;
-        }
-        // Data processing — immediate
-        else if (name == "ADRP") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::Adrp;
-            meta.is_64bit = true;
-        } else if (name == "ADR") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::Adr;
-            meta.is_64bit = true;
-        } else if (name == "ADDXri" || name == "ADDWri" || name == "ADDSXri" || name == "ADDSWri" ||
-                   name == "SUBXri" || name == "SUBWri" || name == "SUBSXri" || name == "SUBSWri") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::AddSubImm;
-            meta.is_64bit = (name.find('X') != std::string_view::npos);
-            meta.is_sub = startsWith(name, "SUB");
-            meta.sets_flags = (name.find("S") != std::string_view::npos && (startsWith(name, "ADDS") || startsWith(name, "SUBS")));
-        } else if (name == "ANDXri" || name == "ANDWri" || name == "ANDSXri" || name == "ANDSWri" ||
-                   name == "ORRXri" || name == "ORRWri" || name == "EORXri" || name == "EORWri") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::LogicalImm;
-            meta.is_64bit = (name.find('X') != std::string_view::npos);
-            meta.sets_flags = startsWith(name, "ANDS");
-        } else if (name == "MOVZXi" || name == "MOVZWi" || name == "MOVNXi" || name == "MOVNWi" ||
-                   name == "MOVKXi" || name == "MOVKWi") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::MoveWide;
-            meta.is_64bit = (name.find('X') != std::string_view::npos);
-        } else if (name == "SBFMXri" || name == "SBFMWri" || name == "BFMXri" || name == "BFMWri" ||
-                   name == "UBFMXri" || name == "UBFMWri") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::Bitfield;
-            meta.is_64bit = (name.find('X') != std::string_view::npos);
-        } else if (name == "EXTRXrri" || name == "EXTRWrri") {
-            meta.group = AArch64InsnGroup::DataProcImm;
-            meta.kind = AArch64OpcodeKind::Extract;
-            meta.is_64bit = (name.find('X') != std::string_view::npos);
-        }
-        // Specific load/store opcodes used by jump-table / PLT / ctx-offset analysis
-        else if (name == "LDRBBroX" || name == "LDRBBroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 1;
-        } else if (name == "LDRSBWroX" || name == "LDRSBWroW" || name == "LDRSBXroX" || name == "LDRSBXroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 1;
-            meta.is_signed_load = true;
-            meta.is_64bit = (name.find("SBX") != std::string_view::npos);
-        } else if (name == "LDRHHroX" || name == "LDRHHroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 2;
-        } else if (name == "LDRSHWroX" || name == "LDRSHWroW" || name == "LDRSHXroX" || name == "LDRSHXroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 2;
-            meta.is_signed_load = true;
-            meta.is_64bit = (name.find("SHX") != std::string_view::npos);
-        } else if (name == "LDRWroX" || name == "LDRWroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 4;
-        } else if (name == "LDRSWroX" || name == "LDRSWroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 4;
-            meta.is_signed_load = true;
-            meta.is_64bit = true;
-        } else if (name == "LDRXroX" || name == "LDRXroW") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadRegOffset;
-            meta.mem_access_bytes = 8;
-            meta.is_64bit = true;
-        } else if (name == "LDRBBui" || name == "LDRSBWui" || name == "LDRSBXui") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadImmUnsigned;
-            meta.mem_access_bytes = 1;
-            meta.is_signed_load = startsWith(name, "LDRSB");
-            meta.is_64bit = endsWith(name, "Xui");
-        } else if (name == "LDRHHui" || name == "LDRSHWui" || name == "LDRSHXui") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadImmUnsigned;
-            meta.mem_access_bytes = 2;
-            meta.is_signed_load = startsWith(name, "LDRSH");
-            meta.is_64bit = endsWith(name, "Xui");
-        } else if (name == "LDRWui" || name == "LDRSWui") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadImmUnsigned;
-            meta.mem_access_bytes = 4;
-            meta.is_signed_load = (name == "LDRSWui");
-            meta.is_64bit = (name == "LDRSWui");
-        } else if (name == "LDRXui") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadImmUnsigned;
-            meta.mem_access_bytes = 8;
-            meta.is_64bit = true;
-        } else if (name == "STRBBui" || name == "STRHHui" || name == "STRWui" || name == "STRXui") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::StoreImmUnsigned;
-            meta.mem_access_bytes = (name == "STRBBui") ? 1 : (name == "STRHHui") ? 2 : (name == "STRWui") ? 4 : 8;
-            meta.is_64bit = (name == "STRXui");
-        } else if (name == "LDRWl" || name == "LDRXl" || name == "LDRSWl" ||
-                   name == "LDRSl" || name == "LDRDl" || name == "LDRQl") {
-            meta.group = AArch64InsnGroup::LoadStoreAtomic;
-            meta.kind = AArch64OpcodeKind::LoadLiteral;
-            meta.uses_vec_or_fp = (name == "LDRSl" || name == "LDRDl" || name == "LDRQl");
+        if (const OpcodePropertyRule *rule = lookupOpcodeProperty(name)) {
+            meta.group = rule->group;
+            meta.kind = rule->kind;
+            meta.is_64bit = rule->is_64bit;
+            meta.is_sub = rule->is_sub;
+            meta.sets_flags = rule->sets_flags;
+            meta.is_non_zero_branch = rule->is_non_zero_branch;
+            meta.mem_access_bytes = rule->mem_access_bytes;
+            meta.is_signed_load = rule->is_signed_load;
+            meta.uses_vec_or_fp = rule->uses_vec_or_fp;
         }
         // Fallback group classification from MCInstrDesc properties
         else if (desc.mayLoad() || desc.mayStore() ||
@@ -596,40 +590,25 @@ bool parseVecShapeFromOpcode(std::string_view name, uint8_t &esize, uint8_t &lan
 
 } // namespace
 
-void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t insn) const {
-    // Baseline register indices decoded from standard AArch64 bit slots, refined below
-    // from LLVM MCInst operands wherever LLVM provides authoritative structured operands.
-    out.rd = static_cast<uint8_t>(insn & 0x1FU);
-    out.rn = static_cast<uint8_t>((insn >> 5) & 0x1FU);
-    out.rm = static_cast<uint8_t>((insn >> 16) & 0x1FU);
-    out.ra = static_cast<uint8_t>((insn >> 10) & 0x1FU);
-    out.rt2 = static_cast<uint8_t>((insn >> 10) & 0x1FU);
-    const bool sf = ((insn >> 31) & 1U) != 0U;
-    if (out.kind == AArch64OpcodeKind::Other) {
-        out.is_64bit = sf;
-    }
+namespace {
 
+void populateDataProcImm(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
+    (void)insn;
     const std::string_view name = out.opcode_name;
-    const unsigned op0 = (insn >> 25) & 0xFU;
-
-    // -------------------------------------------------------------------------
-    // 1. Data Processing -- Immediate
-    // -------------------------------------------------------------------------
-    if (out.group == AArch64InsnGroup::DataProcImm || (op0 & 0xEU) == 0x8U) {
-        out.group = AArch64InsnGroup::DataProcImm;
-        if (out.kind == AArch64OpcodeKind::Adrp || out.kind == AArch64OpcodeKind::Adr) {
+    out.group = AArch64InsnGroup::DataProcImm;
+    switch (out.kind) {
+        case AArch64OpcodeKind::Adrp:
+        case AArch64OpcodeKind::Adr:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.is_64bit = true;
             out.imm = static_cast<int64_t>(out.kind == AArch64OpcodeKind::Adrp ? out.adrpTargetRva() : out.adrTargetRva());
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::AddSubImm) {
+        case AArch64OpcodeKind::AddSubImm:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.rn = static_cast<uint8_t>(out.operandRegIndex(1));
             out.imm = static_cast<int64_t>(out.addSubImmValue());
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::MoveWide) {
+        case AArch64OpcodeKind::MoveWide: {
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.is_64bit = sf;
             // MOVZ/MOVN: [Rd, imm16, shift]; MOVK: [Rd, Rd_tied, imm16, shift]
@@ -639,7 +618,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.shift_amount = static_cast<uint8_t>(out.operandImm(is_movk ? 3U : 2U));
             return;
         }
-        if (out.kind == AArch64OpcodeKind::LogicalImm) {
+        case AArch64OpcodeKind::LogicalImm: {
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.rn = static_cast<uint8_t>(out.operandRegIndex(1));
             out.is_64bit = sf;
@@ -658,7 +637,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.tmask = tmask;
             return;
         }
-        if (out.kind == AArch64OpcodeKind::Bitfield) {
+        case AArch64OpcodeKind::Bitfield: {
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             const bool is_bfm = startsWith(name, "BFM");
             out.rn = static_cast<uint8_t>(out.operandRegIndex(is_bfm ? 2U : 1U));
@@ -675,89 +654,78 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.tmask = tmask;
             return;
         }
-        if (out.kind == AArch64OpcodeKind::Extract) {
+        case AArch64OpcodeKind::Extract:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.rn = static_cast<uint8_t>(out.operandRegIndex(1));
             out.rm = static_cast<uint8_t>(out.operandRegIndex(2));
             out.is_64bit = sf;
             out.shift_amount = static_cast<uint8_t>(out.operandImm(3));
             return;
-        }
-        return;
+        default:
+            return;
     }
+}
 
-    // -------------------------------------------------------------------------
-    // 2. Branches & System Instructions
-    // -------------------------------------------------------------------------
-    if (out.group == AArch64InsnGroup::BranchSystem || (op0 & 0xEU) == 0xAU) {
-        out.group = AArch64InsnGroup::BranchSystem;
-        if (out.kind == AArch64OpcodeKind::BranchCond) {
+void populateBranchSystem(DecodedAArch64Insn &out, uint32_t insn) {
+    const std::string_view name = out.opcode_name;
+    out.group = AArch64InsnGroup::BranchSystem;
+    switch (out.kind) {
+        case AArch64OpcodeKind::BranchCond:
             out.cond = static_cast<uint8_t>(out.branchCondCode());
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::CompareBranch) {
+        case AArch64OpcodeKind::CompareBranch:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::TestBranch) {
+        case AArch64OpcodeKind::TestBranch:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.shift_amount = static_cast<uint8_t>(out.testBranchBit());
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::IndirectBranch || out.kind == AArch64OpcodeKind::IndirectCall) {
+        case AArch64OpcodeKind::IndirectBranch:
+        case AArch64OpcodeKind::IndirectCall:
             out.rn = static_cast<uint8_t>(out.operandRegIndex(0));
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::Return) {
+        case AArch64OpcodeKind::Return:
             out.is_retaa = (name == "RETAA" || name == "RETAB");
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::Mrs) {
+        case AArch64OpcodeKind::Mrs:
             out.rd = static_cast<uint8_t>(out.operandRegIndex(0));
             out.sys_reg = static_cast<uint32_t>(out.operandImm(1));
             return;
-        }
-        if (out.kind == AArch64OpcodeKind::Msr) {
+        case AArch64OpcodeKind::Msr:
             out.sys_reg = static_cast<uint32_t>(out.operandImm(0));
             out.rd = static_cast<uint8_t>(out.operandRegIndex(1));
             return;
-        }
-        if (insn == 0xD50B7420U || (insn & 0xFFFFFFE0U) == 0xD50B7420U) {
-            out.kind = AArch64OpcodeKind::DcZva;
-            out.rd = static_cast<uint8_t>(insn & 0x1FU);
-            return;
-        }
-        if (out.kind == AArch64OpcodeKind::Hint || name == "PACIASP" || name == "AUTIASP" ||
-            name == "PACIBSP" || name == "AUTIBSP" || name == "BTI" ||
-            (insn & 0xFFFFF01FU) == 0xD503201FU) {
-            out.kind = AArch64OpcodeKind::Hint;
-            const unsigned imm7 = (insn >> 5) & 0x7FU;
-            out.imm = static_cast<int64_t>(imm7);
-            out.is_pac_bti_hint = (imm7 == 0x19U || imm7 == 0x1BU || imm7 == 0x1DU || imm7 == 0x1FU ||
-                                   imm7 == 0x20U || imm7 == 0x22U || imm7 == 0x24U || imm7 == 0x26U);
-            return;
-        }
-        if (out.kind == AArch64OpcodeKind::Barrier || name == "CLREX") {
-            out.kind = AArch64OpcodeKind::Barrier;
-            out.barrier_opt = static_cast<uint8_t>((out.raw_word >> 8) & 0xFU);
-            if (name == "CLREX") {
-                out.sub_op = 2U;
-            } else if (name == "ISB") {
-                out.sub_op = 1U;
-            } else if (name == "DSB") {
-                out.sub_op = 3U;
-            } else {
-                out.sub_op = 0U; // DMB
-            }
-            return;
-        }
+        default:
+            break;
+    }
+    if (insn == 0xD50B7420U || (insn & 0xFFFFFFE0U) == 0xD50B7420U) {
+        out.kind = AArch64OpcodeKind::DcZva;
+        out.rd = static_cast<uint8_t>(insn & 0x1FU);
         return;
     }
+    if (out.kind == AArch64OpcodeKind::Hint || name == "PACIASP" || name == "AUTIASP" ||
+        name == "PACIBSP" || name == "AUTIBSP" || name == "BTI" ||
+        (insn & 0xFFFFF01FU) == 0xD503201FU) {
+        out.kind = AArch64OpcodeKind::Hint;
+        const unsigned imm7 = (insn >> 5) & 0x7FU;
+        out.imm = static_cast<int64_t>(imm7);
+        out.is_pac_bti_hint = (imm7 == 0x19U || imm7 == 0x1BU || imm7 == 0x1DU || imm7 == 0x1FU ||
+                               imm7 == 0x20U || imm7 == 0x22U || imm7 == 0x24U || imm7 == 0x26U);
+        return;
+    }
+    if (out.kind == AArch64OpcodeKind::Barrier || name == "CLREX") {
+        out.kind = AArch64OpcodeKind::Barrier;
+        out.barrier_opt = static_cast<uint8_t>((out.raw_word >> 8) & 0xFU);
+        out.sub_op = (name == "CLREX") ? 2U : (name == "ISB") ? 1U : (name == "DSB") ? 3U : 0U;
+        return;
+    }
+}
 
-    // -------------------------------------------------------------------------
-    // 3. Loads, Stores & Atomics
-    // -------------------------------------------------------------------------
-    if (out.group == AArch64InsnGroup::LoadStoreAtomic || (op0 & 0x5U) == 0x4U) {
+void populateLoadStoreAtomic(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
+    (void)sf;
+    const std::string_view name = out.opcode_name;
+    (void)name;
+
         out.group = AArch64InsnGroup::LoadStoreAtomic;
         const unsigned size = (insn >> 30) & 3U;
         const unsigned vr = (insn >> 26) & 1U;
@@ -935,24 +903,23 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             return;
         }
         return;
-    }
+    
+}
 
-    // -------------------------------------------------------------------------
-    // 4. Data Processing -- Register
-    // -------------------------------------------------------------------------
-    if (out.group == AArch64InsnGroup::DataProcReg || (op0 & 0x7U) == 0x5U) {
-        out.group = AArch64InsnGroup::DataProcReg;
-        out.is_64bit = sf;
-        const unsigned op1 = (insn >> 28) & 1U;
-        const unsigned op2 = (insn >> 21) & 0xFU;
-        if (op1 == 0U && (op2 & 8U) == 0U) {
+void populateDataProcReg(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
+    out.group = AArch64InsnGroup::DataProcReg;
+    out.is_64bit = sf;
+    const unsigned op1 = (insn >> 28) & 1U;
+    const unsigned op2 = (insn >> 21) & 0xFU;
+    if (op1 == 0U) {
+        if ((op2 & 8U) == 0U) {
             out.kind = AArch64OpcodeKind::LogicalShift;
             out.sub_op = static_cast<uint8_t>((insn >> 29) & 3U); // 0=AND, 1=ORR, 2=EOR, 3=ANDS
             out.sets_flags = (out.sub_op == 3U);
             out.invert_rhs = (((insn >> 21) & 1U) != 0U);
             out.shift_type = static_cast<uint8_t>((insn >> 22) & 3U);
             out.shift_amount = static_cast<uint8_t>((insn >> 10) & 0x3FU);
-        } else if (op1 == 0U && (op2 & 8U) == 8U) {
+        } else {
             out.is_sub = (((insn >> 30) & 1U) != 0U);
             out.sets_flags = (((insn >> 29) & 1U) != 0U);
             if (((insn >> 21) & 1U) == 0U) {
@@ -964,39 +931,51 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
                 out.extend_type = static_cast<uint8_t>((insn >> 13) & 7U);
                 out.shift_amount = static_cast<uint8_t>((insn >> 10) & 7U);
             }
-        } else if (op1 == 1U && op2 == 0U) {
+        }
+        return;
+    }
+    if ((op2 & 8U) == 8U) {
+        out.kind = AArch64OpcodeKind::Dp3Src;
+        out.sub_op = static_cast<uint8_t>((insn >> 21) & 7U);  // op31
+        out.sub_op2 = static_cast<uint8_t>((insn >> 29) & 3U); // op54
+        out.is_sub = (((insn >> 15) & 1U) != 0U);              // o0
+        return;
+    }
+    switch (op2) {
+        case 0U:
             out.kind = AArch64OpcodeKind::AddSubCarry;
             out.is_sub = (((insn >> 30) & 1U) != 0U);
             out.sets_flags = (((insn >> 29) & 1U) != 0U);
-        } else if (op1 == 1U && op2 == 2U) {
+            return;
+        case 2U:
             out.kind = AArch64OpcodeKind::CondCompare;
             out.is_sub = (((insn >> 30) & 1U) != 0U);
             out.cond = static_cast<uint8_t>((insn >> 12) & 0xFU);
             out.is_imm_rhs = (((insn >> 11) & 1U) != 0U);
-            out.imm = out.rm; // imm5 shares rm slot when is_imm_rhs
+            out.imm = out.rm;       // imm5 shares rm slot when is_imm_rhs
             out.imm2 = insn & 0xFU; // nzcv
-        } else if (op1 == 1U && op2 == 4U) {
+            return;
+        case 4U:
             out.kind = AArch64OpcodeKind::CondSelect;
             out.invert_rhs = (((insn >> 30) & 1U) != 0U);
             out.sub_op = static_cast<uint8_t>((insn >> 10) & 1U); // o2 (inc)
             out.cond = static_cast<uint8_t>((insn >> 12) & 0xFU);
-        } else if (op1 == 1U && op2 == 6U) {
+            return;
+        case 6U: {
             const bool is_1src = (((insn >> 30) & 1U) != 0U);
             out.sub_op = static_cast<uint8_t>((insn >> 10) & 0x3FU);
             out.kind = is_1src ? AArch64OpcodeKind::Dp1Src : AArch64OpcodeKind::Dp2Src;
-        } else if (op1 == 1U && (op2 & 8U) == 8U) {
-            out.kind = AArch64OpcodeKind::Dp3Src;
-            out.sub_op = static_cast<uint8_t>((insn >> 21) & 7U);  // op31 (0=madd, 1=smaddl, 2=smulh, 5=umaddl, 6=umulh)
-            out.sub_op2 = static_cast<uint8_t>((insn >> 29) & 3U); // op54
-            out.is_sub = (((insn >> 15) & 1U) != 0U);              // o0
+            return;
         }
-        return;
+        default:
+            return;
     }
+}
 
-    // -------------------------------------------------------------------------
-    // 5. Scalar FP, AdvSIMD & Crypto
-    // -------------------------------------------------------------------------
-    if (out.group == AArch64InsnGroup::FpSimd || (op0 & 0x7U) == 0x7U) {
+void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
+    const std::string_view name = out.opcode_name;
+    (void)sf;
+
         out.group = AArch64InsnGroup::FpSimd;
         out.uses_vec_or_fp = true;
         out.vec_q = (((insn >> 30) & 1U) != 0U);
@@ -1239,6 +1218,52 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.vec_lanes = out.vec_q ? 16U : 8U;
             return;
         }
+    
+}
+
+AArch64InsnGroup resolveEffectiveGroup(AArch64InsnGroup group, unsigned op0) {
+    if (group == AArch64InsnGroup::DataProcImm || (op0 & 0xEU) == 0x8U) return AArch64InsnGroup::DataProcImm;
+    if (group == AArch64InsnGroup::BranchSystem || (op0 & 0xEU) == 0xAU) return AArch64InsnGroup::BranchSystem;
+    if (group == AArch64InsnGroup::LoadStoreAtomic || (op0 & 0x5U) == 0x4U) return AArch64InsnGroup::LoadStoreAtomic;
+    if (group == AArch64InsnGroup::DataProcReg || (op0 & 0x7U) == 0x5U) return AArch64InsnGroup::DataProcReg;
+    if (group == AArch64InsnGroup::FpSimd || (op0 & 0x7U) == 0x7U) return AArch64InsnGroup::FpSimd;
+    return group;
+}
+
+} // namespace
+
+void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t insn) const {
+    // Baseline register indices decoded from standard AArch64 bit slots, refined
+    // by each group decoder wherever LLVM MCInst provides authoritative operands.
+    out.rd = static_cast<uint8_t>(insn & 0x1FU);
+    out.rn = static_cast<uint8_t>((insn >> 5) & 0x1FU);
+    out.rm = static_cast<uint8_t>((insn >> 16) & 0x1FU);
+    out.ra = static_cast<uint8_t>((insn >> 10) & 0x1FU);
+    out.rt2 = static_cast<uint8_t>((insn >> 10) & 0x1FU);
+    const bool sf = ((insn >> 31) & 1U) != 0U;
+    if (out.kind == AArch64OpcodeKind::Other) {
+        out.is_64bit = sf;
+    }
+
+    const unsigned op0 = (insn >> 25) & 0xFU;
+    switch (resolveEffectiveGroup(out.group, op0)) {
+        case AArch64InsnGroup::DataProcImm:
+            populateDataProcImm(out, insn, sf);
+            return;
+        case AArch64InsnGroup::BranchSystem:
+            populateBranchSystem(out, insn);
+            return;
+        case AArch64InsnGroup::LoadStoreAtomic:
+            populateLoadStoreAtomic(out, insn, sf);
+            return;
+        case AArch64InsnGroup::DataProcReg:
+            populateDataProcReg(out, insn, sf);
+            return;
+        case AArch64InsnGroup::FpSimd:
+            populateFpSimd(out, insn, sf);
+            return;
+        default:
+            return;
     }
 }
 
