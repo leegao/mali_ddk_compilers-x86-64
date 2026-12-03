@@ -65,7 +65,7 @@ def generate_header():
     lines.append("#include <cstddef>")
     lines.append("#include <cstdint>")
     lines.append("")
-    lines.append("namespace ultrs::aarch64 {")
+    lines.append("namespace mali_bionic::lifter {")
     lines.append("")
     lines.append("constexpr size_t MAX_ARCH_REGS = 96;")
     lines.append("using RegSet = std::bitset<MAX_ARCH_REGS>;")
@@ -171,7 +171,7 @@ def generate_header():
     lines.append("    constexpr bool is_ret_reg(int r) { return (r >= 0 && r <= 7) || (r >= 64 && r <= 71); }")
     lines.append("")
     lines.append("} // namespace abi")
-    lines.append("} // namespace ultrs::aarch64")
+    lines.append("} // namespace mali_bionic::lifter\n\nnamespace ultrs {\nnamespace aarch64 = ::mali_bionic::lifter;\n} // namespace ultrs")
     lines.append("")
 
     output_str = "\n".join(lines)

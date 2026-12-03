@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ultrs::aarch64 {
+namespace mali_bionic::lifter {
 
 constexpr size_t MAX_ARCH_REGS = 96;
 using RegSet = std::bitset<MAX_ARCH_REGS>;
@@ -187,4 +187,8 @@ namespace abi {
     constexpr bool is_ret_reg(int r) { return (r >= 0 && r <= 7) || (r >= 64 && r <= 71); }
 
 } // namespace abi
-} // namespace ultrs::aarch64
+} // namespace mali_bionic::lifter
+
+namespace ultrs {
+namespace aarch64 = ::mali_bionic::lifter;
+} // namespace ultrs

@@ -14,7 +14,9 @@
 #include "plt_dispatch_registry.hpp"
 #include "runtime_config.hpp"
 #include "bionic_stub_dsl.hpp"
-#include "lifting/elf_callgraph.h"
+#include "lifting/elf_callgraph.hpp"
+#include "ddk_vulkan_icd_plugin.h"
+#include "mali_domain_entry_discovery.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
 #include "trace/trace_classifier.h"
 #include "trace/trace_emitters.h"
@@ -578,7 +580,9 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
         }
     }
 
+    mali_bionic::DdkVulkanIcdLifterPlugin vk_discovery_plugin(mali_bionic::DdkVulkanIcdLifterPlugin::Options{});
     mali_bionic::ELF64LoaderAndCallGraphPass loader;
+    loader.domain_plugin = &vk_discovery_plugin;
     if (!loader.loadAndPrepareOnly(ddk_so_path, kGuestImageBase, false)) {
         if (out_res) *out_res = res;
         return -1;

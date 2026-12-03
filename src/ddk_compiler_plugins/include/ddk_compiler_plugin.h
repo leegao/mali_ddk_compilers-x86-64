@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "lifting/foreign_function_registry.h"
-#include "lifting/lifter_plugin.h"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/lifter_plugin.hpp"
 
 namespace mali_bionic {
 
@@ -18,6 +18,7 @@ namespace mali_bionic {
  */
 class DdkCompilerLifterPlugin final : public AArch64LifterPlugin {
 public:
+    void discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const override;
     struct Options {
         bool stub_kbase_uapi = true;
         bool enable_cmpbe_pass_hooks = false;

@@ -1,10 +1,10 @@
-#include "lifting/pic_jump_table.h"
+#include "lifting/pic_jump_table.hpp"
 
 #include <algorithm>
 #include <set>
 #include <tuple>
 
-#include "lifting/aarch64_mc_decoder.h"
+#include "lifting/aarch64_mc_decoder.hpp"
 
 namespace mali_bionic {
 

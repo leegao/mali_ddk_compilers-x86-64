@@ -7,11 +7,10 @@
 //     guest stack-pointer alignment annotations.
 #pragma once
 
-#include "llvm_ir.hpp"
+#include "ir/lifted_ir.hpp"
 
-namespace ultrs::passes {
+namespace mali_bionic::lifter {
 
-using namespace ultrs::llvm_ir;
 
 enum class LoweringMode {
     UserspaceBionicSo = 0,
@@ -42,4 +41,8 @@ private:
     bool enabled_;
 };
 
-} // namespace ultrs::passes
+} // namespace mali_bionic::lifter
+
+namespace ultrs {
+namespace passes = ::mali_bionic::lifter;
+} // namespace ultrs

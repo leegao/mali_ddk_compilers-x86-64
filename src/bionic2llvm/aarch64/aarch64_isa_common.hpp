@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace ultrs::aarch64_isa {
+namespace mali_bionic::lifter::isa {
 
 inline constexpr uint32_t bits(uint32_t w, unsigned lo, unsigned n) {
     return (w >> lo) & ((1u << n) - 1u);
@@ -307,4 +307,8 @@ inline constexpr ControlFlowHint decodeControlFlowHint(uint32_t w, uint64_t pc) 
     return h;
 }
 
-} // namespace ultrs::aarch64_isa
+} // namespace mali_bionic::lifter::isa
+
+namespace ultrs {
+namespace aarch64_isa = ::mali_bionic::lifter::isa;
+} // namespace ultrs

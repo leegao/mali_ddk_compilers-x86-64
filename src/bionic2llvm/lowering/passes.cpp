@@ -2,7 +2,7 @@
 
 #include "lowering/passes.hpp"
 
-namespace ultrs::passes {
+namespace mali_bionic::lifter {
 
 bool AArch64SysBarrierLoweringPass::run(Module& M) {
     if (mode_ == LoweringMode::KernelModuleKo || !M.needs_noalias_md) {
@@ -24,4 +24,4 @@ bool AArch64SysBarrierLoweringPass::run(Module& M) {
     return changed;
 }
 
-} // namespace ultrs::passes
+} // namespace mali_bionic::lifter

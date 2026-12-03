@@ -1,4 +1,4 @@
-#include "lifting/wrapper_emitter.h"
+#include "lifting/wrapper_emitter.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -9,11 +9,11 @@ namespace mali_bionic {
 
 namespace {
 
-using IRValue = ultrs::llvm_ir::Value;
-using IROpTag = ultrs::llvm_ir::OpTag;
-using IRBuilder = ultrs::llvm_ir::IRBuilder;
-using IRFunction = ultrs::llvm_ir::Function;
-using IRBasicBlock = ultrs::llvm_ir::BasicBlock;
+using IRValue = mali_bionic::lifter::Value;
+using IROpTag = mali_bionic::lifter::OpTag;
+using IRBuilder = mali_bionic::lifter::IRBuilder;
+using IRFunction = mali_bionic::lifter::Function;
+using IRBasicBlock = mali_bionic::lifter::BasicBlock;
 
 std::string hex8(uint64_t v) {
     char buf[32];
@@ -23,7 +23,7 @@ std::string hex8(uint64_t v) {
 
 } // namespace
 
-void emitAotWrapper(ultrs::llvm_ir::Module &M,
+void emitAotWrapper(mali_bionic::lifter::Module &M,
                     const LifterConfig &cfg,
                     const std::set<uint64_t> &func_set,
                     const std::string &wname,
@@ -41,7 +41,7 @@ void emitAotWrapper(ultrs::llvm_ir::Module &M,
     wb.CreateRetVoid(rva);
 }
 
-void buildWrappersAndRuntime(ultrs::llvm_ir::Module &M,
+void buildWrappersAndRuntime(mali_bionic::lifter::Module &M,
                              const ELF64LoaderAndCallGraphPass &loader,
                              const LifterConfig &cfg,
                              const std::set<uint64_t> &func_set) {

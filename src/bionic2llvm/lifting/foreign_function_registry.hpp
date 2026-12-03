@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "lifting/lifter_config.h"
+#include "lifting/lifter_config.hpp"
 
 namespace mali_bionic {
 

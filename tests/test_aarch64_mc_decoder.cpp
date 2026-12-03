@@ -1,4 +1,4 @@
-#include "lifting/aarch64_mc_decoder.h"
+#include "lifting/aarch64_mc_decoder.hpp"
 #include "aarch64/abi_aapcs64.hpp"
 
 #include <cassert>

@@ -41,7 +41,7 @@ __attribute__((weak)) unsigned long long __isoc23_strtoull(const char* nptr, cha
 }
 #endif
 
-namespace ultrs::llvm_backend {
+namespace mali_bionic::lifter {
 
 std::string default_host_triple() {
 #if defined(__aarch64__)
@@ -252,4 +252,4 @@ std::string LibLLVM::disassemble_aarch64_function(const std::string& fn_name,
     return os.str();
 }
 
-} // namespace ultrs::llvm_backend
+} // namespace mali_bionic::lifter

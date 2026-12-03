@@ -1,4 +1,5 @@
 #include "ddk_compiler_plugin.h"
+#include "mali_domain_entry_discovery.hpp"
 
 #include <utility>
 
@@ -47,6 +48,11 @@ std::vector<std::string> DdkCompilerLifterPlugin::compilerSeedSymbols() {
 
 std::string DdkCompilerLifterPlugin::ctxMallocProbeSymbol() {
     return "cmpbe_v2_deserialize_MBS2_to_C";
+}
+
+
+void DdkCompilerLifterPlugin::discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const {
+    discoverMaliVulkanAndKbaseEntries(loader);
 }
 
 } // namespace mali_bionic

@@ -1,4 +1,4 @@
-#include "lifting/aarch64_mc_decoder.h"
+#include "lifting/aarch64_mc_decoder.hpp"
 #include "aarch64/abi_aapcs64.hpp"
 #include "aarch64/aarch64_isa_common.hpp"
 
@@ -483,7 +483,7 @@ DecodedAArch64Insn AArch64MCDecoder::decode(uint64_t pc, uint32_t word) const {
 
     // AAPCS64 call instructions (BL / BLR) clobber caller-saved GPRs X0..X18 and LR (X30).
     if (out.is_call) {
-        out.gpr_def_mask |= ultrs::aarch64::abi::kCallerSavedAllGprMask;
+        out.gpr_def_mask |= mali_bionic::lifter::abi::kCallerSavedAllGprMask;
     }
 
     // Refine FP/SIMD group when a non-memory, non-branch instruction touches vector/FP registers.
@@ -652,7 +652,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.bitfield_r = static_cast<uint8_t>(immr);
             out.bitfield_s = static_cast<uint8_t>(imms);
             uint64_t wmask = 0, tmask = 0;
-            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, true, wmask, tmask);
+            mali_bionic::lifter::isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, true, wmask, tmask);
             out.bitmask = wmask;
             out.wmask = wmask;
             out.tmask = tmask;
@@ -670,7 +670,7 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             out.bitfield_r = static_cast<uint8_t>(immr);
             out.bitfield_s = static_cast<uint8_t>(imms);
             uint64_t wmask = 0, tmask = 0;
-            ultrs::aarch64_isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, false, wmask, tmask);
+            mali_bionic::lifter::isa::decode_bit_masks(N, imms, immr, sf ? 64U : 32U, false, wmask, tmask);
             out.wmask = wmask;
             out.tmask = tmask;
             return;
@@ -764,8 +764,8 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
         const unsigned opc = (insn >> 22) & 3U;
 
         // ARMv8.1 LSE CAS
-        ultrs::aarch64_isa::CasInsn cas_info;
-        if (vr == 0 && ultrs::aarch64_isa::decode_cas(insn, cas_info)) {
+        mali_bionic::lifter::isa::CasInsn cas_info;
+        if (vr == 0 && mali_bionic::lifter::isa::decode_cas(insn, cas_info)) {
             out.kind = AArch64OpcodeKind::AtomicCas;
             out.rd = static_cast<uint8_t>(cas_info.rt);
             out.rm = static_cast<uint8_t>(cas_info.rs);
@@ -777,8 +777,8 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             return;
         }
         // ARMv8.1 LSE Atomics (LDADD/LDCLR/LDEOR/LDSET/LDSMAX/LDSMIN/LDUMAX/LDUMIN/SWP)
-        ultrs::aarch64_isa::LseAtomicInsn lse_info;
-        if (vr == 0 && ultrs::aarch64_isa::decode_lse_atomic(insn, lse_info)) {
+        mali_bionic::lifter::isa::LseAtomicInsn lse_info;
+        if (vr == 0 && mali_bionic::lifter::isa::decode_lse_atomic(insn, lse_info)) {
             out.kind = AArch64OpcodeKind::AtomicLse;
             out.rd = static_cast<uint8_t>(lse_info.rt);
             out.rm = static_cast<uint8_t>(lse_info.rs);
@@ -792,8 +792,8 @@ void AArch64MCDecoder::populateDetailedFields(DecodedAArch64Insn &out, uint32_t 
             return;
         }
         // ARMv8.4 RCPC2 LDAPUR / STLUR
-        ultrs::aarch64_isa::RcpcUnscaledInsn rcpc_info;
-        if (vr == 0 && ultrs::aarch64_isa::decode_rcpc_unscaled(insn, rcpc_info)) {
+        mali_bionic::lifter::isa::RcpcUnscaledInsn rcpc_info;
+        if (vr == 0 && mali_bionic::lifter::isa::decode_rcpc_unscaled(insn, rcpc_info)) {
             out.kind = AArch64OpcodeKind::AtomicRcpc;
             out.rd = static_cast<uint8_t>(rcpc_info.rt);
             out.rn = static_cast<uint8_t>(rcpc_info.rn);

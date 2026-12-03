@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace ultrs::llvm_backend {
+namespace mali_bionic::lifter {
 
 struct BackendResult {
     bool ok = false;
@@ -61,4 +61,8 @@ private:
     std::string loaded_path_ = "static-llvm-21";
 };
 
-} // namespace ultrs::llvm_backend
+} // namespace mali_bionic::lifter
+
+namespace ultrs {
+namespace llvm_backend = ::mali_bionic::lifter;
+} // namespace ultrs

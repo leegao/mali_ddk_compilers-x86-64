@@ -1,38 +1,18 @@
-// bionic2llvm LLVM IR Infrastructure (src/bionic2llvm/llvm_ir.hpp)
-//
-// Thin API layer on top of LLVM 21 (`llvm::LLVMContext`, `llvm::Module`, `llvm::Function`,
-// `llvm::BasicBlock`, `llvm::Instruction`, `llvm::Value`, and `llvm::IRBuilder<llvm::NoFolder>`)
-// that preserves semantic AArch64-Horizon lifting metadata (`OpTag`, `guest_pc`, `insn_word`,
-// `arch_reg`, `cond_code`, `cmp_kind`) while constructing real LLVM IR objects via `llvm::IRBuilder`.
-#pragma once
+// Out-of-line LLVM IR AST & IRBuilder implementation.
+#include "ir/lifted_ir.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cinttypes>
-#include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <cstdlib>
-#include <fstream>
-#include <functional>
-#include <iomanip>
-#include <map>
-#include <memory>
-#include <optional>
-#include <set>
+#include <cstring>
 #include <sstream>
-#include <string>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "llvm/IR/ModuleSlotTracker.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/AsmParser/Parser.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -46,53 +26,54 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/NoFolder.h"
 #include "llvm/IR/Type.h"
-#include "llvm/IR/Verifier.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/AtomicOrdering.h"
-#include "llvm/Support/SourceMgr.h"
-#include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 
-namespace ultrs::llvm_ir {
+namespace mali_bionic::lifter {
 
-// Portable alias so callers outside this namespace can name the atomic ordering
-// enum without depending on the compat-layer namespace.
-using AtomicOrdering = llvm::AtomicOrdering;
+namespace {
 
-// -----------------------------------------------------------------------------
-// LLVM IR Types
-// -----------------------------------------------------------------------------
-enum class TypeKind {
-    Void,
-    Int1,
-    Int8,
-    Int16,
-    Int32,
-    Int64,
-    Int128,
-    Float,
-    Double,
-    Pointer,
-    Vec16xI8,
-    Vec8xI16,
-    Vec4xI32,
-    Vec2xI64,
-    Vec4xF32,
-    Vec2xF64,
-    Vec8xI8,
-    Vec4xI16,
-    Vec2xI32,
-    Vec2xF32,
-    Vec16xI1,
-    Vec8xI1,
-    Vec4xI1,
-    Vec2xI1,
-    Vec4xI8,
-    Vec2xI8,
-    Vec2xI16,
-};
+llvm::AtomicOrdering to_llvm_atomic_ordering(AtomicOrdering ord) {
+    switch (ord) {
+        case AtomicOrdering::NotAtomic:              return llvm::AtomicOrdering::NotAtomic;
+        case AtomicOrdering::Unordered:              return llvm::AtomicOrdering::Unordered;
+        case AtomicOrdering::Monotonic:              return llvm::AtomicOrdering::Monotonic;
+        case AtomicOrdering::Acquire:                return llvm::AtomicOrdering::Acquire;
+        case AtomicOrdering::Release:                return llvm::AtomicOrdering::Release;
+        case AtomicOrdering::AcquireRelease:         return llvm::AtomicOrdering::AcquireRelease;
+        case AtomicOrdering::SequentiallyConsistent: return llvm::AtomicOrdering::SequentiallyConsistent;
+    }
+    return llvm::AtomicOrdering::SequentiallyConsistent;
+}
 
-inline const char* type_str(TypeKind t) {
+llvm::CallInst::TailCallKind to_llvm_tail_call_kind(TailCallKind tck) {
+    switch (tck) {
+        case TailCallKind::None:     return llvm::CallInst::TCK_None;
+        case TailCallKind::Tail:     return llvm::CallInst::TCK_Tail;
+        case TailCallKind::MustTail: return llvm::CallInst::TCK_MustTail;
+        case TailCallKind::NoTail:   return llvm::CallInst::TCK_NoTail;
+    }
+    return llvm::CallInst::TCK_None;
+}
+
+llvm::CmpInst::Predicate parse_icmp_pred(const char* pred) {
+    if (std::strcmp(pred, "eq") == 0)  return llvm::CmpInst::ICMP_EQ;
+    if (std::strcmp(pred, "ne") == 0)  return llvm::CmpInst::ICMP_NE;
+    if (std::strcmp(pred, "ugt") == 0) return llvm::CmpInst::ICMP_UGT;
+    if (std::strcmp(pred, "uge") == 0) return llvm::CmpInst::ICMP_UGE;
+    if (std::strcmp(pred, "ult") == 0) return llvm::CmpInst::ICMP_ULT;
+    if (std::strcmp(pred, "ule") == 0) return llvm::CmpInst::ICMP_ULE;
+    if (std::strcmp(pred, "sgt") == 0) return llvm::CmpInst::ICMP_SGT;
+    if (std::strcmp(pred, "sge") == 0) return llvm::CmpInst::ICMP_SGE;
+    if (std::strcmp(pred, "slt") == 0) return llvm::CmpInst::ICMP_SLT;
+    if (std::strcmp(pred, "sle") == 0) return llvm::CmpInst::ICMP_SLE;
+    return llvm::CmpInst::ICMP_EQ;
+}
+
+} // namespace
+
+const char* type_str(TypeKind t) {
     switch (t) {
         case TypeKind::Void:     return "void";
         case TypeKind::Int1:     return "i1";
@@ -125,7 +106,8 @@ inline const char* type_str(TypeKind t) {
     return "i64";
 }
 
-inline llvm::Type* to_llvm_type(llvm::LLVMContext& ctx, TypeKind t) {
+
+llvm::Type* to_llvm_type(llvm::LLVMContext& ctx, TypeKind t) {
     switch (t) {
         case TypeKind::Void:     return llvm::Type::getVoidTy(ctx);
         case TypeKind::Int1:     return llvm::Type::getInt1Ty(ctx);
@@ -158,7 +140,8 @@ inline llvm::Type* to_llvm_type(llvm::LLVMContext& ctx, TypeKind t) {
     return llvm::Type::getInt64Ty(ctx);
 }
 
-inline unsigned vec_lane_count(TypeKind vt) {
+
+unsigned vec_lane_count(TypeKind vt) {
     switch (vt) {
         case TypeKind::Vec16xI8: return 16;
         case TypeKind::Vec8xI16: return 8;
@@ -181,7 +164,8 @@ inline unsigned vec_lane_count(TypeKind vt) {
     }
 }
 
-inline TypeKind int_type_for_bits(unsigned bits) {
+
+TypeKind int_type_for_bits(unsigned bits) {
     switch (bits) {
         case 1:   return TypeKind::Int1;
         case 8:   return TypeKind::Int8;
@@ -193,7 +177,8 @@ inline TypeKind int_type_for_bits(unsigned bits) {
     }
 }
 
-inline TypeKind vec_int_type(unsigned sz) {
+
+TypeKind vec_int_type(unsigned sz) {
     switch (sz) {
         case 0: return TypeKind::Vec16xI8;
         case 1: return TypeKind::Vec8xI16;
@@ -202,139 +187,41 @@ inline TypeKind vec_int_type(unsigned sz) {
     }
 }
 
-// Format a single llvm::Value/Instruction using LLVM's native AsmWriter
-inline std::string format_llvm_inst(const llvm::Value* v) {
-    std::string s;
-    llvm::raw_string_ostream os(s);
-    static thread_local llvm::ModuleSlotTracker null_mst(nullptr, false);
-    v->print(os, null_mst);
-    os.flush();
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
-        s.erase(s.begin());
-    }
-    return s;
-}
 
-inline std::string strip_ssa_pct(const std::string& name) {
+std::string strip_ssa_pct(const std::string& name) {
     if (!name.empty() && name[0] == '%') return name.substr(1);
     return name;
 }
 
-// -----------------------------------------------------------------------------
-// SSA Value Reference (Thin wrapper over llvm::Value*)
-// -----------------------------------------------------------------------------
-struct Value {
-    TypeKind type = TypeKind::Int64;
-    std::string repr; // e.g. "%t12", "42", "0", "@f_800004000"
-    bool is_const = false;
-    uint64_t const_u64 = 0;
-    llvm::Value* llvm_val = nullptr;
+Value Value::imm(TypeKind t, uint64_t v) {
+    if (t == TypeKind::Int1) {
+        return Value{t, (v & 1) ? "true" : "false", true, v & 1, nullptr};
+    }
+    return Value{t, std::to_string(static_cast<int64_t>(v)), true, v, nullptr};
+}
 
-    static Value reg(TypeKind t, std::string name, llvm::Value* lv = nullptr) {
-        return Value{t, std::move(name), false, 0, lv};
-    }
-    static Value cpu_ptr(llvm::Value* lv = nullptr) {
-        return Value{TypeKind::Pointer, "%c", false, 0, lv};
-    }
-    static Value imm(TypeKind t, uint64_t v) {
-        if (t == TypeKind::Int1) {
-            return Value{t, (v & 1) ? "true" : "false", true, v & 1, nullptr};
-        }
-        return Value{t, std::to_string(static_cast<int64_t>(v)), true, v, nullptr};
-    }
-    static Value imm_u64(uint64_t v) {
-        return Value{TypeKind::Int64, std::to_string(v), true, v, nullptr};
-    }
-    static Value imm_i32(int64_t v) {
-        return Value{TypeKind::Int32, std::to_string(static_cast<int32_t>(v)), true, static_cast<uint32_t>(v), nullptr};
-    }
-    static Value imm_i128(uint64_t lo, uint64_t hi) {
-        // Always encode both halves in hex so resolve_llvm_value() parses the
-        // full 128-bit value via APInt instead of sign-extending the low word.
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "u0x%016" PRIx64 "%016" PRIx64, hi, lo);
-        return Value{TypeKind::Int128, buf, true, lo, nullptr};
-    }
-    static Value zero_vec(TypeKind vt) {
-        return Value{vt, "zeroinitializer", true, 0, nullptr};
-    }
-    static Value poison(TypeKind vt) {
-        return Value{vt, "poison", true, 0, nullptr};
-    }
-    static Value imm_fp(TypeKind t, const std::string& repr) {
-        return Value{t, repr, true, 0, nullptr};
-    }
-    static Value global_sym(std::string sym) {
-        if (!sym.empty() && sym[0] == '@') {
-            return Value{TypeKind::Pointer, std::move(sym), true, 0, nullptr};
-        }
-        return Value{TypeKind::Pointer, "@" + std::move(sym), true, 0, nullptr};
-    }
-};
+Value Value::imm_u64(uint64_t v) {
+    return Value{TypeKind::Int64, std::to_string(v), true, v, nullptr};
+}
 
-// -----------------------------------------------------------------------------
-// High-Level & Target-Specific IR Opcode Tags for Pass Introspection
-// -----------------------------------------------------------------------------
-enum class OpTag {
-    RawIR,              // Standard LLVM IR instruction
-    Comment,            // IR comment (; ...)
-    GuestInsnMarker,    // Metadata marker for guest PC + raw 32-bit instruction word
-    CpuRegRead,         // Read of architectural register (X0..X30, SP, NZCV, V0..V31)
-    CpuRegWrite,        // Write of architectural register
-    FlagWrite,          // Write to NZCV flags (candidate for NZCVPredicateFusionPass & NZCVDeadFlagElimPass)
-    CondBranch,         // Conditional branch using condition code / NZCV
-    UncondBranch,       // Unconditional branch
-    DirectCall,         // Direct guest function call (BL)
-    IndirectCall,       // Indirect guest call (BLR -> rt_dispatch)
-    IndirectJump,       // Indirect jump / jump-table candidate (BR)
-    Return,             // RET
-    SysRegRead,  // High-level MRS placeholder lowered by HorizonLoweringPass
-    SysRegWrite, // High-level MSR placeholder lowered by HorizonLoweringPass
-    SvcTrap,         // High-level SVC placeholder lowered by HorizonLoweringPass
-    BrkTrap,         // High-level BRK placeholder lowered by HorizonLoweringPass
-    UdfTrap,         // High-level UDF placeholder lowered by HorizonLoweringPass
-    MemBarrier,     // High-level DMB/DSB/ISB/CLREX placeholder lowered by HorizonLoweringPass
-    DcZva,       // High-level DC ZVA placeholder lowered by HorizonLoweringPass
-    GuestMemLoad,       // Guest memory load (annotated with !noalias by HorizonLoweringPass)
-    GuestMemStore,      // Guest memory store (annotated with !noalias by HorizonLoweringPass)
-};
+Value Value::imm_i32(int64_t v) {
+    return Value{TypeKind::Int32, std::to_string(static_cast<int32_t>(v)), true, static_cast<uint32_t>(v), nullptr};
+}
 
-struct Instruction {
-    OpTag tag = OpTag::RawIR;
-    std::string text;           // Rendered LLVM IR statement (generated via llvm::Instruction::print)
-    std::string prefix_ir;      // Optional prefix SSA computations (e.g. packed NZCV bit math)
-    std::string dst_reg;        // SSA result register name if any (e.g., "%v12")
-    TypeKind dst_type = TypeKind::Void;
-    llvm::Instruction* llvm_inst = nullptr; // Underlying LLVM Instruction node
+Value Value::imm_i128(uint64_t lo, uint64_t hi) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "u0x%016" PRIx64 "%016" PRIx64, hi, lo);
+    return Value{TypeKind::Int128, buf, true, lo, nullptr};
+}
 
-    // Semantic fields for LLVM Passes to inspect & rewrite:
-    uint64_t guest_pc = 0;      // Associated guest instruction PC
-    uint32_t insn_word = 0;     // Original 32-bit AArch64 instruction encoding
-    int arch_reg = -1;          // 0..30 = X0..X30, 31 = SP, 32 = NZCV, 64..95 = V0..V31
-    int cond_code = -1;         // 0..15 AArch64 condition code (for CondBranch / CondEval)
-    int cmp_kind = 0;           // 0 = none, 1 = SUBS/CMP, 2 = ADDS/CMN, 3 = ANDS/TST, 4 = FCMP_S, 5 = FCMP_D
-    unsigned cmp_sf = 1;        // 1 = 64-bit, 0 = 32-bit comparison width
-    int align_bytes = 1;        // Proven alignment in bytes for GuestMemLoad / GuestMemStore
-    bool is_stack_access = false; // Proven SP-derived guest stack access
-    uint64_t branch_target = 0; // Target guest PC for branch/call
-    std::string target_label;   // Target BasicBlock label
-    std::string false_label;    // Fallthrough BasicBlock label
-    Value op0{};
-    Value op1{};
-    Value op2{};
-    uint32_t sys_key = 0;       // Packed (op0,op1,crn,crm,op2) for MRS/MSR or imm16 for SVC/BRK
-    bool dead = false;          // Marked dead by optimization passes
-};
+Value Value::global_sym(std::string sym) {
+    if (!sym.empty() && sym[0] == '@') {
+        return Value{TypeKind::Pointer, std::move(sym), true, 0, nullptr};
+    }
+    return Value{TypeKind::Pointer, "@" + std::move(sym), true, 0, nullptr};
+}
 
-struct BasicBlock {
-    std::string name;           // e.g. "entry", "L_8005843e0"
-    uint64_t start_pc = 0;
-    llvm::BasicBlock* llvm_bb = nullptr;
-    std::vector<Instruction> insts;
-    std::vector<std::string> preds;
-    std::vector<std::string> succs;
-
-    bool has_terminator() const {
+bool BasicBlock::has_terminator() const {
         for (auto it = insts.rbegin(); it != insts.rend(); ++it) {
             if (it->dead || it->tag == OpTag::Comment || it->tag == OpTag::GuestInsnMarker) continue;
             if (it->tag == OpTag::UncondBranch || it->tag == OpTag::CondBranch ||
@@ -350,109 +237,53 @@ struct BasicBlock {
         }
         return false;
     }
-};
 
-struct JumpTableInfo {
-    bool is_all_labels = false;
-    std::vector<uint64_t> targets;
-};
 
-struct Module;
+Function::Function() = default;
+Function::~Function() = default;
 
-struct Function {
-    std::string name;           // e.g. "f_800004000"
-    std::string linkage = "dso_local"; // e.g. "dso_local" or "internal alwaysinline"
-    TypeKind return_type = TypeKind::Void;
-    bool cpu_param_noalias = true;
-    uint64_t entry_pc = 0;
-    uint64_t end_pc = 0;
-    std::string hle_symbol;     // Non-empty if overridden by --hle
-    bool has_all_labels = false;
-    bool aapcs64_compliant = true;
-    bool has_unknown_calls = false;
-    bool modifies_fpcr = false;
-    bool is_inline_clone = false;
-    std::set<int> summary_reads;
-    std::set<int> summary_writes;
-    std::set<int> dead_on_return_regs;
-    std::map<uint64_t, JumpTableInfo> jump_tables;
-    std::set<uint64_t> label_pcs;
-    std::set<uint64_t> direct_callee_pcs;
-    std::map<uint64_t, uint32_t> raw_words; // PC -> original 32-bit word for pass verification
-    std::vector<std::unique_ptr<BasicBlock>> blocks;
-    std::unordered_map<std::string, BasicBlock*> block_map;
-    unsigned next_ssa_id = 1;
-
-    Module* parent_mod = nullptr;
-    llvm::Function* llvm_fn = nullptr;
-    std::unordered_map<std::string, llvm::Value*> ssa_values;
-    std::vector<std::unique_ptr<llvm::Argument>> synthetic_ssa_vals;
-
-    BasicBlock* create_block(const std::string& label, uint64_t pc = 0);
-
-    BasicBlock* get_block(const std::string& label) const {
-        auto it = block_map.find(label);
-        return it != block_map.end() ? it->second : nullptr;
+BasicBlock* Function::create_block(const std::string& label, uint64_t pc) {
+    auto it = block_map.find(label);
+    if (it != block_map.end()) return it->second;
+    auto bb = std::make_unique<BasicBlock>();
+    bb->name = label;
+    bb->start_pc = pc;
+    if (parent_mod && llvm_fn) {
+        bb->llvm_bb = llvm::BasicBlock::Create(parent_mod->context(), label, llvm_fn);
     }
+    BasicBlock* ptr = bb.get();
+    block_map[label] = ptr;
+    blocks.push_back(std::move(bb));
+    return ptr;
+}
 
-    std::string next_reg(const char* prefix = "t") {
-        return std::string("%") + prefix + "_" + std::to_string(next_ssa_id++);
+
+BasicBlock* Function::get_block(const std::string& label) const {
+    auto it = block_map.find(label);
+    return it != block_map.end() ? it->second : nullptr;
+}
+
+std::string Function::next_reg(const char* prefix) {
+    return std::string("%") + prefix + "_" + std::to_string(next_ssa_id++);
+}
+
+void Function::register_ssa_value(const std::string& reg_name, llvm::Value* val) {
+    if (!reg_name.empty() && val) {
+        ssa_values[reg_name] = val;
     }
+}
 
-    void register_ssa_value(const std::string& reg_name, llvm::Value* val) {
-        if (!reg_name.empty() && val) {
-            ssa_values[reg_name] = val;
-        }
-    }
-};
+void Function::release_llvm_body() {
+    if (llvm_fn) llvm_fn->deleteBody();
+    synthetic_ssa_vals.clear();
+    ssa_values.clear();
+}
 
-struct ChunkMetadata {
-    bool present = false;
-    std::string chunk_id;
-    size_t num_functions = 0;
-    uint64_t pc_lo = 0;
-    uint64_t pc_hi = 0;
-};
-
-struct Module {
-    std::string name;
-    std::string target_triple;
-    std::string data_layout;
-    std::unique_ptr<llvm::LLVMContext> llvm_ctx;
-    // Declared before llvm_mod so functions (and their synthetic SSA values) are
-    // destroyed *after* the real llvm::Module. Real LLVM instructions hold
-    // operand pointers to those synthetic values, so the module must be torn
-    // down first to avoid use-after-free during dropAllReferences().
-    std::vector<std::unique_ptr<Function>> functions;
-    std::unique_ptr<llvm::Module> llvm_mod;
-    std::unordered_map<std::string, Function*> fn_map;
-    std::set<std::string> external_guest_fns;
-    std::set<std::string> external_hle_fns;
-    std::vector<std::string> global_defs;
-    std::vector<std::string> extra_raw_functions; // e.g. @f_<pc>_nce Static NCE ABI entry points
-    ChunkMetadata chunk_meta;
-    struct DebugLocInfo {
-        std::string file;
-        uint32_t    line = 0;
-        uint32_t    col  = 0;
-    };
-    bool needs_noalias_md = true;
-    bool emit_debug_info = false;
-    bool emit_guest_markers = false;
-    std::string debug_default_file = "libGLES_mali.so";
-    std::unordered_map<uint64_t, DebugLocInfo> debug_line_map;
-    bool uses_aarch64_intrinsics = false;
-    bool uses_x86_pause = false;
-    bool uses_x86_crc32 = false;
-    bool uses_excl_monitor = false;
-    std::vector<std::string> extra_decls;
-    std::vector<std::string> extra_attrs;
-
-    Module(std::string mod_name, std::string triple = "x86_64-w64-windows-gnu")
-        : name(std::move(mod_name)),
-          target_triple(std::move(triple)),
-          llvm_ctx(std::make_unique<llvm::LLVMContext>()),
-          llvm_mod(std::make_unique<llvm::Module>(name, *llvm_ctx)) {
+Module::Module(std::string mod_name, std::string triple)
+    : name(std::move(mod_name)),
+      target_triple(std::move(triple)),
+      llvm_ctx(std::make_unique<llvm::LLVMContext>()),
+      llvm_mod(std::make_unique<llvm::Module>(name, *llvm_ctx)) {
         if (target_triple.find("aarch64") != std::string::npos || target_triple.find("arm64") != std::string::npos) {
             data_layout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128";
         } else if (target_triple.find("windows") != std::string::npos || target_triple.find("win32") != std::string::npos) {
@@ -465,12 +296,13 @@ struct Module {
         init_runtime_declarations();
     }
 
-    llvm::LLVMContext& context() const { return *llvm_ctx; }
-    llvm::Module& raw_module() const { return *llvm_mod; }
 
-    // Legacy sync_llvm_module() removed in v34 (unused text re-parse path).
+Module::~Module() = default;
 
-    void init_runtime_declarations() {
+llvm::LLVMContext& Module::context() const { return *llvm_ctx; }
+llvm::Module& Module::raw_module() const { return *llvm_mod; }
+
+void Module::init_runtime_declarations() {
         auto& ctx = *llvm_ctx;
         auto* i32_ty = llvm::Type::getInt32Ty(ctx);
         auto* i64_ty = llvm::Type::getInt64Ty(ctx);
@@ -507,18 +339,19 @@ struct Module {
         llvm_mod->getOrInsertFunction("rt_fpcr_write_ext", llvm::FunctionType::get(void_ty, {ptr_ty, i64_ty}, false));
     }
 
-    bool is_aarch64_target() const {
-        return target_triple.find("aarch64") != std::string::npos ||
-               target_triple.find("arm64") != std::string::npos;
-    }
 
-    bool is_x86_64_target() const {
-        return target_triple.find("x86_64") != std::string::npos ||
-               target_triple.find("amd64") != std::string::npos;
-    }
+bool Module::is_aarch64_target() const {
+    return target_triple.find("aarch64") != std::string::npos ||
+           target_triple.find("arm64") != std::string::npos;
+}
 
-    Function* create_function(const std::string& fname, uint64_t entry, uint64_t end,
-                              TypeKind ret_type = TypeKind::Void, bool param_noalias = true) {
+bool Module::is_x86_64_target() const {
+    return target_triple.find("x86_64") != std::string::npos ||
+           target_triple.find("amd64") != std::string::npos;
+}
+
+Function* Module::create_function(const std::string& fname, uint64_t entry, uint64_t end,
+                                  TypeKind ret_type, bool param_noalias) {
         auto fn = std::make_unique<Function>();
         fn->name = fname;
         fn->return_type = ret_type;
@@ -557,293 +390,20 @@ struct Module {
         return ptr;
     }
 
-    void serialize_to(std::ostream& os) const {
-        os << "; ModuleID = '" << name << "'\n";
-        os << "source_filename = \"" << name << "\"\n";
-        if (!data_layout.empty()) {
-            os << "target datalayout = \"" << data_layout << "\"\n";
-        }
-        if (!target_triple.empty()) {
-            os << "target triple = \"" << target_triple << "\"\n";
-        }
-        os << "\n";
 
-        if (uses_excl_monitor) {
-            os << "@__aot_excl_valid = linkonce_odr thread_local global i8 0, align 1\n";
-            os << "@__aot_excl_addr = linkonce_odr thread_local global i64 0, align 8\n";
-            os << "@__aot_excl_val = linkonce_odr thread_local global i64 0, align 8\n";
-        }
-        for (const auto& d : extra_decls) {
-            os << d << "\n";
-        }
-        os << "\n";
-
-        std::unordered_set<std::string> defined_names;
-        for (const auto& fn : functions) {
-            defined_names.insert(fn->name);
-        }
-        for (const auto& ext : external_guest_fns) {
-            if (!defined_names.count(ext)) {
-                os << "declare dso_local void @" << ext << "(ptr)\n";
-            }
-        }
-        for (const auto& hle : external_hle_fns) {
-            os << "declare dso_local void @" << hle << "(ptr)\n";
-        }
-        for (const auto& g : global_defs) {
-            os << g << "\n";
-        }
-        os << "\n";
-
-        int md_next_idx = needs_noalias_md ? 7 : 0;
-        int dbg_cu_id = -1;
-        int dbg_dwarf_ver_id = -1;
-        int dbg_di_ver_id = -1;
-        int dbg_subr_ty_id = -1;
-        int dbg_empty_md_id = -1;
-        std::unordered_map<std::string, int> dbg_file_ids;
-        std::vector<std::string> dbg_md_lines;
-
-        auto escape_di_str = [](const std::string& str) -> std::string {
-            std::string out;
-            out.reserve(str.size());
-            for (unsigned char ch : str) {
-                if (ch == '\\') out += "\\\\";
-                else if (ch == '"') out += "\\\"";
-                else if (ch >= 0x20 && ch < 0x7f) out.push_back(static_cast<char>(ch));
-            }
-            return out;
-        };
-        auto get_di_file = [&](const std::string& fname) -> int {
-            auto it = dbg_file_ids.find(fname);
-            if (it != dbg_file_ids.end()) return it->second;
-            int id = md_next_idx++;
-            dbg_file_ids[fname] = id;
-            dbg_md_lines.push_back("!" + std::to_string(id) + " = !DIFile(filename: \"" + escape_di_str(fname) + "\", directory: \"\")");
-            return id;
-        };
-
-        if (emit_debug_info && !functions.empty()) {
-            dbg_dwarf_ver_id = md_next_idx++;
-            dbg_md_lines.push_back("!" + std::to_string(dbg_dwarf_ver_id) + " = !{i32 7, !\"Dwarf Version\", i32 4}");
-            dbg_di_ver_id = md_next_idx++;
-            dbg_md_lines.push_back("!" + std::to_string(dbg_di_ver_id) + " = !{i32 2, !\"Debug Info Version\", i32 3}");
-            int cu_file_id = get_di_file(debug_default_file);
-            dbg_cu_id = md_next_idx++;
-            dbg_md_lines.push_back("!" + std::to_string(dbg_cu_id) +
-                " = distinct !DICompileUnit(language: DW_LANG_C, file: !" + std::to_string(cu_file_id) +
-                ", producer: \"bionic2llvm\", isOptimized: true, runtimeVersion: 0, emissionKind: LineTablesOnly)");
-            dbg_empty_md_id = md_next_idx++;
-            dbg_md_lines.push_back("!" + std::to_string(dbg_empty_md_id) + " = !{}");
-            dbg_subr_ty_id = md_next_idx++;
-            dbg_md_lines.push_back("!" + std::to_string(dbg_subr_ty_id) + " = !DISubroutineType(types: !" + std::to_string(dbg_empty_md_id) + ")");
-        }
-
-        for (const auto& fn : functions) {
-            int sp_id = -1;
-            int sp_file_id = -1;
-            std::unordered_map<int, int> lex_file_scopes;
-            std::unordered_map<uint64_t, int> loc_cache;
-            if (emit_debug_info && dbg_cu_id >= 0) {
-                std::string sp_file = debug_default_file;
-                uint32_t sp_line = static_cast<uint32_t>(fn->entry_pc & 0xFFFFFFFFULL);
-                auto dit = debug_line_map.find(fn->entry_pc);
-                if (dit != debug_line_map.end() && !dit->second.file.empty() && dit->second.line > 0) {
-                    sp_file = dit->second.file;
-                    sp_line = dit->second.line;
-                }
-                sp_file_id = get_di_file(sp_file);
-                sp_id = md_next_idx++;
-                dbg_md_lines.push_back("!" + std::to_string(sp_id) +
-                    " = distinct !DISubprogram(name: \"" + escape_di_str(fn->name) +
-                    "\", scope: !" + std::to_string(sp_file_id) +
-                    ", file: !" + std::to_string(sp_file_id) +
-                    ", line: " + std::to_string(sp_line) +
-                    ", type: !" + std::to_string(dbg_subr_ty_id) +
-                    ", scopeLine: " + std::to_string(sp_line) +
-                    ", spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !" + std::to_string(dbg_cu_id) + ")");
-            }
-
-            os << "define " << fn->linkage << " " << type_str(fn->return_type) << " @" << fn->name
-               << (fn->cpu_param_noalias
-                       ? "(ptr noalias noundef nonnull align 16 dereferenceable(1024) %c)"
-                       : "(ptr noundef nonnull align 16 %c)")
-               << (fn->is_inline_clone ? " alwaysinline nounwind" : " nounwind");
-            if (sp_id >= 0) os << " !dbg !" << sp_id;
-            os << " {\n";
-
-            for (const auto& bb : fn->blocks) {
-                os << bb->name << ":\n";
-                uint64_t active_pc = (bb->name == "entry" || bb->name == "exit_ret") ? 0ULL : bb->start_pc;
-                for (const auto& inst : bb->insts) {
-                    if (inst.dead) continue;
-                    if (inst.tag == OpTag::GuestInsnMarker) {
-                        if (inst.guest_pc != 0) active_pc = inst.guest_pc;
-                        if (emit_guest_markers && !inst.text.empty()) {
-                            os << "  " << inst.text << "\n";
-                        }
-                        continue;
-                    }
-                    if (inst.guest_pc != 0) active_pc = inst.guest_pc;
-                    if (!inst.text.empty()) {
-                        bool can_attach_dbg = (sp_id >= 0 && active_pc != 0 &&
-                                               inst.text.find('\n') == std::string::npos &&
-                                               inst.text.find(" = alloca ") == std::string::npos &&
-                                               inst.text.find(" = phi ") == std::string::npos &&
-                                               inst.text.front() != ';');
-                        if (can_attach_dbg) {
-                            auto lcit = loc_cache.find(active_pc);
-                            int loc_id = -1;
-                            if (lcit != loc_cache.end()) {
-                                loc_id = lcit->second;
-                            } else {
-                                std::string lfile = debug_default_file;
-                                uint32_t lline = static_cast<uint32_t>(active_pc & 0xFFFFFFFFULL);
-                                uint32_t lcol = 0;
-                                auto dit = debug_line_map.find(active_pc);
-                                if (dit != debug_line_map.end() && !dit->second.file.empty() && dit->second.line > 0) {
-                                    lfile = dit->second.file;
-                                    lline = dit->second.line;
-                                    lcol = dit->second.col;
-                                }
-                                int f_id = get_di_file(lfile);
-                                int scope_id = sp_id;
-                                if (f_id != sp_file_id) {
-                                    auto lsit = lex_file_scopes.find(f_id);
-                                    if (lsit != lex_file_scopes.end()) {
-                                        scope_id = lsit->second;
-                                    } else {
-                                        scope_id = md_next_idx++;
-                                        lex_file_scopes[f_id] = scope_id;
-                                        dbg_md_lines.push_back("!" + std::to_string(scope_id) +
-                                            " = !DILexicalBlockFile(scope: !" + std::to_string(sp_id) +
-                                            ", file: !" + std::to_string(f_id) + ", discriminator: 0)");
-                                    }
-                                }
-                                loc_id = md_next_idx++;
-                                loc_cache[active_pc] = loc_id;
-                                dbg_md_lines.push_back("!" + std::to_string(loc_id) +
-                                    " = !DILocation(line: " + std::to_string(lline) +
-                                    ", column: " + std::to_string(lcol) +
-                                    ", scope: !" + std::to_string(scope_id) + ")");
-                            }
-                            os << "  " << inst.text << ", !dbg !" << loc_id << "\n";
-                        } else {
-                            os << "  " << inst.text << "\n";
-                        }
-                    }
-                }
-                if (!bb->has_terminator()) {
-                    os << "  ret void\n";
-                }
-            }
-            os << "}\n\n";
-        }
-
-        for (const auto& raw_fn : extra_raw_functions) {
-            os << raw_fn << "\n\n";
-        }
-        for (const auto& attr : extra_attrs) {
-            os << attr << "\n";
-        }
-
-        if (needs_noalias_md) {
-            os << "!0 = !{!\"ultratears.aa.domain\"}\n";
-            os << "!1 = !{!\"ultratears.aa.cpu_state\", !0}\n";
-            os << "!2 = !{!\"ultratears.aa.guest_mem\", !0}\n";
-            os << "!3 = !{!1}\n";
-            os << "!4 = !{!2}\n";
-            os << "!5 = !{!\"ultratears.aa.guest_stack\", !0}\n";
-            os << "!6 = !{!5}\n";
-        }
-        if (dbg_cu_id >= 0) {
-            os << "!llvm.dbg.cu = !{!" << dbg_cu_id << "}\n";
-            os << "!llvm.module.flags = !{!" << dbg_dwarf_ver_id << ", !" << dbg_di_ver_id << "}\n";
-            for (const auto& ml : dbg_md_lines) {
-                os << ml << "\n";
-            }
-        }
-
-        // Emit LLVM named metadata for benchmark chunk serialization
-        if (chunk_meta.present) {
-            int chunk_node_idx = md_next_idx++;
-            os << "!ultratears.chunk = !{!" << chunk_node_idx << "}\n";
-            os << "!" << chunk_node_idx << " = !{!\"" << chunk_meta.chunk_id << "\", i64 " << chunk_meta.num_functions
-               << ", i64 " << chunk_meta.pc_lo << ", i64 " << chunk_meta.pc_hi << "}\n";
-        }
-    }
-
-    std::string serialize() const {
-        std::ostringstream os;
-        serialize_to(os);
-        return os.str();
-    }
-
-    // Stream the module IR straight to disk, avoiding the extra full-text copy
-    // that serialize() would otherwise hold in memory. Returns bytes written.
-    size_t serialize_to_file(const std::string& path) const {
-        std::ofstream out(path, std::ios::binary);
-        if (!out) return 0;
-        serialize_to(out);
-        std::streampos pos = out.tellp();
-        out.close();
-        if (!out || pos <= 0) return 0;
-        return static_cast<size_t>(pos);
-    }
-};
-
-inline BasicBlock* Function::create_block(const std::string& label, uint64_t pc) {
-    auto it = block_map.find(label);
-    if (it != block_map.end()) return it->second;
-    auto bb = std::make_unique<BasicBlock>();
-    bb->name = label;
-    bb->start_pc = pc;
-    if (parent_mod && llvm_fn) {
-        bb->llvm_bb = llvm::BasicBlock::Create(parent_mod->context(), label, llvm_fn);
-    }
-    BasicBlock* ptr = bb.get();
-    block_map[label] = ptr;
-    blocks.push_back(std::move(bb));
-    return ptr;
+void ModulePassManager::addPass(std::unique_ptr<ModulePass> pass) {
+    passes_.push_back(std::move(pass));
 }
 
-// -----------------------------------------------------------------------------
-// LLVM Pass Infrastructure (`PassInfoMixin` pattern)
-// -----------------------------------------------------------------------------
-template <typename Derived>
-struct PassInfoMixin {
-    static const char* name() { return Derived::static_name(); }
-};
-
-struct ModulePass {
-    virtual ~ModulePass() = default;
-    virtual const char* pass_name() const = 0;
-    virtual bool run(Module& M) = 0;
-};
-
-class ModulePassManager {
-public:
-    void addPass(std::unique_ptr<ModulePass> pass) {
-        passes_.push_back(std::move(pass));
+bool ModulePassManager::run(Module& M) {
+    bool changed = false;
+    for (auto& pass : passes_) {
+        changed |= pass->run(M);
     }
+    return changed;
+}
 
-    bool run(Module& M) {
-        bool changed = false;
-        for (auto& pass : passes_) {
-            changed |= pass->run(M);
-        }
-        return changed;
-    }
-
-private:
-    std::vector<std::unique_ptr<ModulePass>> passes_;
-};
-
-// Parse a textual vector literal such as "<i32 32, i32 32, i32 32, i32 32>"
-// into a real llvm::ConstantVector. Returns nullptr if the literal cannot be
-// parsed (caller falls back to zeroinitializer).
-inline llvm::Constant* parse_vector_literal(llvm::Type* ty, const std::string& repr,
-                                            llvm::LLVMContext& ctx) {
+llvm::Constant* parse_vector_literal(llvm::Type* ty, const std::string& repr, llvm::LLVMContext& ctx) {
     auto* vec_ty = llvm::dyn_cast<llvm::VectorType>(ty);
     if (!vec_ty) return nullptr;
     llvm::Type* elem_ty = vec_ty->getElementType();
@@ -881,41 +441,50 @@ inline llvm::Constant* parse_vector_literal(llvm::Type* ty, const std::string& r
     return llvm::ConstantVector::get(elems);
 }
 
-// -----------------------------------------------------------------------------
-// Thin IRBuilder API on top of llvm::IRBuilder<llvm::NoFolder>
-// -----------------------------------------------------------------------------
-class IRBuilder {
-public:
-    using RawBuilder = llvm::IRBuilder<llvm::NoFolder>;
 
-    IRBuilder(Function* fn, BasicBlock* bb = nullptr)
-        : fn_(fn),
-          bb_(bb),
-          builder_(fn->parent_mod ? fn->parent_mod->context() : get_fallback_context()) {
-        if (bb_ && bb_->llvm_bb) {
-            builder_.SetInsertPoint(bb_->llvm_bb);
-        }
+struct IRBuilder::Impl {
+    llvm::IRBuilder<llvm::NoFolder> builder;
+    explicit Impl(llvm::LLVMContext& ctx) : builder(ctx) {}
+};
+
+IRBuilder::IRBuilder(Function* fn, BasicBlock* bb)
+    : fn_(fn),
+      bb_(bb),
+      impl_(std::make_unique<Impl>(fn->parent_mod ? fn->parent_mod->context() : get_fallback_context())) {
+    if (bb_ && bb_->llvm_bb) {
+        impl_->builder.SetInsertPoint(bb_->llvm_bb);
     }
+}
 
-    void set_insert_point(BasicBlock* bb) {
+IRBuilder::~IRBuilder() = default;
+IRBuilder::IRBuilder(IRBuilder&&) noexcept = default;
+IRBuilder& IRBuilder::operator=(IRBuilder&&) noexcept = default;
+
+llvm::LLVMContext& IRBuilder::get_fallback_context() {
+    static thread_local llvm::LLVMContext fallback_ctx;
+    return fallback_ctx;
+}
+
+void IRBuilder::set_insert_point(BasicBlock* bb) {
         bb_ = bb;
         if (bb_ && bb_->llvm_bb) {
-            builder_.SetInsertPoint(bb_->llvm_bb);
+            impl_->builder.SetInsertPoint(bb_->llvm_bb);
         }
     }
 
-    BasicBlock* insert_block() const { return bb_; }
-    Function* cur_fn() const { return fn_; }
-    Function* function() const { return fn_; }
-    RawBuilder& raw() { return builder_; }
-    RawBuilder* operator->() { return &builder_; }
-    llvm::LLVMContext& context() const { return builder_.getContext(); }
+BasicBlock* IRBuilder::insert_block() const { return bb_; }
 
-    llvm::Type* llvm_type(TypeKind t) const {
+Function* IRBuilder::cur_fn() const { return fn_; }
+
+Function* IRBuilder::function() const { return fn_; }
+
+llvm::LLVMContext& IRBuilder::context() const { return impl_->builder.getContext(); }
+
+llvm::Type* IRBuilder::llvm_type(TypeKind t) const {
         return to_llvm_type(context(), t);
     }
 
-    llvm::Value* resolve_llvm_value(const Value& v) {
+llvm::Value* IRBuilder::resolve_llvm_value(const Value& v) {
         if (v.llvm_val) return v.llvm_val;
         auto& ctx = context();
         llvm::Type* ty = to_llvm_type(ctx, v.type);
@@ -976,7 +545,7 @@ public:
         return llvm::UndefValue::get(ty);
     }
 
-    static std::string format_insts(std::initializer_list<const llvm::Value*> vals) {
+std::string IRBuilder::format_insts(std::initializer_list<const llvm::Value*> vals) {
         std::ostringstream os;
         bool first = true;
         for (const llvm::Value* v : vals) {
@@ -988,18 +557,18 @@ public:
         return os.str();
     }
 
-    void emit_raw(std::string text, OpTag tag = OpTag::RawIR) {
+void IRBuilder::emit_raw(std::string text, OpTag tag) {
         Instruction inst;
         inst.tag = tag;
         inst.text = std::move(text);
         bb_->insts.push_back(std::move(inst));
     }
 
-    void emit_inst(Instruction inst) {
+void IRBuilder::emit_inst(Instruction inst) {
         bb_->insts.push_back(std::move(inst));
     }
 
-    void emit_guest_marker(uint64_t pc, uint32_t word) {
+void IRBuilder::emit_guest_marker(uint64_t pc, uint32_t word) {
         Instruction inst;
         inst.tag = OpTag::GuestInsnMarker;
         inst.guest_pc = pc;
@@ -1010,7 +579,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    Value binop(const char* op, TypeKind t, const Value& a, const Value& b, const char* prefix = "t") {
+Value IRBuilder::binop(const char* op, TypeKind t, const Value& a, const Value& b, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Instruction::BinaryOps opc = llvm::Instruction::Add;
         if (std::strcmp(op, "add") == 0) opc = llvm::Instruction::Add;
@@ -1033,7 +602,7 @@ public:
 
         llvm::Value* lhs = resolve_llvm_value(a);
         llvm::Value* rhs = resolve_llvm_value(b);
-        llvm::Value* res = builder_.CreateBinOp(opc, lhs, rhs, strip_ssa_pct(r));
+        llvm::Value* res = impl_->builder.CreateBinOp(opc, lhs, rhs, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1048,37 +617,33 @@ public:
         return Value::reg(t, r, res);
     }
 
-    Value CreateAdd(TypeKind t, const Value& a, const Value& b) { return binop("add", t, a, b); }
-    Value CreateSub(TypeKind t, const Value& a, const Value& b) { return binop("sub", t, a, b); }
-    Value CreateMul(TypeKind t, const Value& a, const Value& b) { return binop("mul", t, a, b); }
-    Value CreateUDiv(TypeKind t, const Value& a, const Value& b) { return binop("udiv", t, a, b); }
-    Value CreateSDiv(TypeKind t, const Value& a, const Value& b) { return binop("sdiv", t, a, b); }
-    Value CreateShl(TypeKind t, const Value& a, const Value& b) { return binop("shl", t, a, b); }
-    Value CreateLShr(TypeKind t, const Value& a, const Value& b) { return binop("lshr", t, a, b); }
-    Value CreateAShr(TypeKind t, const Value& a, const Value& b) { return binop("ashr", t, a, b); }
-    Value CreateAnd(TypeKind t, const Value& a, const Value& b) { return binop("and", t, a, b); }
-    Value CreateOr(TypeKind t, const Value& a, const Value& b) { return binop("or", t, a, b); }
-    Value CreateXor(TypeKind t, const Value& a, const Value& b) { return binop("xor", t, a, b); }
+Value IRBuilder::CreateAdd(TypeKind t, const Value& a, const Value& b) { return binop("add", t, a, b); }
 
-    static llvm::CmpInst::Predicate parse_icmp_pred(const char* pred) {
-        if (std::strcmp(pred, "eq") == 0) return llvm::CmpInst::ICMP_EQ;
-        if (std::strcmp(pred, "ne") == 0) return llvm::CmpInst::ICMP_NE;
-        if (std::strcmp(pred, "ugt") == 0) return llvm::CmpInst::ICMP_UGT;
-        if (std::strcmp(pred, "uge") == 0) return llvm::CmpInst::ICMP_UGE;
-        if (std::strcmp(pred, "ult") == 0) return llvm::CmpInst::ICMP_ULT;
-        if (std::strcmp(pred, "ule") == 0) return llvm::CmpInst::ICMP_ULE;
-        if (std::strcmp(pred, "sgt") == 0) return llvm::CmpInst::ICMP_SGT;
-        if (std::strcmp(pred, "sge") == 0) return llvm::CmpInst::ICMP_SGE;
-        if (std::strcmp(pred, "slt") == 0) return llvm::CmpInst::ICMP_SLT;
-        if (std::strcmp(pred, "sle") == 0) return llvm::CmpInst::ICMP_SLE;
-        return llvm::CmpInst::ICMP_EQ;
-    }
+Value IRBuilder::CreateSub(TypeKind t, const Value& a, const Value& b) { return binop("sub", t, a, b); }
 
-    Value icmp(const char* pred, TypeKind t, const Value& a, const Value& b, const char* prefix = "cmp") {
+Value IRBuilder::CreateMul(TypeKind t, const Value& a, const Value& b) { return binop("mul", t, a, b); }
+
+Value IRBuilder::CreateUDiv(TypeKind t, const Value& a, const Value& b) { return binop("udiv", t, a, b); }
+
+Value IRBuilder::CreateSDiv(TypeKind t, const Value& a, const Value& b) { return binop("sdiv", t, a, b); }
+
+Value IRBuilder::CreateShl(TypeKind t, const Value& a, const Value& b) { return binop("shl", t, a, b); }
+
+Value IRBuilder::CreateLShr(TypeKind t, const Value& a, const Value& b) { return binop("lshr", t, a, b); }
+
+Value IRBuilder::CreateAShr(TypeKind t, const Value& a, const Value& b) { return binop("ashr", t, a, b); }
+
+Value IRBuilder::CreateAnd(TypeKind t, const Value& a, const Value& b) { return binop("and", t, a, b); }
+
+Value IRBuilder::CreateOr(TypeKind t, const Value& a, const Value& b) { return binop("or", t, a, b); }
+
+Value IRBuilder::CreateXor(TypeKind t, const Value& a, const Value& b) { return binop("xor", t, a, b); }
+
+Value IRBuilder::icmp(const char* pred, TypeKind t, const Value& a, const Value& b, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* lhs = resolve_llvm_value(a);
         llvm::Value* rhs = resolve_llvm_value(b);
-        llvm::Value* res = builder_.CreateICmp(parse_icmp_pred(pred), lhs, rhs, strip_ssa_pct(r));
+        llvm::Value* res = impl_->builder.CreateICmp(parse_icmp_pred(pred), lhs, rhs, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1093,21 +658,21 @@ public:
         return Value::reg(TypeKind::Int1, r, res);
     }
 
-    Value CreateICmpEQ(TypeKind t, const Value& a, const Value& b, const char* prefix = "cmp") {
+Value IRBuilder::CreateICmpEQ(TypeKind t, const Value& a, const Value& b, const char* prefix) {
         return icmp("eq", t, a, b, prefix);
     }
-    Value CreateICmpNE(TypeKind t, const Value& a, const Value& b, const char* prefix = "cmp") {
+
+Value IRBuilder::CreateICmpNE(TypeKind t, const Value& a, const Value& b, const char* prefix) {
         return icmp("ne", t, a, b, prefix);
     }
 
-    // Vector ICmp + SExt to all-ones/all-zeros mask vector (e.g. CMEQ, CMGT, CMGE, CMHI, CMHS, CMTST)
-    Value CreateVecICmpSExt(const char* pred, TypeKind vt, const Value& a, const Value& b) {
+Value IRBuilder::CreateVecICmpSExt(const char* pred, TypeKind vt, const Value& a, const Value& b) {
         std::string cmp_r = fn_->next_reg("vcmp");
         std::string sx_r = fn_->next_reg("vsx");
         llvm::Value* lhs = resolve_llvm_value(a);
         llvm::Value* rhs = resolve_llvm_value(b);
-        llvm::Value* cmp_v = builder_.CreateICmp(parse_icmp_pred(pred), lhs, rhs, strip_ssa_pct(cmp_r));
-        llvm::Value* sx_v = builder_.CreateSExt(cmp_v, llvm_type(vt), strip_ssa_pct(sx_r));
+        llvm::Value* cmp_v = impl_->builder.CreateICmp(parse_icmp_pred(pred), lhs, rhs, strip_ssa_pct(cmp_r));
+        llvm::Value* sx_v = impl_->builder.CreateSExt(cmp_v, llvm_type(vt), strip_ssa_pct(sx_r));
         fn_->register_ssa_value(cmp_r, cmp_v);
         fn_->register_ssa_value(sx_r, sx_v);
 
@@ -1128,15 +693,14 @@ public:
         return Value::reg(vt, sx_r, sx_v);
     }
 
-    // Vector ABS via ICmpSLT < 0 + Select(neg, pos)
-    Value CreateVecAbs(TypeKind vt, const Value& a, const Value& neg) {
+Value IRBuilder::CreateVecAbs(TypeKind vt, const Value& a, const Value& neg) {
         std::string cmp_r = fn_->next_reg("vcmp");
         std::string sel_r = fn_->next_reg("vsel");
         llvm::Value* av = resolve_llvm_value(a);
         llvm::Value* nv = resolve_llvm_value(neg);
         llvm::Value* zv = llvm::Constant::getNullValue(llvm_type(vt));
-        llvm::Value* cmp_v = builder_.CreateICmpSLT(av, zv, strip_ssa_pct(cmp_r));
-        llvm::Value* sel_v = builder_.CreateSelect(cmp_v, nv, av, strip_ssa_pct(sel_r));
+        llvm::Value* cmp_v = impl_->builder.CreateICmpSLT(av, zv, strip_ssa_pct(cmp_r));
+        llvm::Value* sel_v = impl_->builder.CreateSelect(cmp_v, nv, av, strip_ssa_pct(sel_r));
         fn_->register_ssa_value(cmp_r, cmp_v);
         fn_->register_ssa_value(sel_r, sel_v);
 
@@ -1157,12 +721,12 @@ public:
         return Value::reg(vt, sel_r, sel_v);
     }
 
-    Value select(TypeKind t, const Value& cond, const Value& tv, const Value& fv, const char* prefix = "sel") {
+Value IRBuilder::select(TypeKind t, const Value& cond, const Value& tv, const Value& fv, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* cv = resolve_llvm_value(cond);
         llvm::Value* tv_v = resolve_llvm_value(tv);
         llvm::Value* fv_v = resolve_llvm_value(fv);
-        llvm::Value* res = builder_.CreateSelect(cv, tv_v, fv_v, strip_ssa_pct(r));
+        llvm::Value* res = impl_->builder.CreateSelect(cv, tv_v, fv_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1178,7 +742,7 @@ public:
         return Value::reg(t, r, res);
     }
 
-    Value cast(const char* op, const Value& v, TypeKind dst_t, const char* prefix = "c") {
+Value IRBuilder::cast(const char* op, const Value& v, TypeKind dst_t, const char* prefix) {
         if (v.type == dst_t) return v;
         std::string r = fn_->next_reg(prefix);
         llvm::Instruction::CastOps opc = llvm::Instruction::BitCast;
@@ -1196,7 +760,7 @@ public:
         else if (std::strcmp(op, "fptoui") == 0) opc = llvm::Instruction::FPToUI;
 
         llvm::Value* src = resolve_llvm_value(v);
-        llvm::Value* res = builder_.CreateCast(opc, src, llvm_type(dst_t), strip_ssa_pct(r));
+        llvm::Value* res = impl_->builder.CreateCast(opc, src, llvm_type(dst_t), strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1210,30 +774,30 @@ public:
         return Value::reg(dst_t, r, res);
     }
 
-    Value zext_or_trunc(const Value& v, TypeKind dst_t) {
+Value IRBuilder::zext_or_trunc(const Value& v, TypeKind dst_t) {
         if (v.type == dst_t) return v;
         return cast(static_cast<int>(dst_t) > static_cast<int>(v.type) ? "zext" : "trunc", v, dst_t);
     }
 
-    Value sext(const Value& v, TypeKind dst_t) {
+Value IRBuilder::sext(const Value& v, TypeKind dst_t) {
         if (v.type == dst_t) return v;
         return cast("sext", v, dst_t);
     }
 
-    Value bitcast(const Value& v, TypeKind dst_t) {
+Value IRBuilder::bitcast(const Value& v, TypeKind dst_t) {
         if (v.type == dst_t) return v;
         return cast("bitcast", v, dst_t);
     }
 
-    Value CreateIntToPtr(const Value& addr_i64, const char* prefix = "atp") {
+Value IRBuilder::CreateIntToPtr(const Value& addr_i64, const char* prefix) {
         return cast("inttoptr", addr_i64, TypeKind::Pointer, prefix);
     }
 
-    Value CreatePtrToInt(const Value& ptr_val, const char* prefix = "p2i") {
+Value IRBuilder::CreatePtrToInt(const Value& ptr_val, const char* prefix) {
         return cast("ptrtoint", ptr_val, TypeKind::Int64, prefix);
     }
 
-    Value CreateExtractElementDyn(TypeKind vt, TypeKind et, const Value& vec, const Value& idx, const char* prefix = "el") {
+Value IRBuilder::CreateExtractElementDyn(TypeKind vt, TypeKind et, const Value& vec, const Value& idx, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1247,12 +811,12 @@ public:
         return Value::reg(et, r);
     }
 
-    Value CreateExtractElement(TypeKind vt, TypeKind et, const Value& vec, unsigned idx, const char* prefix = "el") {
+Value IRBuilder::CreateExtractElement(TypeKind vt, TypeKind et, const Value& vec, unsigned idx, const char* prefix) {
         (void)vt;
         std::string r = fn_->next_reg(prefix);
         llvm::Value* vec_v = resolve_llvm_value(vec);
-        llvm::Value* idx_v = builder_.getInt32(idx);
-        llvm::Value* res = builder_.CreateExtractElement(vec_v, idx_v, strip_ssa_pct(r));
+        llvm::Value* idx_v = impl_->builder.getInt32(idx);
+        llvm::Value* res = impl_->builder.CreateExtractElement(vec_v, idx_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1266,12 +830,12 @@ public:
         return Value::reg(et, r, res);
     }
 
-    Value CreateInsertElement(TypeKind vt, const Value& vec, const Value& elt, unsigned idx, const char* prefix = "ins") {
+Value IRBuilder::CreateInsertElement(TypeKind vt, const Value& vec, const Value& elt, unsigned idx, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* vec_v = resolve_llvm_value(vec);
         llvm::Value* elt_v = resolve_llvm_value(elt);
-        llvm::Value* idx_v = builder_.getInt32(idx);
-        llvm::Value* res = builder_.CreateInsertElement(vec_v, elt_v, idx_v, strip_ssa_pct(r));
+        llvm::Value* idx_v = impl_->builder.getInt32(idx);
+        llvm::Value* res = impl_->builder.CreateInsertElement(vec_v, elt_v, idx_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
         Instruction inst;
@@ -1286,13 +850,12 @@ public:
         return Value::reg(vt, r, res);
     }
 
-    Value CreateShuffleVector(TypeKind vt, const Value& a, const Value& b, const std::vector<int>& mask,
-                              const char* prefix = "shuf", TypeKind out_vt = TypeKind::Void) {
+Value IRBuilder::CreateShuffleVector(TypeKind vt, const Value& a, const Value& b, const std::vector<int>& mask, const char* prefix, TypeKind out_vt) {
         TypeKind res_vt = (out_vt == TypeKind::Void) ? vt : out_vt;
         std::string r = fn_->next_reg(prefix);
         llvm::Value* av = resolve_llvm_value(a);
         llvm::Value* bv = resolve_llvm_value(b);
-        llvm::Value* res = builder_.CreateShuffleVector(av, bv, mask, strip_ssa_pct(r));
+        llvm::Value* res = impl_->builder.CreateShuffleVector(av, bv, mask, strip_ssa_pct(r));
         if (res_vt == vt) {
             fn_->register_ssa_value(r, res);
         }
@@ -1309,10 +872,10 @@ public:
         return Value::reg(res_vt, r, (res_vt == vt) ? res : nullptr);
     }
 
-    Value CreateVolatileLoadGlobalI32(const std::string& global_name, unsigned align, const char* prefix = "prof") {
+Value IRBuilder::CreateVolatileLoadGlobalI32(const std::string& global_name, unsigned align, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* gvar = resolve_llvm_value(Value::global_sym(global_name));
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(builder_.getInt32Ty(), gvar, llvm::Align(align), true, strip_ssa_pct(r));
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(impl_->builder.getInt32Ty(), gvar, llvm::Align(align), true, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
 
         Instruction inst;
@@ -1325,13 +888,11 @@ public:
         return Value::reg(TypeKind::Int32, r, ld);
     }
 
-    Value CreateAtomicLoad(TypeKind mt, const Value& ptr_val, unsigned align,
-                           llvm::AtomicOrdering ordering, const char* prefix = "ldx",
-                           bool guest_noalias_md = true) {
+Value IRBuilder::CreateAtomicLoad(TypeKind mt, const Value& ptr_val, unsigned align, AtomicOrdering ordering, const char* prefix, bool guest_noalias_md) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* pv = resolve_llvm_value(ptr_val);
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(llvm_type(mt), pv, llvm::Align(align), strip_ssa_pct(r));
-        ld->setAtomic(ordering);
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(llvm_type(mt), pv, llvm::Align(align), strip_ssa_pct(r));
+        ld->setAtomic(to_llvm_atomic_ordering(ordering));
         fn_->register_ssa_value(r, ld);
 
         Instruction inst;
@@ -1345,13 +906,12 @@ public:
         return Value::reg(mt, r, ld);
     }
 
-    void CreateAtomicStore(TypeKind mt, const Value& val, const Value& ptr_val, unsigned align,
-                           llvm::AtomicOrdering ordering, bool guest_noalias_md = true) {
+void IRBuilder::CreateAtomicStore(TypeKind mt, const Value& val, const Value& ptr_val, unsigned align, AtomicOrdering ordering, bool guest_noalias_md) {
         (void)mt;
         llvm::Value* vv = resolve_llvm_value(val);
         llvm::Value* pv = resolve_llvm_value(ptr_val);
-        llvm::StoreInst* st = builder_.CreateAlignedStore(vv, pv, llvm::Align(align));
-        st->setAtomic(ordering);
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(vv, pv, llvm::Align(align));
+        st->setAtomic(to_llvm_atomic_ordering(ordering));
 
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1362,8 +922,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    // Ensure a linkonce_odr thread_local global exists in the LLVM module.
-    llvm::GlobalVariable* get_or_create_tls_global(const char* sym, TypeKind ty, unsigned align) {
+llvm::GlobalVariable* IRBuilder::get_or_create_tls_global(const char* sym, TypeKind ty, unsigned align) {
         llvm::Module* m = fn_->parent_mod->llvm_mod.get();
         if (auto* existing = m->getNamedGlobal(sym)) return existing;
         llvm::Type* lt = llvm_type(ty);
@@ -1376,11 +935,11 @@ public:
         return gv;
     }
 
-    Value CreateTlsLoad(TypeKind ty, const char* sym, unsigned align, const char* prefix = "tls") {
+Value IRBuilder::CreateTlsLoad(TypeKind ty, const char* sym, unsigned align, const char* prefix) {
         fn_->parent_mod->uses_excl_monitor = true;
         std::string r = fn_->next_reg(prefix);
         auto* gv = get_or_create_tls_global(sym, ty, align);
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(llvm_type(ty), gv, llvm::Align(align), strip_ssa_pct(r));
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(llvm_type(ty), gv, llvm::Align(align), strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1392,11 +951,11 @@ public:
         return Value::reg(ty, r, ld);
     }
 
-    void CreateTlsStore(TypeKind ty, const Value& val, const char* sym, unsigned align) {
+void IRBuilder::CreateTlsStore(TypeKind ty, const Value& val, const char* sym, unsigned align) {
         fn_->parent_mod->uses_excl_monitor = true;
         auto* gv = get_or_create_tls_global(sym, ty, align);
         llvm::Value* vv = resolve_llvm_value(val);
-        llvm::StoreInst* st = builder_.CreateAlignedStore(vv, gv, llvm::Align(align));
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(vv, gv, llvm::Align(align));
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.llvm_inst = st;
@@ -1404,20 +963,18 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    // Emit atomic cmpxchg + extractvalue { mt, i1 } %cx, 1 and return the i1 success value
-    Value CreateAtomicCmpXchgOk(TypeKind mt, const Value& ptr_val, const Value& exp_val,
-                                const Value& new_val, unsigned align) {
+Value IRBuilder::CreateAtomicCmpXchgOk(TypeKind mt, const Value& ptr_val, const Value& exp_val, const Value& new_val, unsigned align) {
         std::string cx_r = fn_->next_reg("cx");
         std::string ok_r = fn_->next_reg("cxok");
         llvm::Value* pv = resolve_llvm_value(ptr_val);
         llvm::Value* ev = resolve_llvm_value(exp_val);
         llvm::Value* nv = resolve_llvm_value(new_val);
-        auto* cx = builder_.CreateAtomicCmpXchg(
+        auto* cx = impl_->builder.CreateAtomicCmpXchg(
             pv, ev, nv, llvm::MaybeAlign(align),
             llvm::AtomicOrdering::SequentiallyConsistent,
             llvm::AtomicOrdering::SequentiallyConsistent);
         cx->setName(strip_ssa_pct(cx_r));
-        auto* ok = builder_.CreateExtractValue(cx, {1}, strip_ssa_pct(ok_r));
+        auto* ok = impl_->builder.CreateExtractValue(cx, {1}, strip_ssa_pct(ok_r));
         fn_->register_ssa_value(cx_r, cx);
         fn_->register_ssa_value(ok_r, ok);
 
@@ -1438,19 +995,18 @@ public:
         return Value::reg(TypeKind::Int1, ok_r, ok);
     }
 
-    Value CreateAtomicCmpXchgVal(TypeKind mt, const Value& ptr_val, const Value& exp_val,
-                                 const Value& new_val, unsigned align) {
+Value IRBuilder::CreateAtomicCmpXchgVal(TypeKind mt, const Value& ptr_val, const Value& exp_val, const Value& new_val, unsigned align) {
         std::string cx_r = fn_->next_reg("cas");
         std::string old_r = fn_->next_reg("casold");
         llvm::Value* pv = resolve_llvm_value(ptr_val);
         llvm::Value* ev = resolve_llvm_value(exp_val);
         llvm::Value* nv = resolve_llvm_value(new_val);
-        auto* cx = builder_.CreateAtomicCmpXchg(
+        auto* cx = impl_->builder.CreateAtomicCmpXchg(
             pv, ev, nv, llvm::MaybeAlign(align),
             llvm::AtomicOrdering::SequentiallyConsistent,
             llvm::AtomicOrdering::SequentiallyConsistent);
         cx->setName(strip_ssa_pct(cx_r));
-        auto* old_v = builder_.CreateExtractValue(cx, {0}, strip_ssa_pct(old_r));
+        auto* old_v = impl_->builder.CreateExtractValue(cx, {0}, strip_ssa_pct(old_r));
         fn_->register_ssa_value(cx_r, cx);
         fn_->register_ssa_value(old_r, old_v);
 
@@ -1471,8 +1027,7 @@ public:
         return Value::reg(mt, old_r, old_v);
     }
 
-    Value CreateAtomicRMW(const char* rmw_op, TypeKind mt, const Value& ptr_val,
-                          const Value& val, unsigned align) {
+Value IRBuilder::CreateAtomicRMW(const char* rmw_op, TypeKind mt, const Value& ptr_val, const Value& val, unsigned align) {
         std::string r = fn_->next_reg("rmw");
         llvm::Value* pv = resolve_llvm_value(ptr_val);
         llvm::Value* vv = resolve_llvm_value(val);
@@ -1487,7 +1042,7 @@ public:
         else if (std::strcmp(rmw_op, "min") == 0) op = llvm::AtomicRMWInst::Min;
         else if (std::strcmp(rmw_op, "umax") == 0) op = llvm::AtomicRMWInst::UMax;
         else if (std::strcmp(rmw_op, "umin") == 0) op = llvm::AtomicRMWInst::UMin;
-        raw_i = builder_.CreateAtomicRMW(op, pv, vv, llvm::MaybeAlign(align),
+        raw_i = impl_->builder.CreateAtomicRMW(op, pv, vv, llvm::MaybeAlign(align),
                                          llvm::AtomicOrdering::SequentiallyConsistent);
         raw_i->setName(strip_ssa_pct(r));
         fn_->register_ssa_value(r, raw_i);
@@ -1504,9 +1059,7 @@ public:
         return Value::reg(mt, r, raw_i);
     }
 
-    Value CreateCall(TypeKind ret_t, const std::string& callee_name,
-                     const std::vector<Value>& args, const char* prefix = "call",
-                     OpTag tag = OpTag::RawIR) {
+Value IRBuilder::CreateCall(TypeKind ret_t, const std::string& callee_name, const std::vector<Value>& args, const char* prefix, OpTag tag) {
         std::string clean_name = (!callee_name.empty() && callee_name[0] == '@')
                                ? callee_name.substr(1)
                                : callee_name;
@@ -1521,7 +1074,7 @@ public:
         llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(ret_t), param_tys, false);
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction(clean_name, fty);
         std::string r = (ret_t == TypeKind::Void) ? "" : fn_->next_reg(prefix);
-        llvm::CallInst* call = builder_.CreateCall(callee, arg_vals, strip_ssa_pct(r));
+        llvm::CallInst* call = impl_->builder.CreateCall(callee, arg_vals, strip_ssa_pct(r));
         if (!r.empty()) {
             fn_->register_ssa_value(r, call);
         }
@@ -1536,13 +1089,13 @@ public:
         return Value::reg(ret_t, r, call);
     }
 
-    Value CreateAlloca(TypeKind t, unsigned align = 0, const char* prefix = "a") {
+Value IRBuilder::CreateAlloca(TypeKind t, unsigned align, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         unsigned al = align ? align : ((t == TypeKind::Int128 || t == TypeKind::Vec16xI8 ||
                                         t == TypeKind::Vec8xI16 || t == TypeKind::Vec4xI32 ||
                                         t == TypeKind::Vec2xI64 || t == TypeKind::Vec4xF32 ||
                                         t == TypeKind::Vec2xF64) ? 16 : (t == TypeKind::Int1 ? 1 : 8));
-        llvm::AllocaInst* ai = builder_.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
+        llvm::AllocaInst* ai = impl_->builder.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ai);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1554,10 +1107,10 @@ public:
         return Value::reg(TypeKind::Pointer, r, ai);
     }
 
-    Value CreateNamedAlloca(TypeKind t, const std::string& exact_name, unsigned align = 0) {
+Value IRBuilder::CreateNamedAlloca(TypeKind t, const std::string& exact_name, unsigned align) {
         std::string r = (!exact_name.empty() && exact_name[0] == '%') ? exact_name : ("%" + exact_name);
         unsigned al = align ? align : ((t == TypeKind::Int128) ? 16 : (t == TypeKind::Int1 ? 1 : 8));
-        llvm::AllocaInst* ai = builder_.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
+        llvm::AllocaInst* ai = impl_->builder.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ai);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1569,11 +1122,10 @@ public:
         return Value::reg(TypeKind::Pointer, r, ai);
     }
 
-    Value CreateLoad(TypeKind t, const Value& ptr, unsigned align = 0, OpTag tag = OpTag::RawIR,
-                     const char* prefix = "ld", const Value& guest_addr = {}, uint64_t pc = 0, int arch_reg = -1) {
+Value IRBuilder::CreateLoad(TypeKind t, const Value& ptr, unsigned align, OpTag tag, const char* prefix, const Value& guest_addr, uint64_t pc, int arch_reg) {
         std::string r = fn_->next_reg(prefix);
         unsigned al = align ? align : 1;
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(llvm_type(t), resolve_llvm_value(ptr),
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(llvm_type(t), resolve_llvm_value(ptr),
                                                         llvm::Align(al), strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
         Instruction inst;
@@ -1590,10 +1142,9 @@ public:
         return Value::reg(t, r, ld);
     }
 
-    void CreateStore(const Value& val, const Value& ptr, unsigned align = 0, OpTag tag = OpTag::RawIR,
-                     const Value& guest_addr = {}, uint64_t pc = 0, int arch_reg = -1) {
+void IRBuilder::CreateStore(const Value& val, const Value& ptr, unsigned align, OpTag tag, const Value& guest_addr, uint64_t pc, int arch_reg) {
         unsigned al = align ? align : 1;
-        llvm::StoreInst* st = builder_.CreateAlignedStore(resolve_llvm_value(val), resolve_llvm_value(ptr),
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(resolve_llvm_value(val), resolve_llvm_value(ptr),
                                                           llvm::Align(al));
         Instruction inst;
         inst.tag = tag;
@@ -1612,9 +1163,9 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    Value CreateGEP_i8(const Value& base, const Value& byte_off, const char* prefix = "gep") {
+Value IRBuilder::CreateGEP_i8(const Value& base, const Value& byte_off, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
-        llvm::Value* g = builder_.CreateInBoundsGEP(llvm::Type::getInt8Ty(context()),
+        llvm::Value* g = impl_->builder.CreateInBoundsGEP(llvm::Type::getInt8Ty(context()),
                                                     resolve_llvm_value(base),
                                                     resolve_llvm_value(byte_off), strip_ssa_pct(r));
         fn_->register_ssa_value(r, g);
@@ -1630,13 +1181,13 @@ public:
         return Value::reg(TypeKind::Pointer, r, g);
     }
 
-    Value CreateGEP_i8(const Value& base, int64_t byte_off, const char* prefix = "gep") {
+Value IRBuilder::CreateGEP_i8(const Value& base, int64_t byte_off, const char* prefix) {
         return CreateGEP_i8(base, Value::imm(TypeKind::Int64, static_cast<uint64_t>(byte_off)), prefix);
     }
 
-    Value CreateGEP_ptr(const Value& base, const Value& idx, const char* prefix = "slot") {
+Value IRBuilder::CreateGEP_ptr(const Value& base, const Value& idx, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
-        llvm::Value* g = builder_.CreateInBoundsGEP(llvm::PointerType::getUnqual(context()),
+        llvm::Value* g = impl_->builder.CreateInBoundsGEP(llvm::PointerType::getUnqual(context()),
                                                     resolve_llvm_value(base),
                                                     resolve_llvm_value(idx), strip_ssa_pct(r));
         fn_->register_ssa_value(r, g);
@@ -1652,7 +1203,7 @@ public:
         return Value::reg(TypeKind::Pointer, r, g);
     }
 
-    Value CreateFNeg(TypeKind t, const Value& v, const char* prefix = "fneg") {
+Value IRBuilder::CreateFNeg(TypeKind t, const Value& v, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1664,7 +1215,7 @@ public:
         return Value::reg(t, r);
     }
 
-    Value fcmp(const char* pred, TypeKind t, const Value& a, const Value& b, const char* prefix = "fcmp") {
+Value IRBuilder::fcmp(const char* pred, TypeKind t, const Value& a, const Value& b, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         Instruction inst;
         inst.tag = OpTag::RawIR;
@@ -1677,7 +1228,7 @@ public:
         return Value::reg(TypeKind::Int1, r);
     }
 
-    Value CreatePhi(TypeKind t, const std::vector<std::pair<Value, std::string>>& incoming, const char* prefix = "phi") {
+Value IRBuilder::CreatePhi(TypeKind t, const std::vector<std::pair<Value, std::string>>& incoming, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         std::ostringstream os;
         os << r << " = phi " << type_str(t) << " ";
@@ -1694,8 +1245,7 @@ public:
         return Value::reg(t, r);
     }
 
-    void CreateSwitch(const Value& cond, const std::string& def_label,
-                      const std::vector<std::pair<uint64_t, std::string>>& cases) {
+void IRBuilder::CreateSwitch(const Value& cond, const std::string& def_label, const std::vector<std::pair<uint64_t, std::string>>& cases) {
         std::ostringstream os;
         os << "switch " << type_str(cond.type) << " " << cond.repr << ", label %" << def_label << " [ ";
         for (const auto& kv : cases) {
@@ -1710,8 +1260,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    Value CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::vector<Value>& args,
-                        OpTag tag = OpTag::IndirectCall, const char* prefix = "c") {
+Value IRBuilder::CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::vector<Value>& args, OpTag tag, const char* prefix) {
         std::ostringstream os;
         std::string r;
         if (ret_t != TypeKind::Void) {
@@ -1734,18 +1283,17 @@ public:
         return (ret_t == TypeKind::Void) ? Value{} : Value::reg(ret_t, r);
     }
 
-    void CreateVoidCallPtr(const Value& fn_ptr, const std::vector<Value>& args, OpTag tag = OpTag::IndirectCall) {
+void IRBuilder::CreateVoidCallPtr(const Value& fn_ptr, const std::vector<Value>& args, OpTag tag) {
         CreateCallPtr(TypeKind::Void, fn_ptr, args, tag);
     }
 
-    void CreateVoidCall(const std::string& callee_name, const std::vector<Value>& args,
-                        OpTag tag = OpTag::RawIR) {
+void IRBuilder::CreateVoidCall(const std::string& callee_name, const std::vector<Value>& args, OpTag tag) {
         CreateCall(TypeKind::Void, callee_name, args, "", tag);
     }
 
-    void CreateBr(const std::string& target_label, uint64_t target_pc = 0, OpTag tag = OpTag::UncondBranch) {
+void IRBuilder::CreateBr(const std::string& target_label, uint64_t target_pc, OpTag tag) {
         BasicBlock* target_bb = fn_->create_block(target_label, target_pc);
-        llvm::BranchInst* br = builder_.CreateBr(target_bb->llvm_bb);
+        llvm::BranchInst* br = impl_->builder.CreateBr(target_bb->llvm_bb);
         Instruction inst;
         inst.tag = tag;
         inst.target_label = target_label;
@@ -1755,8 +1303,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    Value CreateCondEval(int cond_code, const std::string& out_reg, const Value& nzcv,
-                         std::string rendered_ir, llvm::Instruction* llvm_i = nullptr) {
+Value IRBuilder::CreateCondEval(int cond_code, const std::string& out_reg, const Value& nzcv, std::string rendered_ir, llvm::Instruction* llvm_i) {
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.cond_code = cond_code;
@@ -1769,12 +1316,11 @@ public:
         return Value::reg(TypeKind::Int1, out_reg, llvm_i);
     }
 
-    void CreateGuestCondBr(const Value& cond_i1, const std::string& true_label, const std::string& false_label,
-                           int cond_code, uint64_t pc, uint64_t branch_target_pc) {
+void IRBuilder::CreateGuestCondBr(const Value& cond_i1, const std::string& true_label, const std::string& false_label, int cond_code, uint64_t pc, uint64_t branch_target_pc) {
         BasicBlock* t_bb = fn_->create_block(true_label, branch_target_pc);
         BasicBlock* f_bb = fn_->create_block(false_label, pc + 4);
         llvm::Value* cv = resolve_llvm_value(cond_i1);
-        llvm::BranchInst* br = builder_.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
+        llvm::BranchInst* br = impl_->builder.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
         Instruction inst;
         inst.tag = OpTag::CondBranch;
         inst.guest_pc = pc;
@@ -1788,12 +1334,11 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateCondBr(const Value& cond_i1, const std::string& true_label, const std::string& false_label,
-                      int cond_code = -1, uint64_t pc = 0, OpTag tag = OpTag::CondBranch) {
+void IRBuilder::CreateCondBr(const Value& cond_i1, const std::string& true_label, const std::string& false_label, int cond_code, uint64_t pc, OpTag tag) {
         BasicBlock* t_bb = fn_->create_block(true_label);
         BasicBlock* f_bb = fn_->create_block(false_label);
         llvm::Value* cv = resolve_llvm_value(cond_i1);
-        llvm::BranchInst* br = builder_.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
+        llvm::BranchInst* br = impl_->builder.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
         Instruction inst;
         inst.tag = tag;
         inst.guest_pc = pc;
@@ -1806,8 +1351,8 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateRetVoid(uint64_t pc = 0) {
-        llvm::ReturnInst* ret = builder_.CreateRetVoid();
+void IRBuilder::CreateRetVoid(uint64_t pc) {
+        llvm::ReturnInst* ret = impl_->builder.CreateRetVoid();
         Instruction inst;
         inst.tag = OpTag::Return;
         inst.guest_pc = pc;
@@ -1816,8 +1361,8 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateRet(const Value& val, uint64_t pc = 0) {
-        llvm::ReturnInst* ret = builder_.CreateRet(resolve_llvm_value(val));
+void IRBuilder::CreateRet(const Value& val, uint64_t pc) {
+        llvm::ReturnInst* ret = impl_->builder.CreateRet(resolve_llvm_value(val));
         Instruction inst;
         inst.tag = OpTag::Return;
         inst.guest_pc = pc;
@@ -1827,8 +1372,8 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateFence(AtomicOrdering ord = AtomicOrdering::SequentiallyConsistent) {
-        llvm::FenceInst* fence = builder_.CreateFence(ord);
+void IRBuilder::CreateFence(AtomicOrdering ord) {
+        llvm::FenceInst* fence = impl_->builder.CreateFence(to_llvm_atomic_ordering(ord));
         Instruction inst;
         inst.tag = OpTag::MemBarrier;
         inst.llvm_inst = fence;
@@ -1836,17 +1381,16 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateTailCallRet(const std::string& callee_name, llvm::CallInst::TailCallKind tck,
-                           OpTag tag = OpTag::Return, uint64_t target_pc = 0) {
+void IRBuilder::CreateTailCallRet(const std::string& callee_name, TailCallKind tck, OpTag tag, uint64_t target_pc) {
         std::string clean_name = (!callee_name.empty() && callee_name[0] == '@')
                                ? callee_name.substr(1)
                                : callee_name;
         llvm::Type* ptr_ty = llvm_type(TypeKind::Pointer);
         llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(TypeKind::Void), {ptr_ty}, false);
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction(clean_name, fty);
-        llvm::CallInst* call = builder_.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
-        call->setTailCallKind(tck);
-        llvm::ReturnInst* ret = builder_.CreateRetVoid();
+        llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
+        call->setTailCallKind(to_llvm_tail_call_kind(tck));
+        llvm::ReturnInst* ret = impl_->builder.CreateRetVoid();
 
         Instruction inst;
         inst.tag = tag;
@@ -1856,14 +1400,14 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateDirectCall(const std::string& callee_name, uint64_t pc, uint64_t target_pc) {
+void IRBuilder::CreateDirectCall(const std::string& callee_name, uint64_t pc, uint64_t target_pc) {
         std::string clean_name = (!callee_name.empty() && callee_name[0] == '@')
                                ? callee_name.substr(1)
                                : callee_name;
         llvm::Type* ptr_ty = llvm_type(TypeKind::Pointer);
         llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(TypeKind::Void), {ptr_ty}, false);
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction(clean_name, fty);
-        llvm::CallInst* call = builder_.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
+        llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
 
         Instruction inst;
         inst.tag = OpTag::DirectCall;
@@ -1874,11 +1418,11 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateIndirectCall(const Value& target, uint64_t pc) {
+void IRBuilder::CreateIndirectCall(const Value& target, uint64_t pc) {
         llvm::Type* ptr_ty = llvm_type(TypeKind::Pointer);
         llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(TypeKind::Void), {ptr_ty}, false);
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction("rt_dispatch", fty);
-        llvm::CallInst* call = builder_.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
+        llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
 
         Instruction inst;
         inst.tag = OpTag::IndirectCall;
@@ -1889,7 +1433,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateIndirectJump(const Value& target, uint64_t pc) {
+void IRBuilder::CreateIndirectJump(const Value& target, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::IndirectJump;
         inst.guest_pc = pc;
@@ -1898,13 +1442,13 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateUdfTrap(uint64_t pc) {
+void IRBuilder::CreateUdfTrap(uint64_t pc) {
         llvm::Type* ptr_ty = llvm_type(TypeKind::Pointer);
         llvm::Type* i64_ty = llvm_type(TypeKind::Int64);
         llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(TypeKind::Void), {ptr_ty, i64_ty}, false);
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction("rt_udf", fty);
-        llvm::CallInst* call = builder_.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr()), builder_.getInt64(pc)});
-        llvm::UnreachableInst* unr = builder_.CreateUnreachable();
+        llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr()), impl_->builder.getInt64(pc)});
+        llvm::UnreachableInst* unr = impl_->builder.CreateUnreachable();
 
         Instruction inst;
         inst.tag = OpTag::UdfTrap;
@@ -1914,7 +1458,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateSvcTrap(uint32_t imm, uint64_t pc) {
+void IRBuilder::CreateSvcTrap(uint32_t imm, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::SvcTrap;
         inst.guest_pc = pc;
@@ -1923,7 +1467,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateBrkTrap(uint32_t imm, uint64_t pc) {
+void IRBuilder::CreateBrkTrap(uint32_t imm, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::BrkTrap;
         inst.guest_pc = pc;
@@ -1932,7 +1476,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateMemBarrier(uint32_t op2, uint64_t pc) {
+void IRBuilder::CreateMemBarrier(uint32_t op2, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::MemBarrier;
         inst.guest_pc = pc;
@@ -1941,7 +1485,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateDcZva(const Value& addr, uint64_t pc) {
+void IRBuilder::CreateDcZva(const Value& addr, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::DcZva;
         inst.guest_pc = pc;
@@ -1950,7 +1494,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateSysRegRead(int rt, uint32_t key, uint64_t pc) {
+void IRBuilder::CreateSysRegRead(int rt, uint32_t key, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::SysRegRead;
         inst.guest_pc = pc;
@@ -1960,7 +1504,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void CreateSysRegWrite(const Value& val, uint32_t key, uint64_t pc) {
+void IRBuilder::CreateSysRegWrite(const Value& val, uint32_t key, uint64_t pc) {
         Instruction inst;
         inst.tag = OpTag::SysRegWrite;
         inst.guest_pc = pc;
@@ -1970,8 +1514,7 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    // Read architectural register (0..30 = X0..X30, 31 = SP, 32 = NZCV, 64..95 = V0..V31)
-    Value read_arch_reg(int reg, TypeKind t = TypeKind::Int64) {
+Value IRBuilder::read_arch_reg(int reg, TypeKind t) {
         TypeKind storage_t = (reg >= 64) ? TypeKind::Int128 : TypeKind::Int64;
         std::string r = fn_->next_reg("r");
         std::string ptr_reg = r + ".p";
@@ -1982,9 +1525,9 @@ public:
         int align = (reg >= 64) ? 16 : 8;
 
         llvm::Value* cpu_v = resolve_llvm_value(Value::cpu_ptr());
-        llvm::Value* gep = builder_.CreateInBoundsGEP(
-            builder_.getInt8Ty(), cpu_v, builder_.getInt64(offset), strip_ssa_pct(ptr_reg));
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(
+        llvm::Value* gep = impl_->builder.CreateInBoundsGEP(
+            impl_->builder.getInt8Ty(), cpu_v, impl_->builder.getInt64(offset), strip_ssa_pct(ptr_reg));
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(
             llvm_type(storage_t), gep, llvm::Align(align), strip_ssa_pct(r));
         fn_->register_ssa_value(ptr_reg, gep);
         fn_->register_ssa_value(r, ld);
@@ -2012,10 +1555,7 @@ public:
         return val;
     }
 
-    // Write architectural register
-    void write_arch_reg(int reg, const Value& v, OpTag tag = OpTag::CpuRegWrite,
-                        std::string prefix = "", int cmp_kind = 0, unsigned cmp_sf = 1,
-                        Value cmp_lhs = {}, Value cmp_rhs = {}, std::string cmp_res = "") {
+void IRBuilder::write_arch_reg(int reg, const Value& v, OpTag tag, std::string prefix, int cmp_kind, unsigned cmp_sf, Value cmp_lhs, Value cmp_rhs, std::string cmp_res) {
         TypeKind storage_t = (reg >= 64) ? TypeKind::Int128 : TypeKind::Int64;
         Value store_val = v;
         if (v.type != storage_t) {
@@ -2038,9 +1578,9 @@ public:
         std::string ptr_reg = fn_->next_reg("wp");
 
         llvm::Value* cpu_v = resolve_llvm_value(Value::cpu_ptr());
-        llvm::Value* gep = builder_.CreateInBoundsGEP(
-            builder_.getInt8Ty(), cpu_v, builder_.getInt64(offset), strip_ssa_pct(ptr_reg));
-        llvm::StoreInst* st = builder_.CreateAlignedStore(
+        llvm::Value* gep = impl_->builder.CreateInBoundsGEP(
+            impl_->builder.getInt8Ty(), cpu_v, impl_->builder.getInt64(offset), strip_ssa_pct(ptr_reg));
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(store_val), gep, llvm::Align(align));
         fn_->register_ssa_value(ptr_reg, gep);
 
@@ -2061,13 +1601,13 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    void write_cpu_field_i64(int byte_offset, const Value& v) {
+void IRBuilder::write_cpu_field_i64(int byte_offset, const Value& v) {
         Value v64 = (v.type == TypeKind::Int64) ? v : cast("zext", v, TypeKind::Int64);
         std::string ptr_reg = fn_->next_reg("fp");
         llvm::Value* cpu_v = resolve_llvm_value(Value::cpu_ptr());
-        llvm::Value* gep = builder_.CreateInBoundsGEP(
-            builder_.getInt8Ty(), cpu_v, builder_.getInt64(byte_offset), strip_ssa_pct(ptr_reg));
-        llvm::StoreInst* st = builder_.CreateAlignedStore(
+        llvm::Value* gep = impl_->builder.CreateInBoundsGEP(
+            impl_->builder.getInt8Ty(), cpu_v, impl_->builder.getInt64(byte_offset), strip_ssa_pct(ptr_reg));
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(v64), gep, llvm::Align(8));
         fn_->register_ssa_value(ptr_reg, gep);
 
@@ -2079,14 +1619,14 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-    Value read_cpu_field_i64(int byte_offset) {
+Value IRBuilder::read_cpu_field_i64(int byte_offset) {
         std::string ptr_reg = fn_->next_reg("fp");
         std::string r = fn_->next_reg("fv");
         llvm::Value* cpu_v = resolve_llvm_value(Value::cpu_ptr());
-        llvm::Value* gep = builder_.CreateInBoundsGEP(
-            builder_.getInt8Ty(), cpu_v, builder_.getInt64(byte_offset), strip_ssa_pct(ptr_reg));
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(
-            builder_.getInt64Ty(), gep, llvm::Align(8), strip_ssa_pct(r));
+        llvm::Value* gep = impl_->builder.CreateInBoundsGEP(
+            impl_->builder.getInt8Ty(), cpu_v, impl_->builder.getInt64(byte_offset), strip_ssa_pct(ptr_reg));
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(
+            impl_->builder.getInt64Ty(), gep, llvm::Align(8), strip_ssa_pct(r));
         fn_->register_ssa_value(ptr_reg, gep);
         fn_->register_ssa_value(r, ld);
 
@@ -2101,12 +1641,12 @@ public:
         return Value::reg(TypeKind::Int64, r, ld);
     }
 
-    Value guest_load(TypeKind t, const Value& addr_i64, uint64_t pc = 0) {
+Value IRBuilder::guest_load(TypeKind t, const Value& addr_i64, uint64_t pc) {
         std::string p = fn_->next_reg("gmp");
         std::string r = fn_->next_reg("gml");
-        llvm::Value* pv = builder_.CreateIntToPtr(
+        llvm::Value* pv = impl_->builder.CreateIntToPtr(
             resolve_llvm_value(addr_i64), llvm_type(TypeKind::Pointer), strip_ssa_pct(p));
-        llvm::LoadInst* ld = builder_.CreateAlignedLoad(
+        llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(
             llvm_type(t), pv, llvm::Align(1), strip_ssa_pct(r));
         fn_->register_ssa_value(p, pv);
         fn_->register_ssa_value(r, ld);
@@ -2124,12 +1664,12 @@ public:
         return Value::reg(t, r, ld);
     }
 
-    void guest_store(TypeKind t, const Value& addr_i64, const Value& val, uint64_t pc = 0) {
+void IRBuilder::guest_store(TypeKind t, const Value& addr_i64, const Value& val, uint64_t pc) {
         (void)t;
         std::string p = fn_->next_reg("gmp");
-        llvm::Value* pv = builder_.CreateIntToPtr(
+        llvm::Value* pv = impl_->builder.CreateIntToPtr(
             resolve_llvm_value(addr_i64), llvm_type(TypeKind::Pointer), strip_ssa_pct(p));
-        llvm::StoreInst* st = builder_.CreateAlignedStore(
+        llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(val), pv, llvm::Align(1));
         fn_->register_ssa_value(p, pv);
 
@@ -2144,15 +1684,4 @@ public:
         bb_->insts.push_back(std::move(inst));
     }
 
-private:
-    Function* fn_;
-    BasicBlock* bb_;
-    RawBuilder builder_;
-
-    static llvm::LLVMContext& get_fallback_context() {
-        static llvm::LLVMContext fallback_ctx;
-        return fallback_ctx;
-    }
-};
-
-} // namespace ultrs::llvm_ir
+} // namespace mali_bionic::lifter

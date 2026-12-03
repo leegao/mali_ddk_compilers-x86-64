@@ -1,9 +1,10 @@
 #include "ddk_vulkan_icd_plugin.h"
+#include "mali_domain_entry_discovery.hpp"
 
 #include <cstddef>
 #include <utility>
 
-#include "lifting/lifter_ir_helper.h"
+#include "lifting/lifter_ir_helper.hpp"
 
 namespace mali_bionic {
 
@@ -227,6 +228,11 @@ AArch64LifterPlugin::ForeignCallLoweringResult DdkVulkanIcdLifterPlugin::tryLowe
         return {true, callI64(host_sym, 3)};
     }
     return {};
+}
+
+
+void DdkVulkanIcdLifterPlugin::discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const {
+    discoverMaliVulkanAndKbaseEntries(loader);
 }
 
 } // namespace mali_bionic

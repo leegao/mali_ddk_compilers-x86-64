@@ -132,8 +132,6 @@ set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
     src/mali_vulkan_aapcs64_trampolines.cpp
     src/mali_vulkan_guest_bootstrap.cpp
-    "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/elf_callgraph.cpp"
-    "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
 )
 
 function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_libs lifted_obj)
@@ -194,6 +192,7 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     )
     target_include_directories(${target_name} PRIVATE
         "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
+        "${CMAKE_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
         "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
@@ -202,6 +201,8 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         target_link_libraries(${target_name} PRIVATE mali_trace)
     endif()
     target_link_libraries(${target_name} PRIVATE
+        bionic2llvm_core
+        ddk_vulkan_icd_plugins
         mali_bionic_runtime
         ${extra_link_libs}
         ${LLVM21_LINK_LIBS}

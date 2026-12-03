@@ -5,11 +5,21 @@
 // and `llvm::FCmpInst` helpers used across bionic2llvm optimization and lowering passes.
 #pragma once
 
-#include "llvm_ir.hpp"
+#include "ir/lifted_ir.hpp"
+#include <cstring>
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/NoFolder.h"
+#include "llvm/Support/Alignment.h"
 
-namespace ultrs::passes {
 
-using namespace ultrs::llvm_ir;
+namespace mali_bionic::lifter {
+
 
 class PassLLVMBuilder {
 public:
@@ -134,7 +144,7 @@ public:
 
     std::string emit_icmp(const char* pred, TypeKind tk, const std::string& lhs_repr,
                           const std::string& rhs_repr, const std::string& dst_reg) {
-        auto* cmp = builder_.CreateICmp(IRBuilder::parse_icmp_pred(pred),
+        auto* cmp = builder_.CreateICmp(([](const char* p){ if (!std::strcmp(p,"eq")) return llvm::CmpInst::ICMP_EQ; if (!std::strcmp(p,"ne")) return llvm::CmpInst::ICMP_NE; if (!std::strcmp(p,"ugt")) return llvm::CmpInst::ICMP_UGT; if (!std::strcmp(p,"uge")) return llvm::CmpInst::ICMP_UGE; if (!std::strcmp(p,"ult")) return llvm::CmpInst::ICMP_ULT; if (!std::strcmp(p,"ule")) return llvm::CmpInst::ICMP_ULE; if (!std::strcmp(p,"sgt")) return llvm::CmpInst::ICMP_SGT; if (!std::strcmp(p,"sge")) return llvm::CmpInst::ICMP_SGE; if (!std::strcmp(p,"slt")) return llvm::CmpInst::ICMP_SLT; if (!std::strcmp(p,"sle")) return llvm::CmpInst::ICMP_SLE; return llvm::CmpInst::ICMP_EQ; }(pred)),
                                         val(tk, lhs_repr), val(tk, rhs_repr),
                                         strip_ssa_pct(dst_reg));
         fn_.register_ssa_value(dst_reg, cmp);
@@ -185,4 +195,4 @@ private:
     llvm::IRBuilder<llvm::NoFolder> builder_;
 };
 
-} // namespace ultrs::passes
+} // namespace mali_bionic::lifter

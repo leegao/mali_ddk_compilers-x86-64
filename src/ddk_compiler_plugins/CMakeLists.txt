@@ -12,3 +12,6 @@ target_include_directories(ddk_compiler_plugins PUBLIC
     "${CMAKE_SOURCE_DIR}/src/bionic2llvm"
     "${LLVM21_INC_DIR}"
 )
+
+target_include_directories(ddk_compiler_plugins PRIVATE "${CMAKE_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include")
+target_link_libraries(ddk_compiler_plugins PUBLIC ddk_vulkan_icd_plugins)

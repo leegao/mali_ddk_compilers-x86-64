@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "lifting/aarch64_mc_decoder.h"
-#include "lifting/guest_image_view.h"
+#include "lifting/aarch64_mc_decoder.hpp"
+#include "lifting/guest_image_view.hpp"
 
 namespace mali_bionic {
 

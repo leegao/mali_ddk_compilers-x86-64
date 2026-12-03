@@ -1,3 +1,4 @@
+#include <unordered_set>
 // bionic2llvm Pass Implementation: Pass 11 - GuestStackAndAlignmentPass (src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp)
 //
 // Uses LLVM 21 C++ APIs (`llvm::IRBuilder<llvm::NoFolder>`, `llvm::Module`, `llvm::Function`,
@@ -7,7 +8,7 @@
 #include "lowering/passes.hpp"
 #include "lowering/passes_llvm_utils.hpp"
 
-namespace ultrs::passes {
+namespace mali_bionic::lifter {
 
 namespace {
 
@@ -272,4 +273,4 @@ bool GuestStackAndAlignmentPass::run(Module& M) {
     return impl.run(M);
 }
 
-} // namespace ultrs::passes
+} // namespace mali_bionic::lifter

@@ -5,7 +5,7 @@
 #include <map>
 #include <vector>
 
-#include "lifting/elf_callgraph.h"
+#include "lifting/elf_callgraph.hpp"
 
 namespace mali_bionic {
 

@@ -259,19 +259,19 @@ inline int64_t readSLEB128(const std::vector<uint8_t> &buf, size_t &pos) {
 }
 
 inline std::pair<uint64_t, uint64_t> decodeBitMasks(unsigned sf, unsigned immN, unsigned imms, unsigned immr) {
-    return ultrs::aarch64_isa::decode_bit_masks_pair(sf, immN, imms, immr);
+    return mali_bionic::lifter::isa::decode_bit_masks_pair(sf, immN, imms, immr);
 }
 
 inline uint64_t expandAdvSimdImm(unsigned op, unsigned cmode, unsigned imm8) {
-    return ultrs::aarch64_isa::simd_expand_imm(op, cmode, imm8);
+    return mali_bionic::lifter::isa::simd_expand_imm(op, cmode, imm8);
 }
 
 inline uint32_t expandVfpFloat32Imm(unsigned imm8) {
-    return static_cast<uint32_t>(ultrs::aarch64_isa::vfp_expand_imm(imm8, 32));
+    return static_cast<uint32_t>(mali_bionic::lifter::isa::vfp_expand_imm(imm8, 32));
 }
 
 inline uint64_t expandVfpFloat64Imm(unsigned imm8) {
-    return ultrs::aarch64_isa::vfp_expand_imm(imm8, 64);
+    return mali_bionic::lifter::isa::vfp_expand_imm(imm8, 64);
 }
 
 } // namespace mali_bionic

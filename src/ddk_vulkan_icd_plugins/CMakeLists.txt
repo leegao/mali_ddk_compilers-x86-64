@@ -1,5 +1,6 @@
 add_library(ddk_vulkan_icd_plugins STATIC
     src/ddk_vulkan_icd_plugin.cpp
+    src/mali_domain_entry_discovery.cpp
 )
 set_target_properties(ddk_vulkan_icd_plugins PROPERTIES
     CXX_STANDARD 20
@@ -13,3 +14,4 @@ target_include_directories(ddk_vulkan_icd_plugins PUBLIC
     "${CMAKE_SOURCE_DIR}/src"
     "${LLVM21_INC_DIR}"
 )
+target_link_libraries(ddk_vulkan_icd_plugins PUBLIC bionic2llvm_core)

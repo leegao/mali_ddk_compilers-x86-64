@@ -1,7 +1,7 @@
-#include "lowering/bionic_llvm_passes.h"
-#include "lifting/lifter_plugin.h"
+#include "lowering/bionic_llvm_passes.hpp"
+#include "lifting/lifter_plugin.hpp"
 #include "../../mali_kbase_abi/aot_cpu_state.h"
-#include "lowering/aarch64_opt_passes.h"
+#include "lowering/aarch64_opt_passes.hpp"
 
 #include <cstdio>
 #include <cstdlib>

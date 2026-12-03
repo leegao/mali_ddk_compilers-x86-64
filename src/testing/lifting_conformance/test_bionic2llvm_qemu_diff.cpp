@@ -30,13 +30,13 @@
 #include <vector>
 
 #include "aot_cpu_state.h"
-#include "lifting/aarch64_ir_lifter.h"
-#include "lifting/foreign_function_registry.h"
-#include "lifting/guest_image_view.h"
-#include "lifting/lifter_config.h"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/guest_image_view.hpp"
+#include "lifting/lifter_config.hpp"
 #include "llvm_backend.hpp"
-#include "llvm_ir.hpp"
-#include "lifting/lifter_ir_helper.h"
+#include "ir/lifted_ir.hpp"
+#include "lifting/lifter_ir_helper.hpp"
 #include <llvm-c/Core.h>
 #include <llvm-c/BitReader.h>
 #include <llvm-c/BitWriter.h>

@@ -1,10 +1,11 @@
 #include "mali_jit_api.h"
+#include "driver/lifting_session.hpp"
 
-#include "lifting/aarch64_ir_lifter.h"
-#include "lifting/aarch64_mc_decoder.h"
-#include "lowering/bionic_llvm_passes.h"
-#include "lifting/elf_callgraph.h"
-#include "lifting/lifter_config.h"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "lifting/aarch64_mc_decoder.hpp"
+#include "lowering/bionic_llvm_passes.hpp"
+#include "lifting/elf_callgraph.hpp"
+#include "lifting/lifter_config.hpp"
 #include "ddk_vulkan_icd_plugin.h"
 
 #include <algorithm>
@@ -51,25 +52,13 @@ JitLiftResult liftOneFunction(const ELF64LoaderAndCallGraphPass &loader,
     if (!loader.isExecutableRva(faddr)) return res;
     LifterConfig cfg = base_cfg;
     cfg.is_jit_module = true;
-    AArch64ToLLVMIRLiftingPass lifter(loader, cfg, plt_index_map, instrument_calls);
-    lifter.func_set.clear();
-    lifter.func_set.insert(faddr);
-
-    ultrs::llvm_ir::Module M(cfg.prefix + "_jit_" + AArch64ToLLVMIRLiftingPass::hex8(faddr), "x86_64-pc-linux-gnu");
     res.fn_symbol = cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
-    auto *fn = M.create_function(res.fn_symbol, faddr, faddr + 4);
-    lifter.liftFunction(faddr, M, fn);
-    fn->ssa_values.clear();
-    for (auto &bb : fn->blocks) {
-        bb->llvm_bb = nullptr;
-        for (auto &inst : bb->insts) inst.llvm_inst = nullptr;
-    }
-    if (fn->llvm_fn) fn->llvm_fn->deleteBody();
-    fn->synthetic_ssa_vals.clear();
-    std::set<uint64_t> def_set = {faddr};
-    lifter.populateModuleHeader(M, def_set, false);
-    AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(M);
-    res.ir = M.serialize();
+    mali_bionic::lifter::LiftingSession session(cfg);
+    auto M = session.liftFunctionsToModule(
+        loader, {faddr}, {faddr}, plt_index_map,
+        cfg.prefix + "_jit_" + AArch64ToLLVMIRLiftingPass::hex8(faddr),
+        instrument_calls);
+    res.ir = M->serialize();
     res.ok = !res.ir.empty();
     return res;
 }
@@ -212,6 +201,8 @@ int mali_jit_init_session_ex(
         ::closedir(dp);
     }
 
+    static DdkVulkanIcdLifterPlugin s_vk_discovery_plugin(DdkVulkanIcdLifterPlugin::Options{});
+    sess.loader.domain_plugin = &s_vk_discovery_plugin;
     if (!sess.loader.loadAndPrepareOnly(sess.so_path, 0x400000000ULL, false)) {
         fprintf(stderr, "[MALI_JIT] Failed to load ELF64 image from %s\n", sess.so_path.c_str());
         return -1;
@@ -545,27 +536,15 @@ int mali_jit_compile_subgraph(
             sub_funcs.push_back(batch_funcs[i]);
             sub_set.insert(batch_funcs[i]);
         }
-        AArch64ToLLVMIRLiftingPass lifter(sess.loader, cfg, sess.plt_index_map, inst_calls);
-        lifter.func_set = batch_set;
         char mod_name[160];
         std::snprintf(mod_name, sizeof(mod_name), "%s_s%zu", base_name, s);
-        ultrs::llvm_ir::Module M(mod_name, "x86_64-pc-linux-gnu");
-        for (uint64_t faddr : sub_funcs) {
-            auto *fn = M.create_function(cfg.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr), faddr, faddr + 4);
-            lifter.liftFunction(faddr, M, fn);
-            fn->ssa_values.clear();
-            for (auto &bb : fn->blocks) {
-                bb->llvm_bb = nullptr;
-                for (auto &inst : bb->insts) inst.llvm_inst = nullptr;
-            }
-            if (fn->llvm_fn) fn->llvm_fn->deleteBody();
-            fn->synthetic_ssa_vals.clear();
-        }
-        lifter.populateModuleHeader(M, sub_set, false);
-        AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(M);
-        slice_irs[s] = M.serialize();
+        mali_bionic::lifter::LiftingSession lift_session(cfg);
+        int slice_insns = 0;
+        auto M = lift_session.liftFunctionsToModule(
+            sess.loader, sub_funcs, batch_set, sess.plt_index_map, mod_name, inst_calls, &slice_insns);
+        slice_irs[s] = M->serialize();
         slice_objs[s] = sess.cache_dir + "/" + mod_name + ".p" + std::to_string(::getpid()) + ".o";
-        total_lifted_insns += lifter.stats.total_instructions;
+        total_lifted_insns += slice_insns;
     }
 
     auto compile_one_slice = [&](size_t s) -> int {

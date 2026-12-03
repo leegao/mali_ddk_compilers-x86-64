@@ -1,6 +1,8 @@
-#include "lifting/aarch64_ir_lifter.h"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "aot_cpu_state.h"
+#include <cstddef>
 
-#include "aarch64_mc_decoder.h"
+#include "aarch64_mc_decoder.hpp"
 #include "lowering/passes.hpp"
 
 #include <algorithm>
@@ -383,21 +385,21 @@ void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const ForeignCallTarget &targ
         IRValue cpu = IRValue::cpu_ptr();
         for (unsigned r = 0; r <= 8; ++r) {
             IRValue rv = loadGpr(r, true);
-            IRValue rp = B->CreateGEP_i8(cpu, static_cast<int64_t>(r * 8), "plt_in");
+            IRValue rp = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, x) + r * sizeof(AOTCPUState::x[0])), "plt_in");
             B->CreateStore(rv, rp, 8);
         }
         {
             IRValue lr_v = loadGpr(30, true);
-            IRValue lr_p = B->CreateGEP_i8(cpu, 240, "plt_lr");
+            IRValue lr_p = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, x) + 30U * sizeof(AOTCPUState::x[0])), "plt_lr");
             B->CreateStore(lr_v, lr_p, 8);
             IRValue sp_v = B->CreateLoad(IRType::Int64, reg_sp_alloca, 8, IROpTag::CpuRegRead, "plt_spv", {}, 0, 31);
-            IRValue sp_p = B->CreateGEP_i8(cpu, 248, "plt_spp");
+            IRValue sp_p = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, sp)), "plt_spp");
             B->CreateStore(sp_v, sp_p, 8);
         }
         if (cur_uses_vec) {
             for (unsigned r = 0; r < 8; ++r) {
                 IRValue vv = B->CreateLoad(IRType::Int128, reg_v_alloca[r], 16, IROpTag::CpuRegRead, "plt_vin", {}, 0, 64 + static_cast<int>(r));
-                IRValue pv = B->CreateGEP_i8(cpu, static_cast<int64_t>(272 + r * 16), "plt_vptr");
+                IRValue pv = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, v) + r * sizeof(AOTCPUState::v[0])), "plt_vptr");
                 B->CreateStore(vv, pv, 16);
             }
         }
@@ -409,12 +411,12 @@ void AArch64ToLLVMIRLiftingPass::emitBionicPltCall(const ForeignCallTarget &targ
             B->CreateVoidCall(target.ir_symbol, {cpu}, IROpTag::IndirectCall);
         }
         if (cur_uses_vec) {
-            IRValue pv0 = B->CreateGEP_i8(cpu, 272, "plt_vout");
+            IRValue pv0 = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, v)), "plt_vout");
             IRValue vv0 = B->CreateLoad(IRType::Int128, pv0, 16, IROpTag::RawIR, "plt_vres");
             B->CreateStore(vv0, reg_v_alloca[0], 16, IROpTag::CpuRegWrite, {}, 0, 64);
         }
         for (unsigned r = 0; r < 2; ++r) {
-            IRValue ro_p = B->CreateGEP_i8(cpu, static_cast<int64_t>(r * 8), "plt_out");
+            IRValue ro_p = B->CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, x) + r * sizeof(AOTCPUState::x[0])), "plt_out");
             IRValue ro_v = B->CreateLoad(IRType::Int64, ro_p, 8, IROpTag::RawIR, "plt_res");
             storeGpr(r, ro_v, true);
         }
@@ -474,19 +476,19 @@ void AArch64ToLLVMIRLiftingPass::flushState(IRBuilder &builder, uint32_t gpr_mas
     for (int i = 0; i < 31; ++i) {
         if ((used_gpr_mask & (1U << i)) && (gpr_mask & (1U << i))) {
             const IRValue v = builder.CreateLoad(IRType::Int64, reg_x_alloca[i], 8, IROpTag::RawIR, "fv_x");
-            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(i * 8), "fl_x");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, x) + i * sizeof(AOTCPUState::x[0])), "fl_x");
             builder.CreateStore(v, p, 8, IROpTag::CpuRegWrite, {}, 0, i);
         }
     }
     if (include_sp) {
         const IRValue v = builder.CreateLoad(IRType::Int64, reg_sp_alloca, 8, IROpTag::RawIR, "fv_sp");
-        const IRValue p = builder.CreateGEP_i8(cpu, 248, "fl_sp");
+        const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, sp)), "fl_sp");
         builder.CreateStore(v, p, 8, IROpTag::CpuRegWrite, {}, 0, 31);
     }
     if (cur_uses_vec) {
         for (unsigned i = 0; i < vec_count; ++i) {
             const IRValue v = builder.CreateLoad(IRType::Int128, reg_v_alloca[i], 16, IROpTag::RawIR, "fv_v");
-            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(272 + i * 16), "fl_v");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, v) + i * sizeof(AOTCPUState::v[0])), "fl_v");
             builder.CreateStore(v, p, 16, IROpTag::CpuRegWrite, {}, 0, 64 + static_cast<int>(i));
         }
     }
@@ -498,19 +500,19 @@ void AArch64ToLLVMIRLiftingPass::reloadState(IRBuilder &builder, uint32_t gpr_ma
     const IRValue cpu = IRValue::cpu_ptr();
     for (int i = 0; i < 31; ++i) {
         if ((used_gpr_mask & (1U << i)) && (gpr_mask & (1U << i))) {
-            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(i * 8), "rl_x");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, x) + i * sizeof(AOTCPUState::x[0])), "rl_x");
             const IRValue v = builder.CreateLoad(IRType::Int64, p, 8, IROpTag::CpuRegRead, "rv_x", {}, 0, i);
             builder.CreateStore(v, reg_x_alloca[i], 8);
         }
     }
     if (include_sp) {
-        const IRValue p = builder.CreateGEP_i8(cpu, 248, "rl_sp");
+        const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, sp)), "rl_sp");
         const IRValue v = builder.CreateLoad(IRType::Int64, p, 8, IROpTag::CpuRegRead, "rv_sp", {}, 0, 31);
         builder.CreateStore(v, reg_sp_alloca, 8);
     }
     if (cur_uses_vec) {
         for (unsigned i = 0; i < vec_count; ++i) {
-            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(272 + i * 16), "rl_v");
+            const IRValue p = builder.CreateGEP_i8(cpu, static_cast<int64_t>(offsetof(AOTCPUState, v) + i * sizeof(AOTCPUState::v[0])), "rl_v");
             const IRValue v = builder.CreateLoad(IRType::Int128, p, 16, IROpTag::CpuRegRead, "rv_v", {}, 0, 64 + static_cast<int>(i));
             builder.CreateStore(v, reg_v_alloca[i], 16);
         }
@@ -669,20 +671,20 @@ bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAA
                 builder.CreateTlsStore(IRType::Int8, IRValue::imm(IRType::Int8, 0), "__aot_excl_valid", 1);
             } else if (inst.sub_op == 3U) {
                 // DSB always enforces full system/shareability completion ordering.
-                builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
+                builder.CreateFence(mali_bionic::lifter::AtomicOrdering::SequentiallyConsistent);
             } else if (inst.sub_op == 0U) {
                 // DMB: map CRm[1:0] (LD=1, ST=2, SY/full=3) to the tightest sound LLVM fence.
                 const uint8_t access_bits = inst.barrier_opt & 0x3U;
                 if (access_bits == 0x1U) {
-                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::Acquire);
+                    builder.CreateFence(mali_bionic::lifter::AtomicOrdering::Acquire);
                 } else if (access_bits == 0x2U) {
-                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::Release);
+                    builder.CreateFence(mali_bionic::lifter::AtomicOrdering::Release);
                 } else {
-                    builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::SequentiallyConsistent);
+                    builder.CreateFence(mali_bionic::lifter::AtomicOrdering::SequentiallyConsistent);
                 }
             } else if (inst.sub_op == 1U) {
                 // ISB: prevent compiler hoisting of sysreg reads and notify any active plugin.
-                builder.CreateFence(ultrs::llvm_ir::AtomicOrdering::AcquireRelease);
+                builder.CreateFence(mali_bionic::lifter::AtomicOrdering::AcquireRelease);
                 if (plugin) {
                     auto ectx = makeEmitContext(ctx);
                     plugin->onIsb(ectx, inst);
@@ -700,7 +702,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_system(IRBuilder &builder, const DecodedAA
 
 bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const DecodedAArch64Insn &inst,
                                                  const FunctionLiftContext &ctx, bool &terminated) {
-    namespace abi = ultrs::aarch64::abi;
+    namespace abi = mali_bionic::lifter::abi;
     const uint64_t pc = inst.pc;
     const IRValue cpu = IRValue::cpu_ptr();
 
@@ -708,7 +710,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
         inst.has_branch_target) {
         const uint64_t target = inst.branch_target;
         if (inst.kind == AArch64OpcodeKind::BranchLink) {
-            storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
+            storeGpr(mali_bionic::lifter::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
             if (plugin) {
                 LifterEmitContext ec = makeEmitContext(ctx);
                 if (plugin->tryEmitCall(ec, inst, false)) return true;
@@ -819,7 +821,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_branch_sys(IRBuilder &builder, const Decod
             if (plugin->tryEmitIndirectCall(ec, inst)) return true;
         }
         const IRValue tgt = loadGpr(inst.rn, true);
-        storeGpr(ultrs::aarch64::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
+        storeGpr(mali_bionic::lifter::regs::LR, IRValue::imm_u64(cfg.image_base + pc + 4), true);
         flushState(builder, abi::kCallFlushGprMask, true, abi::kArgFprCount, ctx.used_gpr_mask);
         builder.CreateVoidCall(cfg.prefix + "_indirect_dispatch", {cpu, tgt}, IROpTag::IndirectCall);
         reloadState(builder, abi::kArgGprMask, false, abi::kArgFprCount, ctx.used_gpr_mask);
@@ -980,16 +982,16 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const Deco
         if (inst.sub_op == 0U) {
             IRValue val = loadGpr(inst.rd, bytes == 8U);
             if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stlur_tr");
-            builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Release);
+            builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Release);
         } else if (inst.sub_op == 1U) {
-            IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Acquire);
             if (bytes < 4U) lv = builder.cast("zext", lv, IRType::Int32, "ldapur_zx");
             storeGpr(inst.rd, lv, bytes == 8U);
         } else if (inst.sub_op == 2U && bytes < 8U) {
-            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Acquire);
             storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int64, "ldapurs_sx"), true);
         } else if (inst.sub_op == 3U && bytes < 4U) {
-            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+            const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Acquire);
             storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int32, "ldapursw_sx"), false);
         }
         return true;
@@ -999,7 +1001,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const Deco
     const IRValue addr_val = loadGprOrSp(inst.rn, true);
     const IRValue ptr_v = builder.CreateIntToPtr(addr_val, "at_ptr");
     if (inst.is_load) {
-        IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Acquire);
+        IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Acquire);
         if (inst.sub_op == 0U) {
             // Record exclusive reservation for paired STXR/STLXR compare-exchange.
             IRValue lv64 = (bytes < 8U) ? builder.cast("zext", lv, IRType::Int64, "ldxr_z64") : lv;
@@ -1047,7 +1049,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const Deco
         // Non-exclusive release store (STLR)
         IRValue val = loadGpr(inst.rd, bytes == 8U);
         if (bytes < 4U) val = builder.cast("trunc", val, mty_t, "stlr_tr");
-        builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, ultrs::llvm_ir::AtomicOrdering::Release);
+        builder.CreateAtomicStore(mty_t, val, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Release);
     }
     return true;
 }
@@ -1455,7 +1457,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAA
 
 void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFunction *fn) {
         (void)M;
-        namespace abi = ultrs::aarch64::abi;
+        namespace abi = mali_bionic::lifter::abi;
         stats.total_functions++;
         uint64_t fsize = image_view ? image_view->getFuncExtent(faddr) : 4ULL;
         if (fsize == 0) fsize = 4;
@@ -1470,7 +1472,7 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
         std::set<uint64_t> leaders = {faddr};
         std::vector<uint64_t> br_pcs;
         bool uses_vec = false;
-        uint32_t used_gpr_mask = (1U << ultrs::aarch64::regs::X0) | (1U << ultrs::aarch64::regs::LR);
+        uint32_t used_gpr_mask = (1U << mali_bionic::lifter::regs::X0) | (1U << mali_bionic::lifter::regs::LR);
 
         for (uint64_t pc = faddr; pc < end_addr; pc += 4) {
             valid_pcs.insert(pc);
@@ -1885,11 +1887,11 @@ void AArch64ToLLVMIRLiftingPass::buildWrappersAndRuntime(IRModule &M) {
 }
 
 void AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(IRModule &M) {
-        ultrs::passes::ModulePassManager mpm;
-        mpm.addPass(std::make_unique<ultrs::passes::AArch64SysBarrierLoweringPass>(
-            ultrs::passes::LoweringMode::UserspaceBionicSo));
-        mpm.addPass(std::make_unique<ultrs::passes::GuestStackAndAlignmentPass>(true));
-        // mpm.addPass(std::make_unique<ultrs::passes::NZCVDeadFlagElimPass>(true));
+        mali_bionic::lifter::ModulePassManager mpm;
+        mpm.addPass(std::make_unique<mali_bionic::lifter::AArch64SysBarrierLoweringPass>(
+            mali_bionic::lifter::LoweringMode::UserspaceBionicSo));
+        mpm.addPass(std::make_unique<mali_bionic::lifter::GuestStackAndAlignmentPass>(true));
+        // mpm.addPass(std::make_unique<mali_bionic::lifter::NZCVDeadFlagElimPass>(true));
         mpm.run(M);
     }
 

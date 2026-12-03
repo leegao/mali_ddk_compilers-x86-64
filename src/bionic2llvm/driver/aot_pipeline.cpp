@@ -1,166 +1,94 @@
-// CLI driver for bionic2llvm (AArch64-to-LLVM-IR & Native Object Lifter).
-// Delegates ELF loading & call-graph closure to elf_callgraph.{h,cpp},
-// AArch64 frontend decoding to aarch64_mc_decoder.{h,cpp} (LLVM MCDisassembler),
-// IR lifting to aarch64_ir_lifter.{h,cpp} / aarch64_ir_lifter_simd.cpp,
-// and Bionic-to-glibc LLVM passes to bionic_llvm_passes.{h,cpp}.
+// Decomposed AOT CLI pipeline runners using AotCliConfig, ChunkCache, and LiftingSession.
+#include "driver/aot_pipeline.hpp"
 
-#include "lifting/aarch64_ir_lifter.h"
-#include "lifting/aarch64_mc_decoder.h"
-#include "lowering/bionic_llvm_passes.h"
-#include "lifting/elf_callgraph.h"
-#include "lifting/lifter_config.h"
 #include "ddk_compiler_plugin.h"
 #include "ddk_vulkan_icd_plugin.h"
-#include "mali_jit_api.h"
+#include "driver/chunk_cache.hpp"
+#include "driver/lifting_session.hpp"
+#include "ir/lifted_ir.hpp"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "lifting/aarch64_mc_decoder.hpp"
+#include "lifting/elf_callgraph.hpp"
+#include "lifting/lifter_config.hpp"
+#include "lifting/pic_jump_table.hpp"
+#include "lifting/wrapper_emitter.hpp"
 #include "llvm_backend.hpp"
-#include "llvm_ir.hpp"
+#include "lowering/aarch64_opt_passes.hpp"
+#include "lowering/bionic_llvm_passes.hpp"
+#include "mali_jit_api.h"
 
 #include <algorithm>
-#include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
 #include <fstream>
-#include <map>
-#include <set>
-#include <sstream>
+#include <memory>
 #include <string>
-#include <fcntl.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-#include <llvm/Support/SHA256.h>
-#include <llvm-c/Analysis.h>
-#include <llvm-c/Core.h>
-#include <llvm-c/Disassembler.h>
-#include <llvm-c/Error.h>
 #include <llvm-c/BitReader.h>
 #include <llvm-c/BitWriter.h>
+#include <llvm-c/Disassembler.h>
+#include <llvm-c/Core.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
 
-using namespace mali_bionic;
+namespace mali_bionic::lifter {
 
 namespace {
-
-constexpr const char *kChunkCacheVersionTag = "mali_bionic_chunk_cache_v26_1";
-
-std::string bytesToHex(const std::array<uint8_t, 32> &digest) {
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out(64, '0');
-    for (size_t i = 0; i < 32; ++i) {
-        out[2 * i] = kHex[(digest[i] >> 4) & 0xfU];
-        out[2 * i + 1] = kHex[digest[i] & 0xfU];
-    }
-    return out;
-}
-
-bool fileIsNonEmpty(const std::string &path) {
-    struct stat st{};
-    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
-}
-
-void touchFileMtime(const std::string &path) {
-    utimensat(AT_FDCWD, path.c_str(), nullptr, 0);
-}
-
-std::string parentDirOf(const std::string &path) {
-    auto slash = path.find_last_of('/');
-    return (slash == std::string::npos) ? std::string(".") : path.substr(0, slash);
-}
-
-bool ensureDirExists(const std::string &dir) {
-    if (dir.empty()) return false;
-    struct stat st{};
-    if (stat(dir.c_str(), &st) == 0) return S_ISDIR(st.st_mode);
-    std::string cur;
-    for (size_t i = 0; i < dir.size(); ++i) {
-        cur.push_back(dir[i]);
-        if (dir[i] == '/' && cur.size() > 1) {
-            mkdir(cur.c_str(), 0755);
-        }
-    }
-    return mkdir(dir.c_str(), 0755) == 0 || (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode));
-}
-
-void hashFileInto(llvm::SHA256 &hasher, const std::string &path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return;
-    char buf[65536];
-    while (f) {
-        f.read(buf, sizeof(buf));
-        std::streamsize n = f.gcount();
-        if (n > 0) {
-            hasher.update(llvm::ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(buf),
-                                                  static_cast<size_t>(n)));
-        }
+void ensureX86TargetInitialized() {
+    static bool initialized = false;
+    if (!initialized) {
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        LLVMInitializeX86AsmParser();
+        initialized = true;
     }
 }
-
-std::string computeChunkCacheKey(const std::string &llPath, const std::string &leafSafeHash) {
-    llvm::SHA256 hasher;
-    auto feedStr = [&](const char *s) {
-        hasher.update(llvm::StringRef(s ? s : ""));
-        const uint8_t sep = 0;
-        hasher.update(llvm::ArrayRef<uint8_t>(&sep, 1));
-    };
-    feedStr(kChunkCacheVersionTag);
-    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
-    const uint64_t fp = env_cfg.codegenCacheFingerprint();
-    hasher.update(llvm::ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(&fp), sizeof(fp)));
-    feedStr(leafSafeHash.c_str());
-    hashFileInto(hasher, llPath);
-    return bytesToHex(hasher.final());
-}
-
-bool loadLeafSafeFile(const std::string &path,
-                      std::unordered_set<std::string> &outFuncs,
-                      std::string &outHash) {
-    std::ifstream in(path);
-    if (!in) return false;
-    llvm::SHA256 hasher;
-    std::string line;
-    while (std::getline(in, line)) {
-        if (line.empty() || line[0] == '#') continue;
-        outFuncs.insert(line);
-        hasher.update(llvm::StringRef(line));
-        const uint8_t nl = '\n';
-        hasher.update(llvm::ArrayRef<uint8_t>(&nl, 1));
-    }
-    outHash = bytesToHex(hasher.final());
-    return true;
-}
-
-bool chunkCacheEnabled() {
-    return LifterConfig::fromEnvironment().enable_chunk_cache;
-}
-
-std::string resolveChunkCacheDir(const std::string &objPath) {
-    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
-    if (!env_cfg.chunk_cache_dir.empty()) {
-        return env_cfg.chunk_cache_dir;
-    }
-    return parentDirOf(objPath) + "/.chunk_cache";
-}
-
 } // namespace
 
-int mali_llvm_passes_main(int argc, char **argv) {
-    if (argc >= 4 && std::strcmp(argv[1], "--dump-fn") == 0) {
-        std::string soPath = argv[2];
-        uint64_t rva = std::strtoull(argv[3], nullptr, 16);
-        bool asmOnly = false, irOnly = false, runOpt = false;
-        for (int i = 4; i < argc; ++i) {
-            if (std::strcmp(argv[i], "--asm-only") == 0) asmOnly = true;
-            else if (std::strcmp(argv[i], "--ir-only") == 0) irOnly = true;
-            else if (std::strcmp(argv[i], "--opt") == 0) runOpt = true;
-        }
+int runCompileIrCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
+    std::ifstream f(cli.input_path, std::ios::binary);
+    if (!f) {
+        emitDiagf(diag, DiagLevel::Error, "compile-ir", "cannot open %s", cli.input_path.c_str());
+        return 1;
+    }
+    std::string ir_text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::string triple = cli.target_triple.empty() ? default_host_triple() : cli.target_triple;
+    auto res = process_module(ir_text, triple, true, cli.opt_pipeline, "", "", cli.output_path);
+    if (!res.ok) {
+        emitDiagf(diag, DiagLevel::Error, "compile-ir", "error compiling %s: %s",
+                  cli.input_path.c_str(), res.error_message.c_str());
+        return 1;
+    }
+    return 0;
+}
+
+int runJitFnCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
+    if (mali_jit_init_session(cli.input_path.c_str(), cli.cache_dir.c_str()) != 0) {
+        emitDiagf(diag, DiagLevel::Error, "jit-fn", "failed to init JIT session for %s", cli.input_path.c_str());
+        return 1;
+    }
+    int n = mali_jit_compile_subgraph(cli.target_rva, 1, 0, nullptr, nullptr, nullptr);
+    emitDiagf(diag, DiagLevel::Info, "jit-fn", "compiled %d function(s) for RVA 0x%llx",
+              n, static_cast<unsigned long long>(cli.target_rva));
+    return (n > 0) ? 0 : 1;
+}
+
+int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
+        const std::string& soPath = cli.input_path;
+        uint64_t rva = cli.target_rva;
+        const bool asmOnly = cli.asm_only;
+        const bool irOnly = cli.ir_only;
+        const bool runOpt = cli.run_opt;
         LifterConfig cfg;
         if (rva >= 0x500000000ULL) {
             cfg.is_libcpp = true; cfg.prefix = "libcpp"; cfg.image_base = 0x500000000ULL;
@@ -169,7 +97,9 @@ int mali_llvm_passes_main(int argc, char **argv) {
             rva -= 0x400000000ULL;
         }
 
+        DdkVulkanIcdLifterPlugin vk_plugin(DdkVulkanIcdLifterPlugin::Options{});
         ELF64LoaderAndCallGraphPass loader;
+        loader.domain_plugin = &vk_plugin;
         loader.closure_mode = "minimal";
         loader.closure_depth = 0;
         if (!loader.run(soPath, cfg.image_base, false)) return 1;
@@ -204,7 +134,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
             }
         }
 
-        ultrs::llvm_ir::Module M("dump_fn", "x86_64-unknown-linux-gnu");
+        mali_bionic::lifter::Module M("dump_fn", "x86_64-unknown-linux-gnu");
         M.emit_debug_info = cfg.emit_debug_info;
         M.debug_default_file = cfg.is_libcpp ? "libc++_shared.so" : "libGLES_mali.so";
         if (loader.has_dwarf_lines) M.debug_line_map = loader.dwarf_lines;
@@ -237,7 +167,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
             printf("\n%s: (start_rva=0x%08" PRIx64 ")\n", bb->name.c_str(), bb->start_pc);
             for (const auto &inst : bb->insts) {
                 if (inst.dead) continue;
-                if (inst.tag == ultrs::llvm_ir::OpTag::GuestInsnMarker) {
+                if (inst.tag == mali_bionic::lifter::OpTag::GuestInsnMarker) {
                     if (!irOnly) {
                         uint8_t bytes[4];
                         std::memcpy(bytes, &inst.insn_word, 4);
@@ -259,18 +189,18 @@ int mali_llvm_passes_main(int argc, char **argv) {
         }
         if (dc) LLVMDisasmDispose(dc);
         return 0;
-    }
 
-    if (argc >= 3 && std::strcmp(argv[1], "--verify-jtables") == 0) {
-        std::string soPath = argv[2];
+}
+
+int runVerifyJtablesCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
+        const std::string& soPath = cli.input_path;
+        DdkVulkanIcdLifterPlugin vk_plugin(DdkVulkanIcdLifterPlugin::Options{});
         ELF64LoaderAndCallGraphPass loader;
+        loader.domain_plugin = &vk_plugin;
+        if (!cli.closure_mode.empty()) loader.closure_mode = cli.closure_mode;
+        if (!cli.seed_file.empty()) loader.seed_file = cli.seed_file;
         loader.closure_mode = "minimal";
         loader.closure_depth = 2;
-        for (int i = 3; i < argc; ++i) {
-            if (std::strcmp(argv[i], "--closure-mode") == 0 && i + 1 < argc) loader.closure_mode = argv[++i];
-            else if (std::strcmp(argv[i], "--closure-depth") == 0 && i + 1 < argc) loader.closure_depth = std::atoi(argv[++i]);
-            else if (std::strcmp(argv[i], "--seed-file") == 0 && i + 1 < argc) loader.seed_file = argv[++i];
-        }
         LifterConfig cfg;
         if (!loader.run(soPath, cfg.image_base, loader.closure_mode == "full")) return 1;
         std::map<std::string, size_t> plt_index_map;
@@ -295,282 +225,222 @@ int mali_llvm_passes_main(int argc, char **argv) {
         printf("[VERIFY_JT] Summary: %zu funcs scanned, %zu BR sites (%zu resolved PIC JTs, %zu UNRESOLVED PIC JTs, %zu non-JT indirect BRs)\n",
                loader.closure_funcs.size(), total_br, resolved_jt, unresolved_pic, indirect_br);
         return unresolved_pic == 0 ? 0 : 2;
+}
+
+int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
+    ensureX86TargetInitialized();
+    const std::string& manifestPath = cli.input_path;
+    const std::string& objPath = cli.output_path;
+    const LifterConfig env_cfg = LifterConfig::fromEnvironment();
+    const size_t jobs = (cli.jobs > 0) ? cli.jobs : env_cfg.jobs;
+    std::string leafSafePath = cli.leaf_safe_path;
+    const bool keep_ll = env_cfg.keep_ll;
+
+    std::ifstream mf(manifestPath);
+    if (!mf) {
+        emitDiagf(diag, DiagLevel::Error, "compile-ll-dir", "Failed to open LL manifest: %s", manifestPath.c_str());
+        return 1;
     }
-    LLVMInitializeX86TargetInfo();
-    LLVMInitializeX86Target();
-    LLVMInitializeX86TargetMC();
-    LLVMInitializeX86AsmPrinter();
-    LLVMInitializeX86AsmParser();
-
-    // Mode 1c: Single-function or subgraph JIT CLI: --jit-fn <libGLES_mali.so> <rva_hex> <out_cache_dir>
-    if (argc >= 5 && std::strcmp(argv[1], "--jit-fn") == 0) {
-        std::string soPath = argv[2];
-        uint64_t rva = std::strtoull(argv[3], nullptr, 0);
-        if (rva >= 0x400000000ULL) rva -= 0x400000000ULL;
-        std::string cacheDir = argv[4];
-        if (mali_jit_init_session(soPath.c_str(), cacheDir.c_str()) != 0) return 1;
-        int n = mali_jit_compile_subgraph(rva, 1, 0, nullptr, nullptr, nullptr);
-        return (n > 0) ? 0 : 1;
+    std::vector<std::string> ll_files;
+    std::string line;
+    while (std::getline(mf, line)) {
+        if (line.empty()) continue;
+        if (line.rfind("#leaf_safe ", 0) == 0) {
+            if (leafSafePath.empty()) leafSafePath = line.substr(11);
+            continue;
+        }
+        if (line[0] == '#') continue;
+        ll_files.push_back(line);
     }
 
-    // Mode 1b: Standalone Backend --compile-ll-dir <manifest.txt> <out.o> [-j N]
-    if (argc >= 4 && std::strcmp(argv[1], "--compile-ll-dir") == 0) {
-        std::string manifestPath = argv[2];
-        std::string objPath = argv[3];
-        const LifterConfig env_cfg = LifterConfig::fromEnvironment();
-        size_t jobs = env_cfg.jobs;
-        std::string leafSafePath;
-        for (int i = 4; i < argc; ++i) {
-            if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {
-                size_t parsed = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
-                if (parsed >= 1) jobs = parsed;
-            } else if (std::strncmp(argv[i], "-j", 2) == 0 && argv[i][2] >= '0' && argv[i][2] <= '9') {
-                size_t parsed = static_cast<size_t>(std::strtoull(argv[i] + 2, nullptr, 10));
-                if (parsed >= 1) jobs = parsed;
-            } else if (std::strcmp(argv[i], "--leaf-safe") == 0 && i + 1 < argc) {
-                leafSafePath = argv[++i];
-            } else if (std::strncmp(argv[i], "--leaf-safe=", 12) == 0) {
-                leafSafePath = argv[i] + 12;
-            }
-        }
-        bool keep_ll = env_cfg.keep_ll;
+    std::unordered_set<std::string> externalLeafSafe;
+    std::string leafSafeHash;
+    if (!leafSafePath.empty() && ChunkCache::loadLeafSafeFile(leafSafePath, externalLeafSafe, leafSafeHash)) {
+        std::printf("[LLVM Backend] Loaded %zu cross-chunk leaf-safe symbols from %s\n",
+                    externalLeafSafe.size(), leafSafePath.c_str());
+    }
 
-        std::ifstream mf(manifestPath);
-        if (!mf) {
-            fprintf(stderr, "Failed to open LL manifest: %s\n", manifestPath.c_str());
-            return 1;
+    ChunkCache cache(ChunkCacheConfig{
+        env_cfg.enable_chunk_cache,
+        env_cfg.enable_chunk_cache ? ChunkCache::resolveDir(objPath, env_cfg.chunk_cache_dir) : std::string(),
+    });
+    if (cache.enabled()) cache.prepare();
+
+    const uint64_t codegen_fp = env_cfg.codegenCacheFingerprint();
+    std::printf("[LLVM Backend] Compiling %zu .ll chunks -> %s (jobs=%zu, cache=%s)...\n",
+                ll_files.size(), objPath.c_str(), jobs, cache.enabled() ? cache.dir().c_str() : "disabled");
+    std::fflush(stdout);
+
+    std::vector<std::string> chunk_objs;
+    std::vector<bool> chunk_is_cached;
+    std::vector<pid_t> active_pids;
+    size_t cache_hits = 0;
+    size_t cache_misses = 0;
+    int rc = 0;
+    auto reap_one = [&]() {
+        int status = 0;
+        pid_t done = waitpid(-1, &status, 0);
+        if (done > 0) {
+            active_pids.erase(std::remove(active_pids.begin(), active_pids.end(), done), active_pids.end());
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) rc = 1;
         }
-        std::vector<std::string> ll_files;
-        std::string line;
-        while (std::getline(mf, line)) {
-            if (line.empty()) continue;
-            if (line.rfind("#leaf_safe ", 0) == 0) {
-                if (leafSafePath.empty()) leafSafePath = line.substr(11);
+    };
+
+    for (size_t idx = 0; idx < ll_files.size() && rc == 0; ++idx) {
+        const std::string& llPath = ll_files[idx];
+        std::string chunkOpt = llPath + ".opt.ll";
+        std::string chunkObj = llPath + ".o";
+        std::string cacheFinalObj;
+        if (cache.enabled()) {
+            std::string key = ChunkCache::computeKey(llPath, codegen_fp, leafSafeHash);
+            if (cache.lookup(key, cacheFinalObj)) {
+                chunk_objs.push_back(cacheFinalObj);
+                chunk_is_cached.push_back(true);
+                cache_hits++;
+                std::printf("  [Backend %zu/%zu] CACHE HIT %s -> %s\n",
+                            idx + 1, ll_files.size(), llPath.c_str(), cacheFinalObj.c_str());
+                std::fflush(stdout);
                 continue;
             }
-            if (line[0] == '#') continue;
-            ll_files.push_back(line);
+            cacheFinalObj = cache.objectPathForKey(key);
+            cache_misses++;
+            chunkObj = cacheFinalObj;
         }
+        chunk_objs.push_back(chunkObj);
+        chunk_is_cached.push_back(cache.enabled());
+        while (active_pids.size() >= jobs && rc == 0) reap_one();
+        if (rc != 0) break;
 
-        std::unordered_set<std::string> externalLeafSafe;
-        std::string leafSafeHash;
-        if (!leafSafePath.empty() && loadLeafSafeFile(leafSafePath, externalLeafSafe, leafSafeHash)) {
-            printf("[LLVM Backend] Loaded %zu cross-chunk leaf-safe symbols from %s\n",
-                   externalLeafSafe.size(), leafSafePath.c_str());
-        }
-
-        const bool useCache = chunkCacheEnabled();
-        const std::string cacheDir = useCache ? resolveChunkCacheDir(objPath) : std::string();
-        if (useCache) ensureDirExists(cacheDir);
-
-        printf("[LLVM Backend] Compiling %zu .ll chunks -> %s (jobs=%zu, cache=%s)...\n",
-               ll_files.size(), objPath.c_str(), jobs, useCache ? cacheDir.c_str() : "disabled");
+        std::printf("  [Backend %zu/%zu] %s -> %s\n", idx + 1, ll_files.size(), llPath.c_str(), chunkObj.c_str());
         std::fflush(stdout);
-
-        std::vector<std::string> chunk_objs;
-        std::vector<bool> chunk_is_cached;
-        std::vector<pid_t> active_pids;
-        size_t cache_hits = 0;
-        size_t cache_misses = 0;
-        int rc = 0;
-        auto reap_one = [&]() {
-            int status = 0;
-            pid_t done = waitpid(-1, &status, 0);
-            if (done > 0) {
-                active_pids.erase(std::remove(active_pids.begin(), active_pids.end(), done), active_pids.end());
-                if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) rc = 1;
+        std::fflush(stderr);
+        pid_t pid = fork();
+        if (pid < 0) { std::perror("fork"); rc = 1; break; }
+        if (pid == 0) {
+            LLVMMemoryBufferRef memBuf = nullptr;
+            char* errMsg = nullptr;
+            if (LLVMCreateMemoryBufferWithContentsOfFile(llPath.c_str(), &memBuf, &errMsg) != 0) {
+                std::fprintf(stderr, "Error reading %s: %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
+                _exit(1);
             }
-        };
-
-        for (size_t idx = 0; idx < ll_files.size() && rc == 0; ++idx) {
-            const std::string &llPath = ll_files[idx];
-            std::string chunkOpt = llPath + ".opt.ll";
-            std::string chunkObj = llPath + ".o";
-            std::string cacheFinalObj;
-            if (useCache) {
-                std::string key = computeChunkCacheKey(llPath, leafSafeHash);
-                cacheFinalObj = cacheDir + "/" + key + ".o";
-                if (fileIsNonEmpty(cacheFinalObj)) {
-                    touchFileMtime(cacheFinalObj);
-                    chunk_objs.push_back(cacheFinalObj);
-                    chunk_is_cached.push_back(true);
-                    cache_hits++;
-                    printf("  [Backend %zu/%zu] CACHE HIT %s -> %s\n",
-                           idx + 1, ll_files.size(), llPath.c_str(), cacheFinalObj.c_str());
-                    std::fflush(stdout);
-                    continue;
-                }
-                cache_misses++;
-                chunkObj = cacheFinalObj;
-            }
-            chunk_objs.push_back(chunkObj);
-            chunk_is_cached.push_back(useCache);
-            while (active_pids.size() >= jobs && rc == 0) reap_one();
-            if (rc != 0) break;
-
-            printf("  [Backend %zu/%zu] %s -> %s\n", idx + 1, ll_files.size(), llPath.c_str(), chunkObj.c_str());
-            std::fflush(stdout);
-            std::fflush(stderr);
-            pid_t pid = fork();
-            if (pid < 0) { perror("fork"); rc = 1; break; }
-            if (pid == 0) {
-                LLVMMemoryBufferRef memBuf = nullptr;
-                char *errMsg = nullptr;
-                if (LLVMCreateMemoryBufferWithContentsOfFile(llPath.c_str(), &memBuf, &errMsg) != 0) {
-                    fprintf(stderr, "Error reading %s: %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
+            LLVMContextRef C = LLVMContextCreate();
+            LLVMModuleRef M = nullptr;
+            const bool isBitcode = (llPath.size() >= 3 && llPath.compare(llPath.size() - 3, 3, ".bc") == 0);
+            if (isBitcode) {
+                if (LLVMParseBitcodeInContext2(C, memBuf, &M) != 0) {
+                    std::fprintf(stderr, "LLVM Bitcode Parse Error (%s)\n", llPath.c_str());
+                    LLVMDisposeMemoryBuffer(memBuf);
+                    LLVMContextDispose(C);
                     _exit(1);
                 }
-                LLVMContextRef C = LLVMContextCreate();
-                LLVMModuleRef M = nullptr;
-                const bool isBitcode = (llPath.size() >= 3 && llPath.compare(llPath.size() - 3, 3, ".bc") == 0);
-                if (isBitcode) {
-                    if (LLVMParseBitcodeInContext2(C, memBuf, &M) != 0) {
-                        fprintf(stderr, "LLVM Bitcode Parse Error (%s)\n", llPath.c_str());
-                        LLVMDisposeMemoryBuffer(memBuf);
-                        LLVMContextDispose(C);
-                        _exit(1);
-                    }
-                    LLVMDisposeMemoryBuffer(memBuf);
-                } else {
-                    if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-                        fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
-                        LLVMContextDispose(C);
-                        _exit(1);
-                    }
+                LLVMDisposeMemoryBuffer(memBuf);
+            } else {
+                if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
+                    std::fprintf(stderr, "LLVM IR Parse Error (%s): %s\n", llPath.c_str(), errMsg ? errMsg : "unknown");
+                    LLVMContextDispose(C);
+                    _exit(1);
                 }
-                std::string emitTarget = useCache
-                                             ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
-                                             : chunkObj;
-                DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
-                int crc = runLoweringAndCodegenOnModule(
-                    M,
-                    emitTarget.c_str(),
-                    false,
-                    true,
-                    keep_ll ? chunkOpt.c_str() : nullptr,
-                    false,
-                    false,
-                    externalLeafSafe.empty() ? nullptr : &externalLeafSafe,
-                    &vk_lower_plugin);
-                LLVMDisposeModule(M);
-                LLVMContextDispose(C);
-                if (crc == 0 && useCache) {
-                    if (std::rename(emitTarget.c_str(), cacheFinalObj.c_str()) != 0) {
-                        perror("rename chunk cache obj");
-                        std::remove(emitTarget.c_str());
-                        crc = 1;
-                    }
-                }
-                std::fflush(stdout);
-                std::fflush(stderr);
-                _exit(crc);
             }
-            active_pids.push_back(pid);
+            std::string emitTarget = cache.enabled()
+                                         ? (cacheFinalObj + ".tmp." + std::to_string(static_cast<long>(getpid())))
+                                         : chunkObj;
+            DdkVulkanIcdLifterPlugin vk_lower_plugin(DdkVulkanIcdLifterPlugin::Options{});
+            LiftingSession session(env_cfg, &vk_lower_plugin, diag);
+            int crc = session.lowerAndEmitModule(
+                M, emitTarget.c_str(), false, true,
+                keep_ll ? chunkOpt.c_str() : nullptr,
+                false, false,
+                externalLeafSafe.empty() ? nullptr : &externalLeafSafe);
+            LLVMDisposeModule(M);
+            LLVMContextDispose(C);
+            if (crc == 0 && cache.enabled()) {
+                if (std::rename(emitTarget.c_str(), cacheFinalObj.c_str()) != 0) {
+                    std::perror("rename chunk cache obj");
+                    std::remove(emitTarget.c_str());
+                    crc = 1;
+                }
+            }
+            std::fflush(stdout);
+            std::fflush(stderr);
+            _exit(crc);
         }
-        while (!active_pids.empty()) reap_one();
-        if (rc != 0) return rc;
+        active_pids.push_back(pid);
+    }
+    while (!active_pids.empty()) reap_one();
+    if (rc != 0) return rc;
 
-        if (useCache) {
-            printf("[LLVM Backend] Chunk cache summary: %zu hits, %zu misses (cache_dir=%s)\n",
-                   cache_hits, cache_misses, cacheDir.c_str());
-        }
-
-        std::string ld_cmd = "ld -r -o \"" + objPath + "\"";
-        for (const auto &co : chunk_objs) ld_cmd += " \"" + co + "\"";
-        printf("[Link] Merging %zu chunk objects into %s...\n", chunk_objs.size(), objPath.c_str());
-        int ld_rc = std::system(ld_cmd.c_str());
-        if (ld_rc != 0) {
-            fprintf(stderr, "ld -r failed with exit code %d\n", ld_rc);
-            return 1;
-        }
-        for (size_t i = 0; i < chunk_objs.size(); ++i) {
-            if (!chunk_is_cached[i]) std::remove(chunk_objs[i].c_str());
-        }
-        if (!keep_ll) {
-            for (const auto &ll : ll_files) std::remove(ll.c_str());
-            std::remove(manifestPath.c_str());
-        }
-        return 0;
+    if (cache.enabled()) {
+        std::printf("[LLVM Backend] Chunk cache summary: %zu hits, %zu misses (cache_dir=%s)\n",
+                    cache_hits, cache_misses, cache.dir().c_str());
     }
 
-    // Mode 1: Full C++ 6-Pass Pipeline directly from 64-bit libGLES_mali.so or libc++_shared.so
-    // Usage: mali_llvm_pass_driver --lift-so <libGLES_mali.so> <out_dir> [--emit-ll-only]
-    //        mali_llvm_pass_driver --lift-libcpp <libc++_shared.so> <out_dir> [--emit-ll-only]
-    if (argc >= 4 && (std::strcmp(argv[1], "--lift-so") == 0 || std::strcmp(argv[1], "--lift-libcpp") == 0)) {
-        bool is_libcpp = (std::strcmp(argv[1], "--lift-libcpp") == 0);
-        LifterConfig cfg;
-        cfg.is_libcpp = is_libcpp;
-        cfg.prefix = is_libcpp ? "libcpp" : "aot";
-        cfg.plt_table_name = is_libcpp ? "g_libcpp_plt_table" : "g_aot_plt_table";
-        cfg.image_base = is_libcpp ? 0x500000000ULL : 0x400000000ULL;
-        cfg.seed_all_dynsyms = is_libcpp;
+    std::string ld_cmd = "ld -r -o \"" + objPath + "\"";
+    for (const auto& co : chunk_objs) ld_cmd += " \"" + co + "\"";
+    std::printf("[Link] Merging %zu chunk objects into %s...\n", chunk_objs.size(), objPath.c_str());
+    int ld_rc = std::system(ld_cmd.c_str());
+    if (ld_rc != 0) {
+        emitDiagf(diag, DiagLevel::Error, "compile-ll-dir", "ld -r failed with exit code %d", ld_rc);
+        return 1;
+    }
+    for (size_t i = 0; i < chunk_objs.size(); ++i) {
+        if (!chunk_is_cached[i]) std::remove(chunk_objs[i].c_str());
+    }
+    if (!keep_ll) {
+        for (const auto& ll : ll_files) std::remove(ll.c_str());
+        std::remove(manifestPath.c_str());
+    }
+    return 0;
+}
 
-        std::string soPath = argv[2];
-        std::string outDir = argv[3];
-        std::string plugin_name = "default";
-        std::string backend_mode_str = "default";
+int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& /*diag*/) {
+    ensureX86TargetInitialized();
+    const bool is_libcpp = (cli.command == AotCliConfig::Command::LiftLibcpp);
+    LifterConfig cfg;
+    cfg.is_libcpp = is_libcpp;
+    cfg.prefix = is_libcpp ? "libcpp" : "aot";
+    cfg.plt_table_name = is_libcpp ? "g_libcpp_plt_table" : "g_aot_plt_table";
+    cfg.image_base = is_libcpp ? 0x500000000ULL : 0x400000000ULL;
+    cfg.seed_all_dynsyms = is_libcpp;
 
-        for (int i = 4; i < argc; ++i) {
-            if (std::strcmp(argv[i], "--closure-mode") == 0 && i + 1 < argc) {
-                cfg.closure_mode = argv[++i];
-            } else if (std::strncmp(argv[i], "--closure-mode=", 15) == 0) {
-                cfg.closure_mode = argv[i] + 15;
-            } else if (std::strcmp(argv[i], "--closure-depth") == 0 && i + 1 < argc) {
-                cfg.closure_depth = std::atoi(argv[++i]);
-            } else if (std::strncmp(argv[i], "--closure-depth=", 16) == 0) {
-                cfg.closure_depth = std::atoi(argv[i] + 16);
-            } else if (std::strcmp(argv[i], "--seed-file") == 0 && i + 1 < argc) {
-                cfg.seed_file = argv[++i];
-            } else if (std::strncmp(argv[i], "--seed-file=", 12) == 0) {
-                cfg.seed_file = argv[i] + 12;
-            } else if (std::strcmp(argv[i], "--bootstrap-seeds") == 0 && i + 1 < argc) {
-                cfg.bootstrap_seeds_file = argv[++i];
-            } else if (std::strncmp(argv[i], "--bootstrap-seeds=", 18) == 0) {
-                cfg.bootstrap_seeds_file = argv[i] + 18;
-            } else if (std::strcmp(argv[i], "--plugin=ddk_compiler") == 0 ||
-                       std::strcmp(argv[i], "--cmpbe-only") == 0) {
-                plugin_name = "ddk_compiler";
-            } else if (std::strcmp(argv[i], "--plugin=ddk_vulkan_icd") == 0) {
-                plugin_name = "ddk_vulkan_icd";
-            } else if (std::strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) {
-                plugin_name = argv[++i];
-            } else if (std::strcmp(argv[i], "--backend-mode") == 0 && i + 1 < argc) {
-                backend_mode_str = argv[++i];
-            } else if (std::strncmp(argv[i], "--backend-mode=", 15) == 0) {
-                backend_mode_str = argv[i] + 15;
-            } else if (std::strcmp(argv[i], "--out-obj-name") == 0 && i + 1 < argc) {
-                cfg.out_obj_name = argv[++i];
-            } else if (std::strncmp(argv[i], "--out-obj-name=", 15) == 0) {
-                cfg.out_obj_name = argv[i] + 15;
-            }
-        }
+    const std::string& soPath = cli.input_path;
+    const std::string& outDir = cli.output_path;
+    const std::string& plugin_name = cli.plugin_name;
+    const std::string& backend_mode_str = cli.backend_mode;
 
-        if (plugin_name == "ddk_compiler") {
-            cfg.include_dispatch_table_roots = false;
-            cfg.extra_seed_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
-            cfg.extra_wrapper_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
-            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
-        } else if (plugin_name == "ddk_vulkan_icd") {
-            cfg.include_dispatch_table_roots = true;
-            cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-            cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
-            DdkVulkanIcdLifterPlugin::Options vk_opts;
-            vk_opts.backend_mode = (backend_mode_str == "uapi" || backend_mode_str == "uapi_passthrough")
-                                       ? VulkanBackendLoweringMode::UapiPassthrough
-                                       : VulkanBackendLoweringMode::KbaseEmuDirect;
-            DdkVulkanIcdLifterPlugin vk_plugin(vk_opts);
-            cfg.plt_symbol_overrides = vk_plugin.buildPltOverrides();
-        } else if (!is_libcpp) {
-            cfg.include_dispatch_table_roots = true;
-            cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-            cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
-            cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
-        }
+    if (!cli.closure_mode.empty()) cfg.closure_mode = cli.closure_mode;
+    if (cli.closure_depth >= 0) cfg.closure_depth = cli.closure_depth;
+    if (!cli.seed_file.empty()) cfg.seed_file = cli.seed_file;
+    if (!cli.bootstrap_seeds_file.empty()) cfg.bootstrap_seeds_file = cli.bootstrap_seeds_file;
+    if (!cli.out_obj_name.empty()) cfg.out_obj_name = cli.out_obj_name;
+
+    if (plugin_name == "ddk_compiler") {
+        cfg.include_dispatch_table_roots = false;
+        cfg.extra_seed_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
+        cfg.extra_wrapper_symbols = DdkCompilerLifterPlugin::compilerSeedSymbols();
+        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+    } else if (plugin_name == "ddk_vulkan_icd") {
+        cfg.include_dispatch_table_roots = true;
+        cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+        cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+        DdkVulkanIcdLifterPlugin::Options vk_opts;
+        vk_opts.backend_mode = (backend_mode_str == "uapi" || backend_mode_str == "uapi_passthrough")
+                                   ? VulkanBackendLoweringMode::UapiPassthrough
+                                   : VulkanBackendLoweringMode::KbaseEmuDirect;
+        DdkVulkanIcdLifterPlugin vk_plugin(vk_opts);
+        cfg.plt_symbol_overrides = vk_plugin.buildPltOverrides();
+    } else if (!is_libcpp) {
+        cfg.include_dispatch_table_roots = true;
+        cfg.extra_seed_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+        cfg.extra_wrapper_symbols = DdkVulkanIcdLifterPlugin::vulkanSeedSymbols();
+        cfg.ctx_malloc_probe_symbol = DdkCompilerLifterPlugin::ctxMallocProbeSymbol();
+    }
 
         printf("[LLVM Pass 1] ELF64LoaderAndCallGraphPass (%s, plugin=%s, backend=%s): %s\n",
                cfg.prefix.c_str(), plugin_name.c_str(), backend_mode_str.c_str(), soPath.c_str());
+        DdkVulkanIcdLifterPlugin vk_discovery_plugin(DdkVulkanIcdLifterPlugin::Options{});
         ELF64LoaderAndCallGraphPass loader;
+        if (!is_libcpp) loader.domain_plugin = &vk_discovery_plugin;
         loader.closure_mode = cfg.closure_mode;
         loader.closure_depth = cfg.closure_depth;
         loader.seed_file = cfg.seed_file;
@@ -697,48 +567,11 @@ int mali_llvm_passes_main(int argc, char **argv) {
 
         const LifterConfig env_cfg = LifterConfig::fromEnvironment();
         bool instrumentCalls = env_cfg.instrument_calls;
-        bool emitLlOnly = false;
-        bool emitBcOnly = false;
-        bool keep_ll = env_cfg.keep_ll;
-        size_t jobs = env_cfg.jobs;
-        for (int i = 4; i < argc; ++i) {
-            if (std::strcmp(argv[i], "--instrument-calls") == 0 ||
-                std::strcmp(argv[i], "--record-stackframes") == 0 ||
-                std::strcmp(argv[i], "--profile-functions") == 0 ||
-                std::strcmp(argv[i], "--debug-trace") == 0) {
-                instrumentCalls = true;
-            } else if (std::strcmp(argv[i], "--no-instrument-calls") == 0 ||
-                       std::strcmp(argv[i], "--no-record-stackframes") == 0 ||
-                       std::strcmp(argv[i], "--no-profile-functions") == 0) {
-                instrumentCalls = false;
-            } else if (std::strcmp(argv[i], "--no-debug-info") == 0) {
-                cfg.emit_debug_info = false;
-            } else if (std::strcmp(argv[i], "--optimized") == 0 ||
-                       std::strcmp(argv[i], "--release") == 0) {
-                instrumentCalls = false;
-                cfg.emit_debug_info = false;
-            } else if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {
-                size_t parsed = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
-                if (parsed >= 1) jobs = parsed;
-            } else if (std::strncmp(argv[i], "-j", 2) == 0 && argv[i][2] >= '0' && argv[i][2] <= '9') {
-                size_t parsed = static_cast<size_t>(std::strtoull(argv[i] + 2, nullptr, 10));
-                if (parsed >= 1) jobs = parsed;
-            } else if (std::strcmp(argv[i], "--emit-ll-only") == 0) {
-                emitLlOnly = true;
-            } else if (std::strcmp(argv[i], "--emit-bc-only") == 0) {
-                emitLlOnly = true;
-                emitBcOnly = true;
-            } else if (std::strcmp(argv[i], "--dump-ll") == 0) {
-                keep_ll = true;
-            } else if (std::strncmp(argv[i], "--jobs=", 7) == 0) {
-                size_t parsed = static_cast<size_t>(std::strtoull(argv[i] + 7, nullptr, 10));
-                if (parsed >= 1) jobs = parsed;
-            } else if (std::strcmp(argv[i], "--output-prefix") == 0 && i + 1 < argc) {
-                cfg.output_prefix = argv[++i];
-            } else if (std::strncmp(argv[i], "--output-prefix=", 16) == 0) {
-                cfg.output_prefix = argv[i] + 16;
-            }
-        }
+        const bool emitLlOnly = cli.emit_ll_only || cli.emit_bc_only;
+        const bool emitBcOnly = cli.emit_bc_only;
+        const bool verifyJtables = cli.verify_jtables;
+        const size_t jobs = (cli.jobs > 0) ? cli.jobs : env_cfg.jobs;
+        const bool keep_ll = env_cfg.keep_ll;
         size_t chunk_mb = env_cfg.chunk_mb;
         size_t chunk_limit_bytes = chunk_mb * 1024ULL * 1024ULL;
         std::string objPath = outDir + "/" + (!cfg.out_obj_name.empty() ? cfg.out_obj_name : (cfg.output_prefix + (is_libcpp ? "_libcpp_lifted.o" : "_lifted.o")));
@@ -821,7 +654,7 @@ int mali_llvm_passes_main(int argc, char **argv) {
                 int wrc = 0;
                 size_t worker_ir_bytes = 0;
                 lifter.generateChunkedModulesRange(slice, chunk_limit_bytes, tag_prefix, wid == 0,
-                    [&](const std::string &tag, const ultrs::llvm_ir::Module &mod, size_t funcs_done, size_t total_funcs) {
+                    [&](const std::string &tag, const mali_bionic::lifter::Module &mod, size_t funcs_done, size_t total_funcs) {
                         if (wrc != 0) return;
                         std::string chunkUnopt, chunkOpt, chunkObj;
                         chunk_paths(tag, chunkUnopt, chunkOpt, chunkObj);
@@ -996,38 +829,31 @@ int mali_llvm_passes_main(int argc, char **argv) {
             std::remove(co.c_str());
         }
         return 0;
-    }
 
-    // Mode 2: Run Lowering & Codegen Passes on an existing .ll file
-    if (argc < 3) {
-        fprintf(stderr, "Usage:\n  %s --lift-so <libGLES_mali.so> <out_dir>\n  %s <input.ll> <output.o|output.ll> [--emit-llvm] [--no-o2]\n", argv[0], argv[0]);
-        return 1;
-    }
-    const char *inPath = argv[1];
-    const char *outPath = argv[2];
-    bool emitLlvm = false;
-    bool runO2 = true;
-    for (int i = 3; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--emit-llvm") == 0) emitLlvm = true;
-        else if (std::strcmp(argv[i], "--no-o2") == 0) runO2 = false;
-    }
+}
 
+int runLowerSingleFileCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
+    ensureX86TargetInitialized();
     LLVMContextRef C = LLVMContextCreate();
     LLVMMemoryBufferRef memBuf = nullptr;
-    char *errMsg = nullptr;
-    if (LLVMCreateMemoryBufferWithContentsOfFile(inPath, &memBuf, &errMsg) != 0) {
-        fprintf(stderr, "Error reading %s: %s\n", inPath, errMsg ? errMsg : "unknown");
+    char* errMsg = nullptr;
+    if (LLVMCreateMemoryBufferWithContentsOfFile(cli.input_path.c_str(), &memBuf, &errMsg) != 0) {
+        emitDiagf(diag, DiagLevel::Error, "lower-file", "Error reading %s: %s",
+                  cli.input_path.c_str(), errMsg ? errMsg : "unknown");
         return 1;
     }
-
     LLVMModuleRef M = nullptr;
     if (LLVMParseIRInContext(C, memBuf, &M, &errMsg) != 0) {
-        fprintf(stderr, "LLVM IR Parse Error: %s\n", errMsg ? errMsg : "unknown");
+        emitDiagf(diag, DiagLevel::Error, "lower-file", "LLVM IR Parse Error: %s",
+                  errMsg ? errMsg : "unknown");
+        LLVMContextDispose(C);
         return 1;
     }
-
-    int rc = runLoweringAndCodegenOnModule(M, outPath, emitLlvm, runO2, nullptr);
+    LiftingSession session(LifterConfig::fromEnvironment(), nullptr, diag);
+    int rc = session.lowerAndEmitModule(M, cli.output_path.c_str(), cli.emit_llvm, cli.run_o2);
     LLVMDisposeModule(M);
     LLVMContextDispose(C);
     return rc;
 }
+
+} // namespace mali_bionic::lifter

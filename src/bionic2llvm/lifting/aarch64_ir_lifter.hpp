@@ -11,15 +11,15 @@
 #include <vector>
 
 #include "aarch64/abi_aapcs64.hpp"
-#include "lifting/aarch64_mc_decoder.h"
-#include "lifting/elf_callgraph.h"
-#include "lifting/foreign_function_registry.h"
-#include "lifting/guest_image_view.h"
-#include "lifting/lifter_config.h"
-#include "lifting/lifter_plugin.h"
-#include "lifting/pic_jump_table.h"
-#include "lifting/wrapper_emitter.h"
-#include "llvm_ir.hpp"
+#include "lifting/aarch64_mc_decoder.hpp"
+#include "lifting/elf_callgraph.hpp"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/guest_image_view.hpp"
+#include "lifting/lifter_config.hpp"
+#include "lifting/lifter_plugin.hpp"
+#include "lifting/pic_jump_table.hpp"
+#include "lifting/wrapper_emitter.hpp"
+#include "ir/lifted_ir.hpp"
 
 namespace mali_bionic {
 
@@ -34,13 +34,13 @@ namespace mali_bionic {
 /// calling-convention register masks come from `bionic2llvm/aarch64/abi_aapcs64.hpp`.
 class AArch64ToLLVMIRLiftingPass {
 public:
-    using IRValue = ultrs::llvm_ir::Value;
-    using IRType = ultrs::llvm_ir::TypeKind;
-    using IROpTag = ultrs::llvm_ir::OpTag;
-    using IRBuilder = ultrs::llvm_ir::IRBuilder;
-    using IRModule = ultrs::llvm_ir::Module;
-    using IRFunction = ultrs::llvm_ir::Function;
-    using IRBasicBlock = ultrs::llvm_ir::BasicBlock;
+    using IRValue = mali_bionic::lifter::Value;
+    using IRType = mali_bionic::lifter::TypeKind;
+    using IROpTag = mali_bionic::lifter::OpTag;
+    using IRBuilder = mali_bionic::lifter::IRBuilder;
+    using IRModule = mali_bionic::lifter::Module;
+    using IRFunction = mali_bionic::lifter::Function;
+    using IRBasicBlock = mali_bionic::lifter::BasicBlock;
 
     struct LiftStats {
         int total_functions = 0;

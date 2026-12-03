@@ -1,10 +1,10 @@
 #include "mali_kbase_plugins/ko_lifter.hpp"
 
-#include "lifting/aarch64_ir_lifter.h"
-#include "lifting/foreign_function_registry.h"
+#include "lifting/aarch64_ir_lifter.hpp"
+#include "lifting/foreign_function_registry.hpp"
 #include "mali_kbase_plugins/ko_lifter_plugin.h"
 #include "llvm_backend.hpp"
-#include "llvm_ir.hpp"
+#include "ir/lifted_ir.hpp"
 #include "lowering/passes.hpp"
 
 #include <algorithm>

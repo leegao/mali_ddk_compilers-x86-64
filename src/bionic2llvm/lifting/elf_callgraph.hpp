@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "lifter_config.h"
-#include "llvm_ir.hpp"
+#include "lifter_config.hpp"
+#include "ir/lifted_ir.hpp"
 
 namespace mali_bionic {
 
@@ -19,6 +19,8 @@ namespace mali_bionic {
 /// applies RELR/APS2/RELA relocations, parses .eh_frame/.dynsym/.plt, discovers
 /// Vulkan/kbase/CMPBE entrypoints, and computes the transitive call-graph closure
 /// using LLVM's AArch64 MCDisassembler frontend.
+class AArch64LifterPlugin;
+
 class ELF64LoaderAndCallGraphPass {
 public:
     struct GlobDatReloc {
@@ -54,6 +56,7 @@ public:
     std::vector<std::pair<std::string, uint64_t>> exported_funcs;
     std::vector<std::pair<std::string, uint64_t>> exported_data;
     uint64_t image_base = 0x400000000ULL;
+    const AArch64LifterPlugin* domain_plugin = nullptr;
     bool seed_all_dynsyms = false;
     std::string closure_mode = "minimal";
     int closure_depth = 2;
@@ -65,7 +68,7 @@ public:
     size_t seed_file_loaded_count = 0;
     size_t core_seed_count = 0;
     std::string so_path_loaded;
-    std::unordered_map<uint64_t, ultrs::llvm_ir::Module::DebugLocInfo> dwarf_lines;
+    std::unordered_map<uint64_t, mali_bionic::lifter::Module::DebugLocInfo> dwarf_lines;
     bool has_dwarf_lines = false;
 
     /// Loads the ELF file, maps segments, applies relocations, and parses .eh_frame/.dynsym/.plt
@@ -90,7 +93,6 @@ private:
     void parseDynsym();
     void applyRelocations();
     void parsePlt();
-    void discoverVulkanAndKbaseEntries();
     void computeClosure();
     void computeLeafSafeFunctions();
     void loadDwarfDebugLines();

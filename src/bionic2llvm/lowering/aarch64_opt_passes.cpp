@@ -1,4 +1,4 @@
-#include "lowering/aarch64_opt_passes.h"
+#include "lowering/aarch64_opt_passes.hpp"
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "lifting/lifter_config.h"
+#include "lifting/lifter_config.hpp"
 #include "../../mali_kbase_abi/aot_cpu_state.h"
 
 namespace mali_bionic {

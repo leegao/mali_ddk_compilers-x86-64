@@ -9,7 +9,9 @@
 #include "jit_fallback_session.hpp"
 #include "plt_dispatch_registry.hpp"
 #include "mali_kbase_uapi.h"
-#include "lifting/elf_callgraph.h"
+#include "lifting/elf_callgraph.hpp"
+#include "ddk_vulkan_icd_plugin.h"
+#include "mali_domain_entry_discovery.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -1110,7 +1112,9 @@ int mali_vulkan_icd_discover_guest_surface(const char *ddk_so_path,
     std::memset(out_info, 0, sizeof(*out_info));
     out_info->backend_mode = MALI_VK_BACKEND_MODE;
 
+    mali_bionic::DdkVulkanIcdLifterPlugin vk_discovery_plugin(mali_bionic::DdkVulkanIcdLifterPlugin::Options{});
     mali_bionic::ELF64LoaderAndCallGraphPass cg;
+    cg.domain_plugin = &vk_discovery_plugin;
     if (!cg.loadAndPrepareOnly(ddk_so_path, false)) {
         return -2;
     }

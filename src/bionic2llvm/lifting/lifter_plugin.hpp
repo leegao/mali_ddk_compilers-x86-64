@@ -8,10 +8,11 @@
 #include <vector>
 
 #include "aarch64/abi_aapcs64.hpp"
-#include "lifting/aarch64_mc_decoder.h"
-#include "lifting/foreign_function_registry.h"
-#include "lifting/lifter_config.h"
-#include "llvm_ir.hpp"
+#include "lifting/aarch64_mc_decoder.hpp"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/lifter_config.hpp"
+#include "ir/lifted_ir.hpp"
+#include "llvm/IR/IRBuilder.h"
 
 namespace mali_bionic {
 
@@ -19,11 +20,11 @@ namespace mali_bionic {
 /// SSA LLVM IR through the core lifter's IRBuilder and register file without
 /// touching private lifter fields or writing raw IR text lines.
 struct LifterEmitContext {
-    using IRValue = ultrs::llvm_ir::Value;
-    using IRType = ultrs::llvm_ir::TypeKind;
-    using IRBuilder = ultrs::llvm_ir::IRBuilder;
-    using IRFunction = ultrs::llvm_ir::Function;
-    using IRBasicBlock = ultrs::llvm_ir::BasicBlock;
+    using IRValue = mali_bionic::lifter::Value;
+    using IRType = mali_bionic::lifter::TypeKind;
+    using IRBuilder = mali_bionic::lifter::IRBuilder;
+    using IRFunction = mali_bionic::lifter::Function;
+    using IRBasicBlock = mali_bionic::lifter::BasicBlock;
 
     IRBuilder *builder = nullptr;
     IRFunction *fn = nullptr;
@@ -54,13 +55,18 @@ struct LifterEmitContext {
 /// Default implementations preserve the standard userspace `.so` behavior; a
 /// concrete plugin (such as `KoLifterPlugin`) overrides only the hooks where
 /// its target environment legitimately differs.
+class ELF64LoaderAndCallGraphPass;
+
 class AArch64LifterPlugin {
 public:
     virtual ~AArch64LifterPlugin() = default;
 
+    // Optional domain-specific entry point discovery (e.g. Vulkan HMI/dispatch tables).
+    virtual void discoverDomainEntries(ELF64LoaderAndCallGraphPass& /*loader*/) const {}
+
     /// LLVM IR return type of lifted functions (`Void` for `.so`, `Int64` for `.ko`).
-    virtual ultrs::llvm_ir::TypeKind functionReturnType() const {
-        return ultrs::llvm_ir::TypeKind::Void;
+    virtual mali_bionic::lifter::TypeKind functionReturnType() const {
+        return mali_bionic::lifter::TypeKind::Void;
     }
 
     /// Whether the `%c` CPU state pointer may carry `noalias` (`true` for `.so`,
@@ -86,7 +92,7 @@ public:
 
     /// Returns the GPR mask to reload from `%c` on function entry.
     virtual uint32_t entryReloadGprMask() const {
-        return ultrs::aarch64::abi::kTailCallFlushGprMask;
+        return mali_bionic::lifter::abi::kTailCallFlushGprMask;
     }
 
     /// Invoked once at the end of the function entry block before branching to the

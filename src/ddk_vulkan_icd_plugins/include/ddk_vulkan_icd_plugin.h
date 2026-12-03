@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
-#include "lifting/foreign_function_registry.h"
-#include "lifting/lifter_plugin.h"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/lifter_plugin.hpp"
 
 namespace mali_bionic {
 
@@ -38,6 +38,7 @@ enum class VulkanBackendLoweringMode {
  */
 class DdkVulkanIcdLifterPlugin final : public AArch64LifterPlugin {
 public:
+    void discoverDomainEntries(ELF64LoaderAndCallGraphPass& loader) const override;
     struct Options {
         VulkanBackendLoweringMode backend_mode = VulkanBackendLoweringMode::KbaseEmuDirect;
         bool include_wsi_entrypoints = true;

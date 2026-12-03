@@ -63,7 +63,6 @@ if(TARGET lifted_mali_kbase_husky_r54p1_ko_archive)
         add_executable(test_ko_qemu_diff
             test_ko_qemu_diff.cpp
             elf_ko_loader.cpp
-            "${CMAKE_SOURCE_DIR}/src/bionic2llvm/lifting/aarch64_mc_decoder.cpp"
         )
         set_target_properties(test_ko_qemu_diff PROPERTIES
             CXX_STANDARD 20
@@ -104,6 +103,7 @@ if(TARGET lifted_mali_kbase_husky_r54p1_ko_archive)
         endif()
         add_dependencies(test_ko_qemu_diff ${_ko_diff_deps})
         target_link_libraries(test_ko_qemu_diff PRIVATE
+            bionic2llvm_decoder
             lifted_kbase_abi
             ${_ko_diff_libs}
             ${LLVM21_LINK_LIBS}

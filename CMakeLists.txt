@@ -138,22 +138,10 @@ if(NOT LLVM21_LINK_LIBS)
     endif()
 endif()
 
+enable_testing()
+
 if(LLVM21_LINK_LIBS)
-    set(BIONIC2LLVM_PASS_SRCS
-        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
-        src/bionic2llvm/lifting/elf_callgraph.cpp
-        src/bionic2llvm/lifting/pic_jump_table.cpp
-        src/bionic2llvm/lifting/wrapper_emitter.cpp
-        src/bionic2llvm/lifting/aarch64_ir_lifter.cpp
-        src/bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
-        src/bionic2llvm/lowering/bionic_llvm_passes.cpp
-        src/bionic2llvm/lowering/aarch64_opt_passes.cpp
-        src/bionic2llvm/lowering/passes.cpp
-        src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp
-        src/bionic2llvm/mali_jit_api.cpp
-        src/bionic2llvm/mali_llvm_passes.cpp
-        src/bionic2llvm/llvm_backend.cpp
-    )
+    add_subdirectory(src/bionic2llvm)
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
     find_library(ZSTD_LIB NAMES zstd libzstd.so.1)
@@ -165,36 +153,34 @@ if(LLVM21_LINK_LIBS)
         list(APPEND _ext_libs "${ZSTD_LIB}")
     endif()
 
-    # 1. bionic2llvm (trimmed .so AArch64->x86-64 AOT lifter)
+    # 1. libmali_jit.so (runtime fallback JIT)
+    add_library(mali_jit SHARED
+        src/bionic2llvm/mali_jit_api.cpp
+    )
+    set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_compile_options(mali_jit PRIVATE -O2 -fPIC)
+    target_include_directories(mali_jit PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
+    )
+    target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
+    target_link_libraries(mali_jit PRIVATE bionic2llvm_core ddk_compiler_plugins ddk_vulkan_icd_plugins ${_ext_libs})
+
+    # 2. bionic2llvm (trimmed .so AArch64->x86-64 AOT lifter)
     add_executable(bionic2llvm
         src/bionic2llvm/main.cpp
-        ${BIONIC2LLVM_PASS_SRCS}
+        src/bionic2llvm/driver/aot_pipeline.cpp
     )
     set_target_properties(bionic2llvm PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(bionic2llvm PRIVATE -O2 -fPIC)
     target_include_directories(bionic2llvm PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
-        "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(bionic2llvm PRIVATE ddk_compiler_plugins ddk_vulkan_icd_plugins ${LLVM21_LINK_LIBS} ${_ext_libs})
-
-    # 2. libmali_jit.so (runtime fallback JIT)
-    add_library(mali_jit SHARED ${BIONIC2LLVM_PASS_SRCS})
-    set_target_properties(mali_jit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    target_compile_options(mali_jit PRIVATE -O2 -fPIC)
-    target_include_directories(mali_jit PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler_plugins/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd_plugins/include"
-        "${LLVM21_INC_DIR}"
-    )
-    target_link_options(mali_jit PRIVATE -Wl,-Bsymbolic -Wl,-Bsymbolic-functions)
-    target_link_libraries(mali_jit PRIVATE ddk_compiler_plugins ddk_vulkan_icd_plugins ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(bionic2llvm PRIVATE bionic2llvm_core mali_jit ddk_compiler_plugins ddk_vulkan_icd_plugins ${_ext_libs})
 
     if(LLVM21_RPATH_DIR)
-        set_target_properties(bionic2llvm PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
+        set_target_properties(bionic2llvm PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR};${CMAKE_CURRENT_BINARY_DIR}")
         set_target_properties(mali_jit PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
 
@@ -225,18 +211,9 @@ if(LLVM21_LINK_LIBS)
 
     # 1b. bionic2llvm_ko (unified AArch64 IR lifter + ET_REL .ko loader/plugin preserving panthor2kbase ABI)
     set(BIONIC2LLVM_KO_SRCS
-        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
-        src/bionic2llvm/lifting/elf_callgraph.cpp
-        src/bionic2llvm/lifting/pic_jump_table.cpp
-        src/bionic2llvm/lifting/wrapper_emitter.cpp
-        src/bionic2llvm/lifting/aarch64_ir_lifter.cpp
-        src/bionic2llvm/lifting/aarch64_ir_lifter_simd.cpp
         src/mali_kbase_plugins/elf_ko_loader.cpp
         src/mali_kbase_plugins/ko_lifter_plugin.cpp
         src/mali_kbase_plugins/ko_lifter.cpp
-        src/bionic2llvm/lowering/passes.cpp
-        src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp
-        src/bionic2llvm/llvm_backend.cpp
     )
     add_executable(bionic2llvm_ko
         src/mali_kbase_plugins/ko_main.cpp
@@ -250,22 +227,17 @@ if(LLVM21_LINK_LIBS)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(bionic2llvm_ko PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(bionic2llvm_ko PRIVATE bionic2llvm_core ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(bionic2llvm_ko PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
 
     add_executable(test_lowering_passes
         tests/test_lowering_passes.cpp
-        src/bionic2llvm/lowering/aarch64_opt_passes.cpp
     )
     set_target_properties(test_lowering_passes PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_lowering_passes PRIVATE -O2 -fPIC)
-    target_include_directories(test_lowering_passes PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
-        "${LLVM21_INC_DIR}"
-    )
-    target_link_libraries(test_lowering_passes PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(test_lowering_passes PRIVATE bionic2llvm_core ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(test_lowering_passes PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
@@ -283,7 +255,7 @@ if(LLVM21_LINK_LIBS)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(test_ko_lifter PRIVATE lifted_kbase_abi ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(test_ko_lifter PRIVATE bionic2llvm_core lifted_kbase_abi ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(test_ko_lifter PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()
@@ -335,15 +307,10 @@ if(LLVM21_LINK_LIBS)
 
     add_executable(test_aarch64_mc_decoder
         tests/test_aarch64_mc_decoder.cpp
-        src/bionic2llvm/lifting/aarch64_mc_decoder.cpp
     )
     set_target_properties(test_aarch64_mc_decoder PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(test_aarch64_mc_decoder PRIVATE -O2 -fPIC)
-    target_include_directories(test_aarch64_mc_decoder PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic2llvm"
-        "${LLVM21_INC_DIR}"
-    )
-    target_link_libraries(test_aarch64_mc_decoder PRIVATE ${LLVM21_LINK_LIBS} ${_ext_libs})
+    target_link_libraries(test_aarch64_mc_decoder PRIVATE bionic2llvm_decoder ${_ext_libs})
     if(LLVM21_RPATH_DIR)
         set_target_properties(test_aarch64_mc_decoder PROPERTIES BUILD_RPATH "${LLVM21_RPATH_DIR}")
     endif()

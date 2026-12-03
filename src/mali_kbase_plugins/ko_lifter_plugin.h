@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "mali_kbase_plugins/elf_ko_loader.h"
-#include "lifting/foreign_function_registry.h"
-#include "lifting/lifter_plugin.h"
+#include "lifting/foreign_function_registry.hpp"
+#include "lifting/lifter_plugin.hpp"
 
 namespace mali_bionic {
 
