@@ -1,4 +1,5 @@
 #include "lifting/aarch64_mc_decoder.hpp"
+#include "driver/diagnostic_sink.hpp"
 #include "aarch64/abi_aapcs64.hpp"
 #include "aarch64/aarch64_isa_common.hpp"
 
@@ -249,7 +250,7 @@ AArch64MCDecoder::AArch64MCDecoder() {
     const llvm::Target *target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (!target) {
         init_error_ = "AArch64MCDecoder: lookupTarget failed: " + err;
-        std::fprintf(stderr, "[ERROR] %s\n", init_error_.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "AArch64MCDecoder", "%s", init_error_.c_str());
         return;
     }
 
@@ -267,7 +268,7 @@ AArch64MCDecoder::AArch64MCDecoder() {
 
     if (!mri_ || !mai_ || !sti_ || !mii_ || !ctx_ || !disasm_ || !mia_) {
         init_error_ = "AArch64MCDecoder: failed to initialize LLVM MCDisassembler stack";
-        std::fprintf(stderr, "[ERROR] %s\n", init_error_.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "AArch64MCDecoder", "%s", init_error_.c_str());
         return;
     }
 

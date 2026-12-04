@@ -45,7 +45,7 @@ bool stubTraceEnabled() {
 }
 
 void initSimulatedKernelStructs(StubContext &ctx) {
-    const auto &lay = mali_bionic::kbase_stub::kHuskyR54p1Layout;
+    const auto &lay = ctx.owner ? ctx.owner->activeProfile() : mali_bionic::kbase_stub::kHuskyR54p1Layout;
     if (ctx.sim_file && ctx.sim_kfile) {
         ctx.sim_kfile[lay.kfile_kbdev_slot] = reinterpret_cast<uintptr_t>(ctx.sim_kbdev);
         ctx.sim_kfile[lay.kfile_filp_slot] = reinterpret_cast<uintptr_t>(ctx.sim_file);
@@ -130,6 +130,12 @@ int dispatchIoctlLocked(StubDeviceState &dev, int fd, unsigned long req, void *a
 
 } // namespace
 
+namespace mali_bionic::kbase_stub {
+void initSimulatedKernelStructsForProfile(StubContext &ctx) {
+    initSimulatedKernelStructs(ctx);
+}
+} // namespace mali_bionic::kbase_stub
+
 extern "C" {
 
 int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int mode) {
@@ -142,7 +148,7 @@ int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int mode) {
         return -1;
     }
     std::lock_guard<std::mutex> lk(dev.mu);
-    const auto &lay = mali_bionic::kbase_stub::kHuskyR54p1Layout;
+    const auto &lay = dev.activeProfile();
     for (int i = 0; i < mali_bionic::kbase_stub::kStubMaxFds; ++i) {
         if (dev.ctxs[i].in_use) continue;
         StubContext &ctx = dev.ctxs[i];

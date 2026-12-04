@@ -229,11 +229,11 @@ std::string emit_perfetto_protobuf(const CompilerTrace& trace) {
     {
         ProtoWriter proc;
         proc.write_int64(1, 1); // pid = 1
-        proc.write_string(6, "panthor_r54p3_oracle"); // process_name
+        proc.write_string(6, "ddk_google_r54p3_compiler"); // process_name
 
         ProtoWriter td;
         td.write_uint64(1, kUuidProcess);
-        td.write_string(2, "panthor_r54p3_oracle");
+        td.write_string(2, "ddk_google_r54p3_compiler");
         td.write_bytes(3, proc.str());
 
         ProtoWriter pkt;
@@ -419,7 +419,7 @@ std::string emit_perfetto_protobuf(const CompilerTrace& trace) {
 std::string emit_perfetto_json(const CompilerTrace& trace) {
     std::ostringstream oss;
     oss << "{\"traceEvents\":[\n";
-    oss << "{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"tid\":0,\"args\":{\"name\":\"panthor_r54p3_oracle\"}},\n";
+    oss << "{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"tid\":0,\"args\":{\"name\":\"ddk_google_r54p3_compiler\"}},\n";
     oss << "{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":10,\"args\":{\"name\":\"Track 1: Passes\"}},\n";
     oss << "{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":20,\"args\":{\"name\":\"Track 2: Compiler Semantic Slices\"}}";
 

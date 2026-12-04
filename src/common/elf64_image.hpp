@@ -16,6 +16,8 @@
 
 namespace mali_bionic::elf {
 
+inline constexpr size_t kElf64EhdrSize = 64;
+
 struct Elf64SectionInfo {
     uint64_t addr = 0;
     uint64_t size = 0;

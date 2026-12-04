@@ -2,6 +2,7 @@
 #include "lifting/lifter_plugin.hpp"
 #include "../../mali_kbase_abi/aot_cpu_state.h"
 #include "lowering/aarch64_opt_passes.hpp"
+#include "driver/diagnostic_sink.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include <llvm-c/Analysis.h>
+#include <llvm-c/Core.h>
 #include <llvm-c/Error.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
@@ -505,8 +507,12 @@ int runLoweringAndCodegenOnModule(
                     stats.bionic_plt_lowered, stats.external_stubs_lowered, stats.kbase_uapi_lowered);
     }
 
+    auto &diag = mali_bionic::lifter::defaultStderrSink();
     if (LLVMVerifyModule(M, LLVMReturnStatusAction, &errMsg) != 0) {
-        std::fprintf(stderr, "Module Verification Failed after lowering passes:\n%s\n", errMsg ? errMsg : "");
+        mali_bionic::lifter::emitDiagf(
+            diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+            "Module Verification Failed after lowering passes:\n%s", errMsg ? errMsg : "");
+        if (errMsg) LLVMDisposeMessage(errMsg);
         return 1;
     }
     if (errMsg) {
@@ -517,7 +523,10 @@ int runLoweringAndCodegenOnModule(
     const char *triple = "x86_64-pc-linux-gnu";
     LLVMTargetRef target = nullptr;
     if (LLVMGetTargetFromTriple(triple, &target, &errMsg) != 0) {
-        std::fprintf(stderr, "Target error: %s\n", errMsg ? errMsg : "");
+        mali_bionic::lifter::emitDiagf(
+            diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+            "Target error: %s", errMsg ? errMsg : "");
+        if (errMsg) LLVMDisposeMessage(errMsg);
         return 1;
     }
     const LifterConfig env_cfg = LifterConfig::fromEnvironment();
@@ -537,7 +546,9 @@ int runLoweringAndCodegenOnModule(
             LLVMErrorRef pre_err = LLVMRunPasses(M, "function(sroa,mem2reg)", tm, opts);
             if (pre_err) {
                 char *emsg = LLVMGetErrorMessage(pre_err);
-                std::fprintf(stderr, "LLVMRunPasses(function(sroa,mem2reg)) failed: %s\n", emsg);
+                mali_bionic::lifter::emitDiagf(
+                    diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+                    "LLVMRunPasses(function(sroa,mem2reg)) failed: %s", emsg);
                 LLVMDisposeErrorMessage(emsg);
                 LLVMDisposePassBuilderOptions(opts);
                 LLVMDisposeTargetMachine(tm);
@@ -560,7 +571,9 @@ int runLoweringAndCodegenOnModule(
         LLVMErrorRef err = LLVMRunPasses(M, pass_pipeline, tm, opts);
         if (err) {
             char *emsg = LLVMGetErrorMessage(err);
-            std::fprintf(stderr, "LLVMRunPasses(%s) failed: %s\n", pass_pipeline, emsg);
+            mali_bionic::lifter::emitDiagf(
+                diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+                "LLVMRunPasses(%s) failed: %s", pass_pipeline, emsg);
             LLVMDisposeErrorMessage(emsg);
             LLVMDisposePassBuilderOptions(opts);
             LLVMDisposeTargetMachine(tm);
@@ -592,7 +605,11 @@ int runLoweringAndCodegenOnModule(
 
     if (optIrOut) {
         if (LLVMPrintModuleToFile(M, optIrOut, &errMsg) != 0) {
-            std::fprintf(stderr, "PrintModule error: %s\n", errMsg ? errMsg : "");
+            mali_bionic::lifter::emitDiagf(
+                diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+                "PrintModule error: %s", errMsg ? errMsg : "");
+            if (errMsg) LLVMDisposeMessage(errMsg);
+            LLVMDisposeTargetMachine(tm);
             return 1;
         }
         if (!quiet) std::printf("[LLVM Passes] Emitted optimized LLVM IR to %s\n", optIrOut);
@@ -600,13 +617,21 @@ int runLoweringAndCodegenOnModule(
 
     if (emitLlvm) {
         if (LLVMPrintModuleToFile(M, outPath, &errMsg) != 0) {
-            std::fprintf(stderr, "PrintModule error: %s\n", errMsg ? errMsg : "");
+            mali_bionic::lifter::emitDiagf(
+                diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+                "PrintModule error: %s", errMsg ? errMsg : "");
+            if (errMsg) LLVMDisposeMessage(errMsg);
+            LLVMDisposeTargetMachine(tm);
             return 1;
         }
         if (!quiet) std::printf("[LLVM Passes] Emitted lowered LLVM IR to %s\n", outPath);
     } else {
         if (LLVMTargetMachineEmitToFile(tm, M, const_cast<char *>(outPath), LLVMObjectFile, &errMsg) != 0) {
-            std::fprintf(stderr, "EmitToFile error: %s\n", errMsg ? errMsg : "");
+            mali_bionic::lifter::emitDiagf(
+                diag, mali_bionic::lifter::DiagLevel::Error, "bionic_llvm_passes",
+                "EmitToFile error: %s", errMsg ? errMsg : "");
+            if (errMsg) LLVMDisposeMessage(errMsg);
+            LLVMDisposeTargetMachine(tm);
             return 1;
         }
         if (!quiet) std::printf("[LLVM Passes] Emitted native x86-64 object file to %s\n", outPath);

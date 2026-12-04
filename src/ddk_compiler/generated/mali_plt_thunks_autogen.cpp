@@ -116,10 +116,6 @@ static void __mali_plt_thunk_clock_gettime(AOTCPUState* cpu) {
     struct timespec * a1 = reinterpret_cast<struct timespec *>(static_cast<uintptr_t>(cpu->x[1]));
     auto r = ::clock_gettime(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_closedir(AOTCPUState* cpu) {
-    DIR * a0 = reinterpret_cast<DIR *>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::closedir(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_closelog(AOTCPUState* cpu) {
     (void)cpu;
     ::closelog();
@@ -186,11 +182,6 @@ static void __mali_plt_thunk_dup2(AOTCPUState* cpu) {
     int a1 = static_cast<int>(cpu->x[1]);
     auto r = ::dup2(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_eventfd(AOTCPUState* cpu) {
-    unsigned int a0 = static_cast<unsigned int>(cpu->x[0]);
-    int a1 = static_cast<int>(cpu->x[1]);
-    auto r = ::eventfd(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_exit(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
     ::exit(a0);
@@ -219,10 +210,6 @@ static void __mali_plt_thunk_fchmodat(AOTCPUState* cpu) {
     int a3 = static_cast<int>(cpu->x[3]);
     auto r = ::fchmodat(a0, a1, a2, a3); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_fclose(AOTCPUState* cpu) {
-    FILE * a0 = reinterpret_cast<FILE *>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::fclose(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_fdatasync(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
     auto r = ::fdatasync(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
@@ -240,21 +227,11 @@ static void __mali_plt_thunk_fetestexcept(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
     auto r = ::fetestexcept(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_fflush(AOTCPUState* cpu) {
-    FILE * a0 = reinterpret_cast<FILE *>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::fflush(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_fgets(AOTCPUState* cpu) {
     char * a0 = reinterpret_cast<char *>(static_cast<uintptr_t>(cpu->x[0]));
     int a1 = static_cast<int>(cpu->x[1]);
     FILE * a2 = reinterpret_cast<FILE *>(static_cast<uintptr_t>(cpu->x[2]));
     auto r = ::fgets(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_fopen(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    auto r = ::fopen(a0, a1);
     cpu->x[0] = reinterpret_cast<uint64_t>(r);
 }
 static void __mali_plt_thunk_fputc(AOTCPUState* cpu) {
@@ -277,10 +254,6 @@ static void __mali_plt_thunk_fread(AOTCPUState* cpu) {
 static void __mali_plt_thunk_freeaddrinfo(AOTCPUState* cpu) {
     struct addrinfo * a0 = reinterpret_cast<struct addrinfo *>(static_cast<uintptr_t>(cpu->x[0]));
     ::freeaddrinfo(a0);
-}
-static void __mali_plt_thunk_freelocale(AOTCPUState* cpu) {
-    locale_t a0 = reinterpret_cast<locale_t>(static_cast<uintptr_t>(cpu->x[0]));
-    ::freelocale(a0);
 }
 static void __mali_plt_thunk_fseek(AOTCPUState* cpu) {
     FILE * a0 = reinterpret_cast<FILE *>(static_cast<uintptr_t>(cpu->x[0]));
@@ -331,19 +304,11 @@ static void __mali_plt_thunk_getcwd(AOTCPUState* cpu) {
     auto r = ::getcwd(a0, a1);
     cpu->x[0] = reinterpret_cast<uint64_t>(r);
 }
-static void __mali_plt_thunk_getenv(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::getenv(a0);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_geteuid(AOTCPUState* cpu) {
     auto r = ::geteuid(); cpu->x[0] = static_cast<uint64_t>(static_cast<uint32_t>(r));
 }
 static void __mali_plt_thunk_getpagesize(AOTCPUState* cpu) {
     auto r = ::getpagesize(); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
-static void __mali_plt_thunk_getpid(AOTCPUState* cpu) {
-    auto r = ::getpid(); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 static void __mali_plt_thunk_getrlimit(AOTCPUState* cpu) {
     __rlimit_resource_t a0 = static_cast<__rlimit_resource_t>(cpu->x[0]);
@@ -490,18 +455,6 @@ static void __mali_plt_thunk_logf(AOTCPUState* cpu) {
     float a0 = 0.0f; std::memcpy(&a0, &cpu->v[0], 4);
     float r = ::logf(a0); uint64_t bits = 0; std::memcpy(&bits, &r, 4); cpu->v[0] = bits;
 }
-static void __mali_plt_thunk_lseek(AOTCPUState* cpu) {
-    int a0 = static_cast<int>(cpu->x[0]);
-    __off_t a1 = static_cast<__off_t>(cpu->x[1]);
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::lseek(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_lseek64(AOTCPUState* cpu) {
-    int a0 = static_cast<int>(cpu->x[0]);
-    __off64_t a1 = static_cast<__off64_t>(cpu->x[1]);
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::lseek64(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_madvise(AOTCPUState* cpu) {
     void * a0 = reinterpret_cast<void *>(static_cast<uintptr_t>(cpu->x[0]));
     size_t a1 = static_cast<size_t>(cpu->x[1]);
@@ -536,25 +489,6 @@ static void __mali_plt_thunk_mbsrtowcs(AOTCPUState* cpu) {
     mbstate_t * a3 = reinterpret_cast<mbstate_t *>(static_cast<uintptr_t>(cpu->x[3]));
     auto r = ::mbsrtowcs(a0, a1, a2, a3); cpu->x[0] = static_cast<uint64_t>(r);
 }
-static void __mali_plt_thunk_mbtowc(AOTCPUState* cpu) {
-    wchar_t * a0 = reinterpret_cast<wchar_t *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::mbtowc(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
-static void __mali_plt_thunk_memchr(AOTCPUState* cpu) {
-    const void * a0 = reinterpret_cast<const void *>(static_cast<uintptr_t>(cpu->x[0]));
-    int a1 = static_cast<int>(cpu->x[1]);
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::memchr(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_memcmp(AOTCPUState* cpu) {
-    const void * a0 = reinterpret_cast<const void *>(static_cast<uintptr_t>(cpu->x[0]));
-    const void * a1 = reinterpret_cast<const void *>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::memcmp(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_mkdir(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     __mode_t a1 = static_cast<__mode_t>(cpu->x[1]);
@@ -575,22 +509,10 @@ static void __mali_plt_thunk_nanosleep(AOTCPUState* cpu) {
     struct timespec * a1 = reinterpret_cast<struct timespec *>(static_cast<uintptr_t>(cpu->x[1]));
     auto r = ::nanosleep(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_newlocale(AOTCPUState* cpu) {
-    int a0 = static_cast<int>(cpu->x[0]);
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    locale_t a2 = reinterpret_cast<locale_t>(static_cast<uintptr_t>(cpu->x[2]));
-    auto r = ::newlocale(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_nextafterf(AOTCPUState* cpu) {
     float a0 = 0.0f; std::memcpy(&a0, &cpu->v[0], 4);
     float a1 = 0.0f; std::memcpy(&a1, &cpu->v[1], 4);
     float r = ::nextafterf(a0, a1); uint64_t bits = 0; std::memcpy(&bits, &r, 4); cpu->v[0] = bits;
-}
-static void __mali_plt_thunk_opendir(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::opendir(a0);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
 }
 static void __mali_plt_thunk_openlog(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
@@ -602,12 +524,6 @@ static void __mali_plt_thunk_pathconf(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     int a1 = static_cast<int>(cpu->x[1]);
     auto r = ::pathconf(a0, a1); cpu->x[0] = static_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_posix_memalign(AOTCPUState* cpu) {
-    void ** a0 = reinterpret_cast<void **>(static_cast<uintptr_t>(cpu->x[0]));
-    size_t a1 = static_cast<size_t>(cpu->x[1]);
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::posix_memalign(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 static void __mali_plt_thunk_pow(AOTCPUState* cpu) {
     double a0 = 0.0; std::memcpy(&a0, &cpu->v[0], 8);
@@ -671,12 +587,6 @@ static void __mali_plt_thunk_puts(AOTCPUState* cpu) {
 static void __mali_plt_thunk_rand(AOTCPUState* cpu) {
     auto r = ::rand(); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_readlink(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char * a1 = reinterpret_cast<char *>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::readlink(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_realpath(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     char * a1 = reinterpret_cast<char *>(static_cast<uintptr_t>(cpu->x[1]));
@@ -739,12 +649,6 @@ static void __mali_plt_thunk_setlocale(AOTCPUState* cpu) {
     auto r = ::setlocale(a0, a1);
     cpu->x[0] = reinterpret_cast<uint64_t>(r);
 }
-static void __mali_plt_thunk_setpriority(AOTCPUState* cpu) {
-    __priority_which_t a0 = static_cast<__priority_which_t>(cpu->x[0]);
-    id_t a1 = static_cast<id_t>(cpu->x[1]);
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::setpriority(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_setrlimit(AOTCPUState* cpu) {
     __rlimit_resource_t a0 = static_cast<__rlimit_resource_t>(cpu->x[0]);
     const struct rlimit * a1 = reinterpret_cast<const struct rlimit *>(static_cast<uintptr_t>(cpu->x[1]));
@@ -798,17 +702,6 @@ static void __mali_plt_thunk_strcasecmp(AOTCPUState* cpu) {
     const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
     auto r = ::strcasecmp(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_strchr(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    int a1 = static_cast<int>(cpu->x[1]);
-    auto r = ::strchr(a0, a1);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strcmp(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    auto r = ::strcmp(a0, a1); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_strcoll_l(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
@@ -846,29 +739,11 @@ static void __mali_plt_thunk_strncasecmp(AOTCPUState* cpu) {
     size_t a2 = static_cast<size_t>(cpu->x[2]);
     auto r = ::strncasecmp(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_strncat(AOTCPUState* cpu) {
-    char * a0 = reinterpret_cast<char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::strncat(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strncmp(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::strncmp(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
 static void __mali_plt_thunk_strndup(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     size_t a1 = static_cast<size_t>(cpu->x[1]);
     auto r = ::strndup(a0, a1);
     cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strnlen(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    size_t a1 = static_cast<size_t>(cpu->x[1]);
-    auto r = ::strnlen(a0, a1); cpu->x[0] = static_cast<uint64_t>(r);
 }
 static void __mali_plt_thunk_strpbrk(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
@@ -886,35 +761,6 @@ static void __mali_plt_thunk_strspn(AOTCPUState* cpu) {
     const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
     auto r = ::strspn(a0, a1); cpu->x[0] = static_cast<uint64_t>(r);
 }
-static void __mali_plt_thunk_strstr(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    auto r = ::strstr(a0, a1);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strtod(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    double r = ::strtod(a0, a1); uint64_t bits = 0; std::memcpy(&bits, &r, 8); cpu->v[0] = bits;
-}
-static void __mali_plt_thunk_strtof(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    float r = ::strtof(a0, a1); uint64_t bits = 0; std::memcpy(&bits, &r, 4); cpu->v[0] = bits;
-}
-static void __mali_plt_thunk_strtok_r(AOTCPUState* cpu) {
-    char * a0 = reinterpret_cast<char *>(static_cast<uintptr_t>(cpu->x[0]));
-    const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
-    char ** a2 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[2]));
-    auto r = ::strtok_r(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strtol(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::strtol(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_strtold(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
@@ -926,30 +772,12 @@ static void __mali_plt_thunk_strtold_l(AOTCPUState* cpu) {
     locale_t a2 = reinterpret_cast<locale_t>(static_cast<uintptr_t>(cpu->x[2]));
     long double r = ::strtold_l(a0, a1, a2); __float128 r128 = static_cast<__float128>(r); std::memcpy(&cpu->v[0], &r128, 16);
 }
-static void __mali_plt_thunk_strtoll(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::strtoll(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_strtoll_l(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
     char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
     int a2 = static_cast<int>(cpu->x[2]);
     locale_t a3 = reinterpret_cast<locale_t>(static_cast<uintptr_t>(cpu->x[3]));
     auto r = ::strtoll_l(a0, a1, a2, a3); cpu->x[0] = static_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strtoul(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::strtoul(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_strtoull(AOTCPUState* cpu) {
-    const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
-    char ** a1 = reinterpret_cast<char **>(static_cast<uintptr_t>(cpu->x[1]));
-    int a2 = static_cast<int>(cpu->x[2]);
-    auto r = ::strtoull(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(r);
 }
 static void __mali_plt_thunk_strtoull_l(AOTCPUState* cpu) {
     const char * a0 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[0]));
@@ -1032,15 +860,6 @@ static void __mali_plt_thunk_unlinkat(AOTCPUState* cpu) {
     const char * a1 = reinterpret_cast<const char *>(static_cast<uintptr_t>(cpu->x[1]));
     int a2 = static_cast<int>(cpu->x[2]);
     auto r = ::unlinkat(a0, a1, a2); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
-}
-static void __mali_plt_thunk_uselocale(AOTCPUState* cpu) {
-    locale_t a0 = reinterpret_cast<locale_t>(static_cast<uintptr_t>(cpu->x[0]));
-    auto r = ::uselocale(a0);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
-static void __mali_plt_thunk_usleep(AOTCPUState* cpu) {
-    __useconds_t a0 = static_cast<__useconds_t>(cpu->x[0]);
-    auto r = ::usleep(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 static void __mali_plt_thunk_utimensat(AOTCPUState* cpu) {
     int a0 = static_cast<int>(cpu->x[0]);
@@ -1134,13 +953,6 @@ static void __mali_plt_thunk_wctob(AOTCPUState* cpu) {
     wint_t a0 = static_cast<wint_t>(cpu->x[0]);
     auto r = ::wctob(a0); cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
-static void __mali_plt_thunk_wmemchr(AOTCPUState* cpu) {
-    const wchar_t * a0 = reinterpret_cast<const wchar_t *>(static_cast<uintptr_t>(cpu->x[0]));
-    wchar_t a1 = static_cast<wchar_t>(cpu->x[1]);
-    size_t a2 = static_cast<size_t>(cpu->x[2]);
-    auto r = ::wmemchr(a0, a1, a2);
-    cpu->x[0] = reinterpret_cast<uint64_t>(r);
-}
 static void __mali_plt_thunk_wmemcmp(AOTCPUState* cpu) {
     const wchar_t * a0 = reinterpret_cast<const wchar_t *>(static_cast<uintptr_t>(cpu->x[0]));
     const wchar_t * a1 = reinterpret_cast<const wchar_t *>(static_cast<uintptr_t>(cpu->x[1]));
@@ -1179,10 +991,7 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"pthread_attr_setstacksize", &__mali_autogen_noop0},
     {"pthread_condattr_init", &__mali_autogen_noop0},
     {"pthread_condattr_setclock", &__mali_autogen_noop0},
-    {"pthread_setname_np", &__mali_autogen_noop0},
-    {"pthread_setschedparam", &__mali_autogen_noop0},
     {"__system_property_find", &__mali_autogen_noop0},
-    {"__system_property_read_callback", &__mali_autogen_noop0},
     {"AHardwareBuffer_acquire", &__mali_autogen_noop0},
     {"AHardwareBuffer_release", &__mali_autogen_noop0},
     {"__cxa_atexit", &__mali_autogen_noop0},
@@ -1206,7 +1015,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"statvfs", &__mali_autogen_noop0},
     {"AServiceManager_checkService", &__mali_autogen_noop0},
     {"CreateDmabufHeapBufferAllocator", &__mali_autogen_noop0},
-    {"DmabufHeapAlloc2", &__mali_autogen_noop0},
     {"android_load_sphal_library", &__mali_autogen_noop0},
     {"__emutls_get_address", &__mali_autogen_noop0},
     {"__cmsg_nxthdr", &__mali_plt_thunk___cmsg_nxthdr},
@@ -1223,7 +1031,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"btowc", &__mali_plt_thunk_btowc},
     {"chdir", &__mali_plt_thunk_chdir},
     {"clock_gettime", &__mali_plt_thunk_clock_gettime},
-    {"closedir", &__mali_plt_thunk_closedir},
     {"closelog", &__mali_plt_thunk_closelog},
     {"connect", &__mali_plt_thunk_connect},
     {"cos", &__mali_plt_thunk_cos},
@@ -1238,26 +1045,21 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"dlopen", &__mali_plt_thunk_dlopen},
     {"dup", &__mali_plt_thunk_dup},
     {"dup2", &__mali_plt_thunk_dup2},
-    {"eventfd", &__mali_plt_thunk_eventfd},
     {"exit", &__mali_plt_thunk_exit},
     {"exp", &__mali_plt_thunk_exp},
     {"exp2", &__mali_plt_thunk_exp2},
     {"exp2f", &__mali_plt_thunk_exp2f},
     {"fchmod", &__mali_plt_thunk_fchmod},
     {"fchmodat", &__mali_plt_thunk_fchmodat},
-    {"fclose", &__mali_plt_thunk_fclose},
     {"fdatasync", &__mali_plt_thunk_fdatasync},
     {"fdopendir", &__mali_plt_thunk_fdopendir},
     {"feclearexcept", &__mali_plt_thunk_feclearexcept},
     {"fetestexcept", &__mali_plt_thunk_fetestexcept},
-    {"fflush", &__mali_plt_thunk_fflush},
     {"fgets", &__mali_plt_thunk_fgets},
-    {"fopen", &__mali_plt_thunk_fopen},
     {"fputc", &__mali_plt_thunk_fputc},
     {"fputwc", &__mali_plt_thunk_fputwc},
     {"fread", &__mali_plt_thunk_fread},
     {"freeaddrinfo", &__mali_plt_thunk_freeaddrinfo},
-    {"freelocale", &__mali_plt_thunk_freelocale},
     {"fseek", &__mali_plt_thunk_fseek},
     {"fseeko", &__mali_plt_thunk_fseeko},
     {"ftello", &__mali_plt_thunk_ftello},
@@ -1267,10 +1069,8 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"getauxval", &__mali_plt_thunk_getauxval},
     {"getc", &__mali_plt_thunk_getc},
     {"getcwd", &__mali_plt_thunk_getcwd},
-    {"getenv", &__mali_plt_thunk_getenv},
     {"geteuid", &__mali_plt_thunk_geteuid},
     {"getpagesize", &__mali_plt_thunk_getpagesize},
-    {"getpid", &__mali_plt_thunk_getpid},
     {"getrlimit", &__mali_plt_thunk_getrlimit},
     {"getrusage", &__mali_plt_thunk_getrusage},
     {"getsockopt", &__mali_plt_thunk_getsockopt},
@@ -1302,26 +1102,18 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"log2", &__mali_plt_thunk_log2},
     {"log2f", &__mali_plt_thunk_log2f},
     {"logf", &__mali_plt_thunk_logf},
-    {"lseek", &__mali_plt_thunk_lseek},
-    {"lseek64", &__mali_plt_thunk_lseek64},
     {"madvise", &__mali_plt_thunk_madvise},
     {"mbrlen", &__mali_plt_thunk_mbrlen},
     {"mbrtowc", &__mali_plt_thunk_mbrtowc},
     {"mbsnrtowcs", &__mali_plt_thunk_mbsnrtowcs},
     {"mbsrtowcs", &__mali_plt_thunk_mbsrtowcs},
-    {"mbtowc", &__mali_plt_thunk_mbtowc},
-    {"memchr", &__mali_plt_thunk_memchr},
-    {"memcmp", &__mali_plt_thunk_memcmp},
     {"mkdir", &__mali_plt_thunk_mkdir},
     {"mkstemp", &__mali_plt_thunk_mkstemp},
     {"mprotect", &__mali_plt_thunk_mprotect},
     {"nanosleep", &__mali_plt_thunk_nanosleep},
-    {"newlocale", &__mali_plt_thunk_newlocale},
     {"nextafterf", &__mali_plt_thunk_nextafterf},
-    {"opendir", &__mali_plt_thunk_opendir},
     {"openlog", &__mali_plt_thunk_openlog},
     {"pathconf", &__mali_plt_thunk_pathconf},
-    {"posix_memalign", &__mali_plt_thunk_posix_memalign},
     {"pow", &__mali_plt_thunk_pow},
     {"powf", &__mali_plt_thunk_powf},
     {"pread", &__mali_plt_thunk_pread},
@@ -1335,7 +1127,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"putchar", &__mali_plt_thunk_putchar},
     {"puts", &__mali_plt_thunk_puts},
     {"rand", &__mali_plt_thunk_rand},
-    {"readlink", &__mali_plt_thunk_readlink},
     {"realpath", &__mali_plt_thunk_realpath},
     {"recvmsg", &__mali_plt_thunk_recvmsg},
     {"remove", &__mali_plt_thunk_remove},
@@ -1348,7 +1139,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"sendfile", &__mali_plt_thunk_sendfile},
     {"sendmsg", &__mali_plt_thunk_sendmsg},
     {"setlocale", &__mali_plt_thunk_setlocale},
-    {"setpriority", &__mali_plt_thunk_setpriority},
     {"setrlimit", &__mali_plt_thunk_setrlimit},
     {"setsockopt", &__mali_plt_thunk_setsockopt},
     {"shutdown", &__mali_plt_thunk_shutdown},
@@ -1360,32 +1150,19 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"sqrt", &__mali_plt_thunk_sqrt},
     {"srand", &__mali_plt_thunk_srand},
     {"strcasecmp", &__mali_plt_thunk_strcasecmp},
-    {"strchr", &__mali_plt_thunk_strchr},
-    {"strcmp", &__mali_plt_thunk_strcmp},
     {"strcoll_l", &__mali_plt_thunk_strcoll_l},
     {"strdup", &__mali_plt_thunk_strdup},
     {"strerror", &__mali_plt_thunk_strerror},
     {"strerror_r", &__mali_plt_thunk_strerror_r},
     {"strftime_l", &__mali_plt_thunk_strftime_l},
     {"strncasecmp", &__mali_plt_thunk_strncasecmp},
-    {"strncat", &__mali_plt_thunk_strncat},
-    {"strncmp", &__mali_plt_thunk_strncmp},
     {"strndup", &__mali_plt_thunk_strndup},
-    {"strnlen", &__mali_plt_thunk_strnlen},
     {"strpbrk", &__mali_plt_thunk_strpbrk},
     {"strsignal", &__mali_plt_thunk_strsignal},
     {"strspn", &__mali_plt_thunk_strspn},
-    {"strstr", &__mali_plt_thunk_strstr},
-    {"strtod", &__mali_plt_thunk_strtod},
-    {"strtof", &__mali_plt_thunk_strtof},
-    {"strtok_r", &__mali_plt_thunk_strtok_r},
-    {"strtol", &__mali_plt_thunk_strtol},
     {"strtold", &__mali_plt_thunk_strtold},
     {"strtold_l", &__mali_plt_thunk_strtold_l},
-    {"strtoll", &__mali_plt_thunk_strtoll},
     {"strtoll_l", &__mali_plt_thunk_strtoll_l},
-    {"strtoul", &__mali_plt_thunk_strtoul},
-    {"strtoull", &__mali_plt_thunk_strtoull},
     {"strtoull_l", &__mali_plt_thunk_strtoull_l},
     {"strxfrm_l", &__mali_plt_thunk_strxfrm_l},
     {"symlink", &__mali_plt_thunk_symlink},
@@ -1402,8 +1179,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"ungetwc", &__mali_plt_thunk_ungetwc},
     {"unlink", &__mali_plt_thunk_unlink},
     {"unlinkat", &__mali_plt_thunk_unlinkat},
-    {"uselocale", &__mali_plt_thunk_uselocale},
-    {"usleep", &__mali_plt_thunk_usleep},
     {"utimensat", &__mali_plt_thunk_utimensat},
     {"wait", &__mali_plt_thunk_wait},
     {"wait4", &__mali_plt_thunk_wait4},
@@ -1420,7 +1195,6 @@ static constexpr AutogenPltEntry kAutogenPltEntries[] = {
     {"wcstoull", &__mali_plt_thunk_wcstoull},
     {"wcsxfrm_l", &__mali_plt_thunk_wcsxfrm_l},
     {"wctob", &__mali_plt_thunk_wctob},
-    {"wmemchr", &__mali_plt_thunk_wmemchr},
     {"wmemcmp", &__mali_plt_thunk_wmemcmp},
     {"writev", &__mali_plt_thunk_writev},
 };

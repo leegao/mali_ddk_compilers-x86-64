@@ -965,7 +965,7 @@ std::string build_equiv_bundle_json(const std::string& spv_path,
     std::ostringstream os;
     os << "{\n";
     os << "  \"format\": \"valhall2vulkan_equiv_bundle_v1\",\n";
-    os << "  \"oracle\": \"panthor_r54p3_oracle\",\n";
+    os << "  \"oracle\": \"ddk_google_r54p3_compiler\",\n";
     os << "  \"shader_path\": "; write_json_str(os, spv_path); os << ",\n";
     os << "  \"stage\": "; write_json_str(os, stage); os << ",\n";
     os << "  \"gpu_id\": \"0x" << std::hex << gpu_id << std::dec << "\",\n";

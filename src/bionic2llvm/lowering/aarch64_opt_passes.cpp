@@ -1,4 +1,5 @@
 #include "lowering/aarch64_opt_passes.hpp"
+#include "driver/diagnostic_sink.hpp"
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
@@ -577,7 +578,7 @@ int runAArch64OptimizationPasses(llvm::Module &M_obj,
     std::string verify_err;
     raw_string_ostream os(verify_err);
     if (verifyModule(*M, &os)) {
-        std::fprintf(stderr, "[AArch64OptPasses] Module verification failed:\n%s\n", os.str().c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "AArch64OptPasses", "Module verification failed:\n%s", os.str().c_str());
         return 1;
     }
     return 0;

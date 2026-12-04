@@ -1,5 +1,6 @@
 #include "mali_jit_api.h"
 #include "guest_memory_map.h"
+#include "driver/diagnostic_sink.hpp"
 #include "driver/lifting_session.hpp"
 
 #include "lifting/aarch64_ir_lifter.hpp"
@@ -224,7 +225,7 @@ int mali_jit_init_session_with_plugin(
     }
     sess.loader.domain_plugin = sess.discovery_plugin.get();
     if (!sess.loader.loadAndPrepareOnly(sess.so_path, mali_bionic::mem::kGuestDriverBase, false)) {
-        fprintf(stderr, "[MALI_JIT] Failed to load ELF64 image from %s\n", sess.so_path.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "MALI_JIT", "Failed to load ELF64 image from %s", sess.so_path.c_str());
         return -1;
     }
 
@@ -327,7 +328,7 @@ int mali_jit_compile_subgraph(
             bool so_ok = (::stat(cached_so.c_str(), &cached_so_st) == 0 && S_ISREG(cached_so_st.st_mode));
             if (!fn_in || !so_ok) {
                 if (log_jit) {
-                    fprintf(stderr, "[MALI_JIT] Cache MISS probe (root=0x%08" PRIx64 "): base=%s fn_ok=%d so_ok=%d\n",
+                    mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Info, "MALI_JIT", "Cache MISS probe (root=0x%08" PRIx64 "): base=%s fn_ok=%d so_ok=%d",
                             root_rva, base.c_str(), fn_in ? 1 : 0, so_ok ? 1 : 0);
                 }
                 continue;
@@ -340,7 +341,7 @@ int mali_jit_compile_subgraph(
                 dlh = dlopen(cached_so.c_str(), RTLD_NOW | RTLD_LOCAL);
                 if (!dlh) {
                     if (log_jit) {
-                        fprintf(stderr, "[MALI_JIT] Cache dlopen failed for %s: %s\n",
+                        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "MALI_JIT", "Cache dlopen failed for %s: %s",
                                 cached_so.c_str(), dlerror());
                     }
                     continue;
@@ -373,13 +374,13 @@ int mali_jit_compile_subgraph(
                 if (log_jit) {
                     auto t1 = std::chrono::steady_clock::now();
                     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-                    fprintf(stderr, "[MALI_JIT] Cache HIT (root=0x%08" PRIx64 ", %d funcs) <- %s in %.2f ms\n",
+                    mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Info, "MALI_JIT", "Cache HIT (root=0x%08" PRIx64 ", %d funcs) <- %s in %.2f ms",
                             root_rva, reg, cached_so.c_str(), ms);
                 }
                 return reg;
             }
             if (log_jit) {
-                fprintf(stderr, "[MALI_JIT] Cache candidate rejected (root=0x%08" PRIx64 "): base=%s reg=%d resolved_root=%d\n",
+                mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Warning, "MALI_JIT", "Cache candidate rejected (root=0x%08" PRIx64 "): base=%s reg=%d resolved_root=%d",
                         root_rva, base.c_str(), reg, resolved_root ? 1 : 0);
             }
         }
@@ -624,7 +625,7 @@ int mali_jit_compile_subgraph(
     int ld_status = 0;
     if (waitpid(ld_pid, &ld_status, 0) <= 0 || !WIFEXITED(ld_status) || WEXITSTATUS(ld_status) != 0) {
         std::remove(so_tmp.c_str());
-        fprintf(stderr, "[MALI_JIT] ld -shared failed for %s\n", so_path.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "MALI_JIT", "ld -shared failed for %s", so_path.c_str());
         return -1;
     }
     if (!env_cfg.jit_keep_obj) {
@@ -632,13 +633,13 @@ int mali_jit_compile_subgraph(
     }
     if (std::rename(so_tmp.c_str(), so_path.c_str()) != 0) {
         std::remove(so_tmp.c_str());
-        fprintf(stderr, "[MALI_JIT] rename(%s -> %s) failed\n", so_tmp.c_str(), so_path.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "MALI_JIT", "rename(%s -> %s) failed", so_tmp.c_str(), so_path.c_str());
         return -1;
     }
 
     void *dlh = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!dlh) {
-        fprintf(stderr, "[MALI_JIT] dlopen(%s) failed: %s\n", so_path.c_str(), dlerror());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "MALI_JIT", "dlopen(%s) failed: %s", so_path.c_str(), dlerror());
         return -1;
     }
     sess.loaded_batch_handles.push_back(dlh);
@@ -669,7 +670,7 @@ int mali_jit_compile_subgraph(
     auto t1 = std::chrono::steady_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (log_jit) {
-        fprintf(stderr, "[MALI_JIT] Compiled batch #%u (root=0x%08" PRIx64 ", %d funcs, %d insns, %zu slices) -> %s in %.2f ms\n",
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Info, "MALI_JIT", "Compiled batch #%u (root=0x%08" PRIx64 ", %d funcs, %d insns, %zu slices) -> %s in %.2f ms",
                 bid, root_rva, registered, total_lifted_insns, n_slices, so_path.c_str(), ms);
     }
     return registered;

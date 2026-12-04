@@ -7,7 +7,7 @@
 
 namespace mali_bionic::trace {
 
-/// Guest virtual address base of libGLES_mali.so in panthor_r54p3_oracle.
+/// Guest virtual address base of libGLES_mali.so in ddk_google_r54p3_compiler.
 static constexpr uint64_t kMaliImageBase = mali_bionic::mem::kGuestDriverBase;
 
 /// Semantic importance tier assigned to each DDK function RVA at startup.

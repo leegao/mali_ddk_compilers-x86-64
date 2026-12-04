@@ -3,6 +3,7 @@
 
 add_library(bionic2llvm_decoder STATIC
     lifting/aarch64_mc_decoder.cpp
+    driver/diagnostic_sink.cpp
 )
 set_target_properties(bionic2llvm_decoder PROPERTIES
     CXX_STANDARD 20
@@ -22,7 +23,6 @@ add_library(bionic2llvm_core STATIC
     ir/lifted_ir_builder.cpp
     ir/lifted_ir_printer.cpp
     cli/cli_options.cpp
-    driver/diagnostic_sink.cpp
     driver/chunk_cache.cpp
     driver/lifting_session.cpp
     lifting/elf_callgraph.cpp

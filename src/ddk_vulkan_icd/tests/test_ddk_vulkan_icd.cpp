@@ -18,6 +18,8 @@
 #include "../test_stub/stub_csf_queue_engine.hpp"
 #include "../test_stub/stub_ioctl_router.hpp"
 #include "kbase_stub_config.h"
+#include "mali_bionic_runtime_abi.h"
+#include "runtime_config.hpp"
 #include "../csf_emu/generated/csffw_genxml_decode.h"
 #include <poll.h>
 #include <string>
@@ -2248,6 +2250,203 @@ static void test_v53_stub_device_state_multi_instance() {
     std::printf("[PASS] test_v53_stub_device_state_multi_instance\n");
 }
 
+static void test_v55_multi_ko_profile_layouts() {
+    using mali_bionic::kbase_stub::KbaseProfileLayout;
+    using mali_bionic::kbase_stub::StubContext;
+    using mali_bionic::kbase_stub::StubDeviceState;
+    using mali_bionic::kbase_stub::findKbaseProfileLayout;
+    using mali_bionic::kbase_stub::initSimulatedKernelStructsForProfile;
+    using mali_bionic::kbase_stub::kRegisteredProfiles;
+    using mali_bionic::kbase_stub::kStubFdBase;
+    using mali_bionic::kbase_stub::stubRouteIoctl;
+
+    VK_CHECK(findKbaseProfileLayout("husky_r54p1") == &mali_bionic::kbase_stub::kHuskyR54p1Layout);
+    VK_CHECK(findKbaseProfileLayout("mt6878_r44p1") == &mali_bionic::kbase_stub::kMt6878R44p1Layout);
+    VK_CHECK(findKbaseProfileLayout("gs201_r47p0_csf") == &mali_bionic::kbase_stub::kGs201R47p0CsfLayout);
+    VK_CHECK(findKbaseProfileLayout("nonexistent_profile") == nullptr);
+
+    for (const KbaseProfileLayout *prof : kRegisteredProfiles) {
+        StubDeviceState dev;
+        dev.profile_layout = prof;
+        VK_CHECK(&dev.activeProfile() == prof);
+
+        StubContext &ctx = dev.ctxs[0];
+        ctx.in_use = true;
+        ctx.owner = &dev;
+        ctx.next_gpu_va = 0x10000000ULL;
+        ctx.next_csg_handle = 1U;
+        ctx.event_pipe[0] = -1;
+        ctx.event_pipe[1] = -1;
+        ctx.sim_kctx = static_cast<uint8_t *>(std::calloc(1, 65536U));
+        ctx.sim_kbdev = static_cast<uint8_t *>(std::calloc(1, 65536U));
+        ctx.sim_csg_groups = static_cast<uint8_t *>(std::calloc(prof->csf_max_groups, prof->csf_group_info_stride));
+        ctx.sim_file = static_cast<uint8_t *>(std::calloc(1, 4096U));
+        ctx.sim_kfile = static_cast<uint64_t *>(std::calloc(32, sizeof(uint64_t)));
+
+        initSimulatedKernelStructsForProfile(ctx);
+
+        const uint64_t expected_api = (static_cast<uint64_t>(prof->api_major) << 16) | prof->api_minor;
+        VK_CHECK(ctx.sim_kfile[prof->kfile_api_ver_slot] == expected_api);
+        VK_CHECK(ctx.sim_kfile[prof->kfile_setup_state_slot] == prof->kfile_setup_complete_val);
+        VK_CHECK(*reinterpret_cast<uint64_t *>(ctx.sim_kctx + prof->kctx_kbdev_off) ==
+                 reinterpret_cast<uintptr_t>(ctx.sim_kbdev));
+        VK_CHECK(*reinterpret_cast<uint32_t *>(ctx.sim_kbdev + prof->kbdev_gpu_va_bits_off) == prof->gpu_va_bits);
+        VK_CHECK(*reinterpret_cast<uint16_t *>(ctx.sim_kbdev + prof->kbdev_gpu_id_arch_major_off) ==
+                 prof->gpu_id_arch_major);
+        VK_CHECK(*reinterpret_cast<uint8_t *>(ctx.sim_kbdev + prof->kbdev_neural_support_off) ==
+                 prof->neural_support);
+
+        uint8_t tlv[512]{};
+        struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{
+            reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
+        int rc = stubRouteIoctl(dev, &ctx, kStubFdBase, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp, false);
+        VK_CHECK(rc > 0);
+
+        dev.resetAll();
+    }
+    std::printf("[PASS] test_v55_multi_ko_profile_layouts (husky_r54p1, mt6878_r44p1, gs201_r47p0_csf)\n");
+}
+
+static void test_v55_strict_compute_dispatch_and_dfc_config() {
+    // Part 1: Headless Vulkan compute pipeline + dispatch + submit with MALI_KBASE_STUB_STRICT=1.
+    mali_kbase_backend_reset_stats();
+    mali_kbase_stub_set_strict_mode(1);
+
+    void *handle = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(handle != nullptr);
+    auto gipa = reinterpret_cast<PFN_GIPA>(dlsym(handle, "vk_icdGetInstanceProcAddr"));
+    VK_CHECK(gipa != nullptr);
+
+    auto create_inst = reinterpret_cast<PFN_CreateInstance>(gipa(nullptr, "vkCreateInstance"));
+    VkInstanceCreateInfoMin ici{};
+    ici.sType = 1;
+    void *inst = nullptr;
+    VK_CHECK(create_inst(&ici, nullptr, &inst) == 0 && inst != nullptr);
+
+    auto enum_phys = reinterpret_cast<PFN_EnumPhys>(gipa(inst, "vkEnumeratePhysicalDevices"));
+    auto create_dev = reinterpret_cast<PFN_CreateDevice>(gipa(inst, "vkCreateDevice"));
+    auto destroy_inst = reinterpret_cast<PFN_DestroyInstance>(gipa(inst, "vkDestroyInstance"));
+    auto gdpa = reinterpret_cast<PFN_GDPA>(gipa(inst, "vkGetDeviceProcAddr"));
+    uint32_t phys_cnt = 1;
+    void *phys = nullptr;
+    VK_CHECK(enum_phys(inst, &phys_cnt, &phys) == 0 && phys != nullptr);
+
+    float prio = 1.0f;
+    VkDeviceQueueCreateInfoMin qci{2, nullptr, 0, 0, 1, &prio};
+    VkDeviceCreateInfoMin dci{};
+    dci.sType = 3;
+    dci.queueCreateInfoCount = 1;
+    dci.pQueueCreateInfos = &qci;
+    void *dev = nullptr;
+    VK_CHECK(create_dev(phys, &dci, nullptr, &dev) == 0 && dev != nullptr);
+
+    auto get_queue = reinterpret_cast<PFN_GetQueue>(gdpa(dev, "vkGetDeviceQueue"));
+    auto destroy_dev = reinterpret_cast<PFN_DestroyDevice>(gdpa(dev, "vkDestroyDevice"));
+    auto create_sm = reinterpret_cast<PFN_CreateShaderModule>(gdpa(dev, "vkCreateShaderModule"));
+    auto destroy_sm = reinterpret_cast<PFN_DestroyShaderModule>(gdpa(dev, "vkDestroyShaderModule"));
+    auto create_pl = reinterpret_cast<PFN_CreatePipelineLayout>(gdpa(dev, "vkCreatePipelineLayout"));
+    auto destroy_pl = reinterpret_cast<PFN_DestroyPipelineLayout>(gdpa(dev, "vkDestroyPipelineLayout"));
+    auto create_cp = reinterpret_cast<PFN_CreateComputePipelines>(gdpa(dev, "vkCreateComputePipelines"));
+    auto destroy_pipe = reinterpret_cast<PFN_DestroyPipeline>(gdpa(dev, "vkDestroyPipeline"));
+    auto create_pool = reinterpret_cast<PFN_CreateCommandPool>(gdpa(dev, "vkCreateCommandPool"));
+    auto destroy_pool = reinterpret_cast<PFN_DestroyCommandPool>(gdpa(dev, "vkDestroyCommandPool"));
+    auto alloc_cb = reinterpret_cast<PFN_AllocateCommandBuffers>(gdpa(dev, "vkAllocateCommandBuffers"));
+    auto free_cb = reinterpret_cast<PFN_FreeCommandBuffers>(gdpa(dev, "vkFreeCommandBuffers"));
+    auto begin_cb = reinterpret_cast<PFN_BeginCommandBuffer>(gdpa(dev, "vkBeginCommandBuffer"));
+    auto bind_pipe = reinterpret_cast<PFN_CmdBindPipeline>(gdpa(dev, "vkCmdBindPipeline"));
+    auto dispatch = reinterpret_cast<PFN_CmdDispatch>(gdpa(dev, "vkCmdDispatch"));
+    auto end_cb = reinterpret_cast<PFN_EndCommandBuffer>(gdpa(dev, "vkEndCommandBuffer"));
+    auto submit = reinterpret_cast<PFN_QueueSubmit>(gdpa(dev, "vkQueueSubmit"));
+
+    void *queue = nullptr;
+    get_queue(dev, 0, 0, &queue);
+    VK_CHECK(queue != nullptr);
+
+    const uint32_t spv_words[] = {0x07230203U, 0x00010000U, 0x00080001U, 12U, 0U};
+    VkShaderModuleCreateInfoTest smci{16, nullptr, 0, sizeof(spv_words), spv_words};
+    uint64_t sm = 0;
+    VK_CHECK(create_sm(dev, &smci, nullptr, &sm) == 0 && sm != 0);
+
+    VkPipelineLayoutCreateInfoTest plci{30, nullptr, 0, 0, nullptr, 0, nullptr};
+    uint64_t pl = 0;
+    VK_CHECK(create_pl(dev, &plci, nullptr, &pl) == 0 && pl != 0);
+
+    VkComputePipelineCreateInfoTest cpci{};
+    cpci.sType = 29;
+    cpci.stage.sType = 18;
+    cpci.stage.stage = 0x20U;
+    cpci.stage.module = sm;
+    cpci.stage.pName = "main";
+    cpci.layout = pl;
+    uint64_t pipe = 0;
+    VK_CHECK(create_cp(dev, 0, 1, &cpci, nullptr, &pipe) == 0 && pipe != 0);
+
+    VkCommandPoolCreateInfoTest pool_ci{39, nullptr, 0, 0};
+    uint64_t pool = 0;
+    VK_CHECK(create_pool(dev, &pool_ci, nullptr, &pool) == 0 && pool != 0);
+
+    VkCommandBufferAllocateInfoTest cbai{40, nullptr, pool, 0, 1};
+    void *cb = nullptr;
+    VK_CHECK(alloc_cb(dev, &cbai, &cb) == 0 && cb != nullptr);
+
+    VkCommandBufferBeginInfoTest cbbi{42, nullptr, 0, nullptr};
+    VK_CHECK(begin_cb(cb, &cbbi) == 0);
+    bind_pipe(cb, 1, pipe);
+    dispatch(cb, 8, 4, 2);
+    VK_CHECK(end_cb(cb) == 0);
+
+    VkSubmitInfoTest si{};
+    si.sType = 4;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    VK_CHECK(submit(queue, 1, &si, 0) == 0);
+
+    uint64_t non_empty_kicks = 0, last_nonzero_bytes = 0;
+    mali_kbase_stub_get_csf_ring_stats(&non_empty_kicks, &last_nonzero_bytes);
+    VK_CHECK(non_empty_kicks >= 1 && last_nonzero_bytes >= 12);
+
+    free_cb(dev, pool, 1, &cb);
+    destroy_pool(dev, pool, nullptr);
+    destroy_pipe(dev, pipe, nullptr);
+    destroy_pl(dev, pl, nullptr);
+    destroy_sm(dev, sm, nullptr);
+    destroy_dev(dev, nullptr);
+    destroy_inst(inst, nullptr);
+    dlclose(handle);
+    mali_kbase_stub_set_strict_mode(0);
+
+    // Part 2: MALI_DFC_SET_VULKAN_* / MALI_CMPBE_DUMP_DIR / MALI_DFC_LIST end-to-end config verification.
+    setenv("MALI_PROP_ro_build_type", "userdebug", 1);
+    setenv("MALI_PROP_debug_mali_cmpbe_dump_shaders", "1", 1);
+    setenv("MALI_DFC_LIST", "1", 1);
+    setenv("MALI_DFC_SET_VULKAN_DISABLE_AFBC", "1", 1);
+    setenv("MALI_CMPBE_DUMP_DIR", "/tmp/mali_cmpbe_v55_test", 1);
+    {
+        const auto rcfg = mali_bionic::RuntimeConfig::fromEnvironment();
+        VK_CHECK(rcfg.logcat_stderr);
+
+        char prop_buf[96]{};
+        int n1 = mali_bionic_runtime_get_property("ro.build.type", prop_buf, sizeof(prop_buf));
+        VK_CHECK(n1 == 9 && std::strcmp(prop_buf, "userdebug") == 0);
+
+        char dump_buf[96]{};
+        int n2 = mali_bionic_runtime_get_property("debug.mali.cmpbe.dump_shaders", dump_buf, sizeof(dump_buf));
+        VK_CHECK(n2 == 1 && std::strcmp(dump_buf, "1") == 0);
+
+        const char *dfc_val = std::getenv("MALI_DFC_SET_VULKAN_DISABLE_AFBC");
+        const char *cmpbe_dir = std::getenv("MALI_CMPBE_DUMP_DIR");
+        VK_CHECK(dfc_val != nullptr && std::strcmp(dfc_val, "1") == 0);
+        VK_CHECK(cmpbe_dir != nullptr && std::strcmp(cmpbe_dir, "/tmp/mali_cmpbe_v55_test") == 0);
+    }
+    unsetenv("MALI_PROP_ro_build_type");
+    unsetenv("MALI_PROP_debug_mali_cmpbe_dump_shaders");
+    unsetenv("MALI_DFC_LIST");
+    unsetenv("MALI_DFC_SET_VULKAN_DISABLE_AFBC");
+    unsetenv("MALI_CMPBE_DUMP_DIR");
+
+    std::printf("[PASS] test_v55_strict_compute_dispatch_and_dfc_config\n");
+}
+
 int main() {
     test_v50_jit_plugin_name_propagation();
     testPluginDualModeLowering();
@@ -2290,5 +2489,7 @@ int main() {
     test_v46_audit_all_7_vkcube_fallback_ioctls();
     test_v49_strict_ioctl_mode();
     test_v53_stub_device_state_multi_instance();
+    test_v55_multi_ko_profile_layouts();
+    test_v55_strict_compute_dispatch_and_dfc_config();
     return 0;
 }

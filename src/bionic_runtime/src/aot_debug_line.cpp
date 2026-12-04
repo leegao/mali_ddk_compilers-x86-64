@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
-#include <elf.h>
 #include <fcntl.h>
 #include <link.h>
 #include <sys/mman.h>
@@ -446,7 +445,7 @@ LineResult resolve_host_pc(void *host_pc) {
     if (fd < 0) return res;
 
     struct stat st{};
-    if (::fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(sizeof(Elf64_Ehdr))) {
+    if (::fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(mali_bionic::elf::kElf64EhdrSize)) {
         ::close(fd);
         return res;
     }

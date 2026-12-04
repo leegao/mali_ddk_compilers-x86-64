@@ -3,6 +3,7 @@
 // can instantiate isolated devices or tear down all contexts deterministically.
 #pragma once
 
+#include "ko_profile_layout.hpp"
 #include "lifted_csffw.h"
 #include "lifted_kbase_cpu.h"
 
@@ -75,6 +76,11 @@ struct StubContext {
 struct StubDeviceState {
     StubContext ctxs[kStubMaxFds]{};
     std::mutex mu;
+    const KbaseProfileLayout *profile_layout = &kHuskyR54p1Layout;
+
+    const KbaseProfileLayout &activeProfile() const {
+        return profile_layout ? *profile_layout : kHuskyR54p1Layout;
+    }
 
     std::atomic<uint64_t> open_calls{0};
     std::atomic<uint64_t> close_calls{0};
@@ -149,5 +155,8 @@ struct StubDeviceState {
         ko_heap_resets.store(0, std::memory_order_relaxed);
     }
 };
+
+// Populates ctx's simulated kernel structs using ctx.owner->activeProfile().
+void initSimulatedKernelStructsForProfile(StubContext &ctx);
 
 } // namespace mali_bionic::kbase_stub

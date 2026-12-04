@@ -1,11 +1,12 @@
 // Declarative per-.ko kernel struct offset descriptor for lifted mali_kbase.ko
 // emulation (Knot 6 decomposition of mali_kbase_emu_stub_runtime.cpp).
 // Replaces hardcoded husky_r54p1 magic offsets so additional .ko profiles
-// (e.g. mt6878_r44p1, gs201_r47p0) can be added as data tables.
+// (mt6878_r44p1, gs201_r47p0_csf) are registered purely as data tables.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace mali_bionic::kbase_stub {
 
@@ -44,6 +45,7 @@ struct KbaseProfileLayout {
     size_t kctx_kbdev_off;
 };
 
+// Pixel 8 Pro (Husky) Mali-G715 / Valhall r54p1 kernel module layout.
 inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*profile_name=*/"husky_r54p1",
     /*api_major=*/1U,
@@ -58,7 +60,7 @@ inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*kfile_setup_state_slot=*/4,
     /*kfile_setup_complete_val=*/4ULL,
     /*kbdev_gpu_va_bits_off=*/10836U,       // 0x2A54
-    /*kbdev_gpu_va_bits_alt_off=*/10348U,   // 0x286C
+    /*kbdev_gpu_va_bits_alt_off=*/10348U,   // 0x286C (husky_r54p1 kbase_check_alloc_sizes)
     /*kbdev_gpu_id_arch_major_off=*/10472U, // 0x28E8
     /*kbdev_neural_support_off=*/10494U,    // 0x28FE
     /*kbdev_csf_global_iface_off=*/48888U,  // 0xBEF8
@@ -70,5 +72,79 @@ inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*csf_max_groups=*/8U,
     /*kctx_kbdev_off=*/8U,
 };
+
+// MediaTek MT6878 (Mali-G615 / Valhall Gen 4) r44p1 kernel module layout.
+// Verified against lifted_mali_kbase_mt6878_r44p1.ll: gpu_props fields are
+// shifted by +488 bytes (+0x1E8) relative to husky_r54p1 (va_bits at 0x2A54).
+inline constexpr KbaseProfileLayout kMt6878R44p1Layout{
+    /*profile_name=*/"mt6878_r44p1",
+    /*api_major=*/1U,
+    /*api_minor=*/18U,
+    /*gpu_va_bits=*/48U,
+    /*gpu_id_arch_major=*/10U,
+    /*neural_support=*/0U,
+    /*kfile_kbdev_slot=*/0,
+    /*kfile_filp_slot=*/1,
+    /*kfile_kctx_slot=*/2,
+    /*kfile_api_ver_slot=*/3,
+    /*kfile_setup_state_slot=*/4,
+    /*kfile_setup_complete_val=*/4ULL,
+    /*kbdev_gpu_va_bits_off=*/10836U,       // 0x2A54 (mt6878_r44p1 kbase_check_alloc_sizes)
+    /*kbdev_gpu_va_bits_alt_off=*/10348U,   // 0x286C
+    /*kbdev_gpu_id_arch_major_off=*/10960U, // 0x2AD0 (0x28E8 + 0x1E8)
+    /*kbdev_neural_support_off=*/10982U,    // 0x2AE6 (0x28FE + 0x1E8)
+    /*kbdev_csf_global_iface_off=*/48888U,  // 0xBEF8
+    /*csf_glb_version_off=*/0U,
+    /*csf_glb_group_num_off=*/8U,
+    /*csf_glb_groups_ptr_off=*/32U,
+    /*csf_group_info_stride=*/40U,
+    /*csf_group_info_stream_num_off=*/24U,
+    /*csf_max_groups=*/8U,
+    /*kctx_kbdev_off=*/8U,
+};
+
+// Tensor GS201 (Mali-G710 / Valhall Gen 3) r47p0 CSF kernel module layout.
+// Verified against lifted_mali_kbase_gs201_r47p0_csf_5_10_198.ll.
+inline constexpr KbaseProfileLayout kGs201R47p0CsfLayout{
+    /*profile_name=*/"gs201_r47p0_csf",
+    /*api_major=*/1U,
+    /*api_minor=*/19U,
+    /*gpu_va_bits=*/48U,
+    /*gpu_id_arch_major=*/10U,
+    /*neural_support=*/0U,
+    /*kfile_kbdev_slot=*/0,
+    /*kfile_filp_slot=*/1,
+    /*kfile_kctx_slot=*/2,
+    /*kfile_api_ver_slot=*/3,
+    /*kfile_setup_state_slot=*/4,
+    /*kfile_setup_complete_val=*/4ULL,
+    /*kbdev_gpu_va_bits_off=*/10836U,       // 0x2A54
+    /*kbdev_gpu_va_bits_alt_off=*/10348U,   // 0x286C
+    /*kbdev_gpu_id_arch_major_off=*/10960U, // 0x2AD0
+    /*kbdev_neural_support_off=*/10982U,    // 0x2AE6
+    /*kbdev_csf_global_iface_off=*/48888U,  // 0xBEF8
+    /*csf_glb_version_off=*/0U,
+    /*csf_glb_group_num_off=*/8U,
+    /*csf_glb_groups_ptr_off=*/32U,
+    /*csf_group_info_stride=*/40U,
+    /*csf_group_info_stream_num_off=*/24U,
+    /*csf_max_groups=*/8U,
+    /*kctx_kbdev_off=*/8U,
+};
+
+inline constexpr const KbaseProfileLayout* kRegisteredProfiles[] = {
+    &kHuskyR54p1Layout,
+    &kMt6878R44p1Layout,
+    &kGs201R47p0CsfLayout,
+};
+
+inline const KbaseProfileLayout* findKbaseProfileLayout(std::string_view name) {
+    for (const KbaseProfileLayout* p : kRegisteredProfiles) {
+        if (name == p->profile_name) {
+            return p;
+        }
+    }
+    return nullptr;
+}
 
 } // namespace mali_bionic::kbase_stub

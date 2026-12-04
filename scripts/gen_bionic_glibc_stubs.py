@@ -513,10 +513,7 @@ def generate_plt_thunks():
         '    {"pthread_attr_setstacksize", &__mali_autogen_noop0},',
         '    {"pthread_condattr_init", &__mali_autogen_noop0},',
         '    {"pthread_condattr_setclock", &__mali_autogen_noop0},',
-        '    {"pthread_setname_np", &__mali_autogen_noop0},',
-        '    {"pthread_setschedparam", &__mali_autogen_noop0},',
         '    {"__system_property_find", &__mali_autogen_noop0},',
-        '    {"__system_property_read_callback", &__mali_autogen_noop0},',
         '    {"AHardwareBuffer_acquire", &__mali_autogen_noop0},',
         '    {"AHardwareBuffer_release", &__mali_autogen_noop0},',
         '    {"__cxa_atexit", &__mali_autogen_noop0},',
@@ -540,7 +537,6 @@ def generate_plt_thunks():
         '    {"statvfs", &__mali_autogen_noop0},',
         '    {"AServiceManager_checkService", &__mali_autogen_noop0},',
         '    {"CreateDmabufHeapBufferAllocator", &__mali_autogen_noop0},',
-        '    {"DmabufHeapAlloc2", &__mali_autogen_noop0},',
         '    {"android_load_sphal_library", &__mali_autogen_noop0},',
         '    {"__emutls_get_address", &__mali_autogen_noop0},',
     ]
@@ -585,7 +581,18 @@ def generate_plt_thunks():
                 gi += 1
         if not ok:
             continue
-        if sym in {"malloc", "free", "calloc", "realloc", "strcpy", "strncpy", "snprintf", "vsnprintf", "write"}:
+        # Generic libc/POSIX/locale/string thunks owned by bionic_libc_plt_dispatch.cpp.
+        if sym in {
+            "malloc", "free", "calloc", "realloc", "posix_memalign",
+            "strcpy", "strncpy", "strncat", "strchr", "strcmp", "strncmp",
+            "strnlen", "strstr", "strtod", "strtof", "strtok_r",
+            "strtol", "strtoll", "strtoul", "strtoull",
+            "memchr", "memcmp", "wmemchr",
+            "snprintf", "vsnprintf", "write", "fopen", "fclose", "fflush",
+            "lseek", "lseek64", "opendir", "closedir", "readlink", "eventfd",
+            "getenv", "getpid", "setpriority", "usleep",
+            "newlocale", "uselocale", "freelocale", "mbtowc",
+        }:
             continue
 
         fn_name = f"__mali_plt_thunk_{sym}"
