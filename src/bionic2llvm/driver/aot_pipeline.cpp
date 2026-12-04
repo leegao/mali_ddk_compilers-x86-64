@@ -391,6 +391,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
     if (!cli.bootstrap_seeds_file.empty()) cfg.bootstrap_seeds_file = cli.bootstrap_seeds_file;
     if (!cli.out_obj_name.empty()) cfg.out_obj_name = cli.out_obj_name;
     if (!cli.prefix_override.empty()) cfg.prefix = cli.prefix_override;
+    cfg.relocatable_guest_base = cli.relocatable_guest_base;
     if (cli.emit_debug_info_override >= 0) cfg.emit_debug_info = (cli.emit_debug_info_override != 0);
 
     std::unique_ptr<AArch64LifterPlugin> active_plugin;

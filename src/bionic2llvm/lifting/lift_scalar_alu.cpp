@@ -16,8 +16,16 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_imm(IRBuilder &builder, const DecodedAA
     switch (inst.kind) {
         case AArch64OpcodeKind::Adrp:
         case AArch64OpcodeKind::Adr: {
-            const uint64_t val = cfg.image_base + static_cast<uint64_t>(inst.imm);
-            storeGpr(rd, IRValue::imm_u64(val), true);
+            if (cfg.relocatable_guest_base) {
+                IRValue base_v = builder.CreateLoad(IRType::Int64, IRValue::global_sym("@g_mali_guest_driver_base"), 8, mali_bionic::lifter::OpTag::RawIR, "gbase");
+                IRValue val_v = (inst.imm == 0)
+                    ? base_v
+                    : builder.binop("add", IRType::Int64, base_v, IRValue::imm_u64(static_cast<uint64_t>(inst.imm)), "adrp_rel");
+                storeGpr(rd, val_v, true);
+            } else {
+                const uint64_t val = cfg.image_base + static_cast<uint64_t>(inst.imm);
+                storeGpr(rd, IRValue::imm_u64(val), true);
+            }
             return true;
         }
         case AArch64OpcodeKind::AddSubImm: {

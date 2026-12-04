@@ -119,6 +119,12 @@ int main() {
     assert(dl.has_value());
     assert(dl->direct_llvm_lowering);
 
+    {
+        auto res = parseArgs({"bionic2llvm", "--lift-so", "in.so", "out_dir", "--relocatable-guest-base"}, err);
+        assert(res.has_value() && res->relocatable_guest_base == true);
+        auto res2 = parseArgs({"bionic2llvm", "--lift-so", "in.so", "out_dir", "--relocatable-guest-base", "--fixed-guest-base"}, err);
+        assert(res2.has_value() && res2->relocatable_guest_base == false);
+    }
     std::printf("[PASS] test_cli_options (12 CLI parsing & fail-closed scenarios verified)\n");
     return 0;
 }

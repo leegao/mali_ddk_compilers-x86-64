@@ -63,6 +63,8 @@ struct RuntimeConfig {
     bool plt_profile = false;
     bool jit_batch_max_explicit = false;
     bool jit_depth_explicit = false;
+    std::string vfs_overlay;
+    bool vfs_strict = true;
 
     static bool envFlagOn(const char *name) {
         const char *v = std::getenv(name);
@@ -234,6 +236,12 @@ public:
             cfg.watchdog_seconds = std::atoi(wd);
         }
         cfg.plt_profile = envFlagOn("MALI_PLT_PROFILE");
+        if (const char *v = firstNonEmptyEnv("MALI_VFS_OVERLAY")) {
+            cfg.vfs_overlay = v;
+        }
+        if (const char *v = std::getenv("MALI_VFS_STRICT")) {
+            cfg.vfs_strict = (std::strcmp(v, "0") != 0 && std::strcmp(v, "false") != 0);
+        }
         return cfg;
     }
 };

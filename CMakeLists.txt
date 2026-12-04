@@ -787,6 +787,9 @@ add_subdirectory(src)
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
 
-    add_test(NAME test_hygiene_generated_no_drift
+    add_test(NAME test_python_generators
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover -s "${CMAKE_SOURCE_DIR}/scripts/tests" -p "test_*.py" -v
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+add_test(NAME test_hygiene_generated_no_drift
     COMMAND env -u BASH_ENV bash "${CMAKE_SOURCE_DIR}/scripts/regenerate_all.sh" --check
 )

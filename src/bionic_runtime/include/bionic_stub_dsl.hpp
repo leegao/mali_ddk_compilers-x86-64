@@ -104,8 +104,12 @@ public:
     static void stubConstZero(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 0; }
     static void stubConstOne(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 1; }
     static void stubConstNegOne(AOTCPUState *cpu) { if (cpu) cpu->x[0] = static_cast<uint64_t>(-1LL); }
+    static void stubConst34(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 34ULL; }
+    static void stubConst1000(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 1000ULL; }
+    static void stubConst4096(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 4096ULL; }
     static void stubRetArg0(AOTCPUState *) {}
     static void stubRetArg1(AOTCPUState *cpu) { if (cpu) cpu->x[0] = cpu->x[1]; }
+    static void stubRetArg2(AOTCPUState *cpu) { if (cpu) cpu->x[0] = cpu->x[2]; }
 
     static CustomStubFn resolveDispatchFn(const StubSpec &spec) {
         switch (spec.kind) {
@@ -119,10 +123,18 @@ public:
                 if (spec.const_val == 0) return &stubConstZero;
                 if (spec.const_val == 1) return &stubConstOne;
                 if (spec.const_val == -1) return &stubConstNegOne;
+                if (spec.const_val == 34) return &stubConst34;
+                if (spec.const_val == 1000) return &stubConst1000;
+                if (spec.const_val == 4096) return &stubConst4096;
+                std::fprintf(stderr, "[BionicStubRegistry:WARN] unsupported ConstVal=%ld for exportAllStubs\n",
+                             static_cast<long>(spec.const_val));
                 return nullptr;
             case StubKind::ReturnArg:
                 if (spec.arg_index == 0) return &stubRetArg0;
                 if (spec.arg_index == 1) return &stubRetArg1;
+                if (spec.arg_index == 2) return &stubRetArg2;
+                std::fprintf(stderr, "[BionicStubRegistry:WARN] unsupported ReturnArg=%u for exportAllStubs\n",
+                             spec.arg_index);
                 return nullptr;
         }
         return nullptr;

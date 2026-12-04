@@ -41,6 +41,7 @@ struct AotCliConfig {
     bool emit_llvm = false;
     bool run_o2 = true;
     bool direct_llvm_lowering = true;
+    bool relocatable_guest_base = false;
 
     // --compile-ll-dir / --lift-so / --lift-libcpp
     size_t jobs = 0; // 0 => inherit from LifterConfig::fromEnvironment()

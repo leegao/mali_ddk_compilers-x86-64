@@ -946,6 +946,9 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
                 M.extra_decls.push_back("declare void @llvm.bionic2llvm.direct_host." + ov.second + "(ptr)");
             }
         }
+        if (cfg.relocatable_guest_base) {
+            M.extra_decls.push_back("@g_mali_guest_driver_base = external global i64, align 8");
+        }
         if (plt_index_map && !plt_index_map->empty()) {
             M.global_defs.push_back("@" + cfg.plt_table_name + " = external global ptr, align 8");
         }

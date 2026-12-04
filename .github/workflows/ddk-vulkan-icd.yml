@@ -205,7 +205,7 @@ jobs:
         LLVM_CONFIG: /usr/bin/llvm-config-21
       run: |
         if [ "${{ matrix.mode }}" = "release-mode" ]; then
-          MODE_FLAGS="-DMALI_VULKAN_ICD_AOT_FULL=ON -DMALI_VULKAN_ICD_AOT_SEED=OFF -DMALI_VULKAN_ICD_LIFT_JOBS=16 -DMALI_VULKAN_ICD_COMPILE_JOBS=16"
+          MODE_FLAGS="-DMALI_VULKAN_ICD_AOT_FULL=ON -DMALI_VULKAN_ICD_AOT_SEED=OFF -DMALI_VULKAN_ICD_BUILD_UAPI=ON -DMALI_VULKAN_ICD_LIFT_JOBS=16 -DMALI_VULKAN_ICD_COMPILE_JOBS=16"
         else
           MODE_FLAGS="-DMALI_VULKAN_ICD_AOT_SEED=ON -DMALI_VULKAN_ICD_AOT_FULL=OFF -DMALI_VULKAN_ICD_LIFT_JOBS=8 -DMALI_VULKAN_ICD_COMPILE_JOBS=16"
         fi
@@ -221,7 +221,7 @@ jobs:
         if [ "${{ matrix.mode }}" = "debug-mode" ]; then
           TARGETS="$TARGETS mali_jit"
         else
-          TARGETS="mali_vulkan_icd_full_aot $TARGETS"
+          TARGETS="mali_vulkan_icd_full_aot mali_r54p3_vulkan_icd_uapi $TARGETS"
         fi
         cmake --build build --target $TARGETS -j "$(nproc)"
         test -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
@@ -230,6 +230,13 @@ jobs:
     - name: Verify symbol hygiene & run ICD/Bionic tests
       run: |
         ldd -r build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
+        if [ "${{ matrix.mode }}" = "release-mode" ]; then
+          test -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so
+          if readelf -d build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so | grep -i llvm; then
+            echo "ERROR: UAPI Vulkan ICD unexpectedly links LLVM!" >&2
+            exit 1
+          fi
+        fi
         if readelf -d build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so | grep -i llvm; then
           echo "ERROR: Vulkan ICD unexpectedly links LLVM!" >&2
           exit 1
@@ -251,6 +258,9 @@ jobs:
         mkdir -p "$STAGE" "$OUT"
 
         cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so "$STAGE/libmali_${TAG}_vulkan_icd_kbase_direct.so"
+        if [ "$MODE" = "release-mode" ] && [ -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so ]; then
+          cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_uapi.so "$STAGE/libmali_${TAG}_vulkan_icd_uapi.so"
+        fi
         cp build/src/ddk_vulkan_icd/libmali_kbase_emu_stub.so "$STAGE/"
         cp "ddk/$SO_NAME" "$STAGE/"
         cp ddk/libc++_shared.so "$STAGE/"

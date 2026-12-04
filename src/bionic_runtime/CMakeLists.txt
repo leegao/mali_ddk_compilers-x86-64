@@ -9,6 +9,8 @@ set(MALI_BIONIC_RUNTIME_SRCS
     src/guest_image_bootstrap.cpp
     src/aot_debug_line.cpp
     src/mali_guest_image_mapper.cpp
+    src/guest_vfs_bridge.cpp
+    src/guest_va_arena.cpp
 )
 
 add_library(mali_bionic_runtime STATIC ${MALI_BIONIC_RUNTIME_SRCS})
@@ -21,7 +23,8 @@ target_compile_options(mali_bionic_runtime PRIVATE -O2 -fPIC)
 target_include_directories(mali_bionic_runtime PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
-target_link_libraries(mali_bionic_runtime PUBLIC aarch64_abi mali_elf_image mali_ddk_metadata z pthread ${CMAKE_DL_LIBS})
+target_link_libraries(mali_bionic_runtime PUBLIC aarch64_abi mali_elf_image z pthread ${CMAKE_DL_LIBS})
+target_link_libraries(mali_bionic_runtime PRIVATE mali_ddk_bss_metadata)
 
 add_executable(test_bionic_runtime_mt
     tests/test_bionic_runtime_mt.cpp

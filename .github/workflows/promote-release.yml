@@ -1,0 +1,119 @@
+name: Promote Successful DDK Builds to GitHub Release
+
+# Promotes artifacts from successful runs of the two main build workflows
+# (`ddk-compiler.yml` and `ddk-vulkan-icd.yml`) into a versioned GitHub Release
+# with generated SHA256SUMS.txt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag name (e.g. v59.0 or v59-rc1)'
+        required: true
+        type: string
+      release_title:
+        description: 'Release title (defaults to release_tag if omitted)'
+        required: false
+        type: string
+        default: ''
+      compiler_run_id:
+        description: 'Workflow run ID from ddk-compiler.yml (blank = latest successful run on current branch)'
+        required: false
+        type: string
+        default: ''
+      vulkan_icd_run_id:
+        description: 'Workflow run ID from ddk-vulkan-icd.yml (blank = latest successful run on current branch)'
+        required: false
+        type: string
+        default: ''
+      prerelease:
+        description: 'Mark GitHub Release as prerelease'
+        required: false
+        type: boolean
+        default: false
+      draft:
+        description: 'Create GitHub Release as draft for final review'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  promote:
+    name: Promote artifacts -> ${{ inputs.release_tag }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Resolve latest successful runs
+      id: resolve
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IN_COMPILER_RUN: ${{ inputs.compiler_run_id }}
+        IN_ICD_RUN: ${{ inputs.vulkan_icd_run_id }}
+        REF_NAME: ${{ github.ref_name }}
+      run: |
+        set -euo pipefail
+        COMP_ID="$IN_COMPILER_RUN"
+        if [ -z "$COMP_ID" ]; then
+          COMP_ID="$(gh run list --repo "${{ github.repository }}" --workflow ddk-compiler.yml --branch "$REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+        fi
+        ICD_ID="$IN_ICD_RUN"
+        if [ -z "$ICD_ID" ]; then
+          ICD_ID="$(gh run list --repo "${{ github.repository }}" --workflow ddk-vulkan-icd.yml --branch "$REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+        fi
+        if [ -z "$COMP_ID" ] && [ -z "$ICD_ID" ]; then
+          echo "ERROR: Neither ddk-compiler.yml nor ddk-vulkan-icd.yml has a resolvable successful run ID." >&2
+          exit 1
+        fi
+        echo "compiler_run_id=$COMP_ID" >> "$GITHUB_OUTPUT"
+        echo "vulkan_icd_run_id=$ICD_ID" >> "$GITHUB_OUTPUT"
+        echo "Resolved runs: compiler=${COMP_ID:-none}, vulkan_icd=${ICD_ID:-none}"
+
+    - name: Download verified artifacts & generate SHA256SUMS.txt
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMP_ID: ${{ steps.resolve.outputs.compiler_run_id }}
+        ICD_ID: ${{ steps.resolve.outputs.vulkan_icd_run_id }}
+      run: |
+        set -euo pipefail
+        mkdir -p release_staging/raw release_staging/assets
+        if [ -n "$COMP_ID" ]; then
+          gh run download "$COMP_ID" --repo "${{ github.repository }}" --dir release_staging/raw/compiler
+        fi
+        if [ -n "$ICD_ID" ]; then
+          gh run download "$ICD_ID" --repo "${{ github.repository }}" --dir release_staging/raw/vulkan_icd
+        fi
+        find release_staging/raw -type f \( -name '*.tar.xz' -o -name '*.tar.gz' -o -name '*.zip' \) -exec cp -v {} release_staging/assets/ \;
+        if [ -z "$(ls -A release_staging/assets)" ]; then
+          echo "ERROR: No archive artifacts found in selected workflow runs." >&2
+          exit 1
+        fi
+        (cd release_staging/assets && sha256sum * > SHA256SUMS.txt)
+        cat release_staging/assets/SHA256SUMS.txt
+
+    - name: Publish GitHub Release (${{ inputs.release_tag }})
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.release_tag }}
+        TITLE: ${{ inputs.release_title || inputs.release_tag }}
+        COMP_ID: ${{ steps.resolve.outputs.compiler_run_id }}
+        ICD_ID: ${{ steps.resolve.outputs.vulkan_icd_run_id }}
+        IS_PRE: ${{ inputs.prerelease }}
+        IS_DRAFT: ${{ inputs.draft }}
+      run: |
+        set -euo pipefail
+        NOTES="Promoted release artifacts for \`${TAG}\` from verified CI builds:\n- **ddk-compiler.yml run:** ${COMP_ID:-skipped}\n- **ddk-vulkan-icd.yml run:** ${ICD_ID:-skipped}\n\nVerify downloads against \`SHA256SUMS.txt\`."
+        FLAGS=()
+        if [ "$IS_PRE" = "true" ]; then FLAGS+=(--prerelease); fi
+        if [ "$IS_DRAFT" = "true" ]; then FLAGS+=(--draft); fi
+        if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          gh release upload "$TAG" release_staging/assets/* --repo "${{ github.repository }}" --clobber
+        else
+          gh release create "$TAG" release_staging/assets/* \
+            --repo "${{ github.repository }}" \
+            --title "$TITLE" \
+            --notes "$(printf '%b' "$NOTES")" \
+            "${FLAGS[@]}"
+        fi

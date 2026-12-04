@@ -6,6 +6,11 @@
 # plus a minimal, test-only CSF stub (`mali_kbase_emu_stub`) so external
 # `libmali_kbase_emu` stays completely decoupled from this repository.
 
+set(_uapi_default ON)
+if(MALI_VULKAN_ICD_AOT_FULL)
+    set(_uapi_default OFF)
+endif()
+option(MALI_VULKAN_ICD_BUILD_UAPI "Build UAPI_PASSTHROUGH Vulkan ICD variant (mali_r54p3_vulkan_icd_uapi)" ${_uapi_default})
 option(MALI_VULKAN_ICD_AOT_FULL
     "Lift the full 456-entrypoint Vulkan 1.3 closure via bionic2llvm --plugin=ddk_vulkan_icd into r54p3_vk_uapi.o and r54p3_vk_direct.o (no JIT)"
     OFF)
@@ -108,24 +113,28 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
         set(_vk_mode_label "seeded closure (aot_seeds_vulkan_icd.txt)")
     endif()
 
-    # Disable for now
-    # add_custom_command(
-    #     OUTPUT "${VK_AOT_UAPI_OBJ}"
-    #     COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
-    #             $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
-    #             --plugin=ddk_vulkan_icd --backend-mode=uapi
-    #             ${_vk_closure_args} --emit-ll-only
-    #     COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
-    #             "${VK_AOT_UAPI_DIR}/aot_ll_manifest.txt" "${VK_AOT_UAPI_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
-    #     DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
-    #     COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, UAPI_PASSTHROUGH] -> ${VK_AOT_UAPI_OBJ}"
-    # )
+    set(_vk_aot_deps "${VK_AOT_DIRECT_OBJ}")
+    if(MALI_VULKAN_ICD_BUILD_UAPI)
+        add_custom_command(
+            OUTPUT "${VK_AOT_UAPI_OBJ}"
+            COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
+                    $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_UAPI_DIR}"
+                    --plugin=ddk_vulkan_icd --backend-mode=uapi --relocatable-guest-base
+                    ${_vk_closure_args} --emit-ll-only
+            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
+                    "${VK_AOT_UAPI_DIR}/aot_ll_manifest.txt" "${VK_AOT_UAPI_OBJ}"
+                    --plugin=ddk_vulkan_icd --backend-mode=uapi -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
+            DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
+            COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, UAPI_PASSTHROUGH] -> ${VK_AOT_UAPI_OBJ}"
+        )
+        list(APPEND _vk_aot_deps "${VK_AOT_UAPI_OBJ}")
+    endif()
 
     add_custom_command(
         OUTPUT "${VK_AOT_DIRECT_OBJ}"
         COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_VULKAN_ICD_LIFT_JOBS} --
                 $<TARGET_FILE:bionic2llvm> --lift-so "${MALI_VULKAN_ICD_DDK_SO}" "${VK_AOT_DIRECT_DIR}"
-                --plugin=ddk_vulkan_icd --backend-mode=kbase_direct
+                --plugin=ddk_vulkan_icd --backend-mode=kbase_direct --relocatable-guest-base
                 ${_vk_closure_args} --emit-ll-only
         COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
                 "${VK_AOT_DIRECT_DIR}/aot_ll_manifest.txt" "${VK_AOT_DIRECT_OBJ}"
@@ -134,7 +143,7 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
         COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, KBASE_EMU_DIRECT] -> ${VK_AOT_DIRECT_OBJ}"
     )
 
-    add_custom_target(mali_vulkan_icd_full_aot DEPENDS "${VK_AOT_UAPI_OBJ}" "${VK_AOT_DIRECT_OBJ}")
+    add_custom_target(mali_vulkan_icd_full_aot DEPENDS ${_vk_aot_deps})
 
     # Serialize the two RAM-heavy bionic2llvm lifts so they don't run
     # concurrently. The Vulkan ICD lift waits for the main cmpbe lift.
@@ -229,12 +238,18 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     )
 endfunction()
 
-# add_mali_vulkan_icd_variant(
-#     mali_r54p3_vulkan_icd_uapi
-#     MALI_VK_BACKEND_UAPI_PASSTHROUGH
-#     ""
-#     "${VK_AOT_UAPI_OBJ}"
-# )
+if(MALI_VULKAN_ICD_BUILD_UAPI)
+    add_mali_vulkan_icd_variant(
+        mali_r54p3_vulkan_icd_uapi
+        MALI_VK_BACKEND_UAPI_PASSTHROUGH
+        ""
+        "${VK_AOT_UAPI_OBJ}"
+    )
+    add_test(
+        NAME test_hygiene_no_llvm_in_icd_uapi
+        COMMAND /bin/sh -c "! readelf -d $<TARGET_FILE:mali_r54p3_vulkan_icd_uapi> | grep -qi llvm"
+    )
+endif()
 add_mali_vulkan_icd_variant(
     mali_r54p3_vulkan_icd_kbase_direct
     MALI_VK_BACKEND_KBASE_EMU_DIRECT

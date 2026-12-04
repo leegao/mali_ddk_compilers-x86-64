@@ -1495,9 +1495,9 @@ static void test_v37_unified_crash_handler_and_config() {
         setenv("MALI_VK_ICD_JIT_CACHE", "/tmp/fake_legacy_cache", 1);
         setenv("MALI_VK_TRACE_CALLS", "1", 1);
         unsetenv("MALI_AOT_DISABLE_JIT");
-    mali_bionic::RuntimeConfig::reloadForTests();
         unsetenv("MALI_AOT_JIT_LIB");
         unsetenv("MALI_AOT_JIT_CACHE");
+        mali_bionic::RuntimeConfig::reloadForTests();
         auto cfg = mali_bionic::RuntimeConfig::fromEnvironment();
         VK_CHECK(cfg.disable_jit == true);
         VK_CHECK(cfg.jit_lib_path == "/tmp/fake_legacy_jit.so");
@@ -2506,7 +2506,7 @@ static void test_v56_multi_profile_lifted_ko_dispatch() {
     // registered .ko profiles: husky_r54p1, mt6878_r44p1, and gs201_r47p0_csf.
     for (const KbaseProfileLayout *prof : kRegisteredProfiles) {
         StubDeviceState dev;
-        dev.profile_layout = prof;
+        dev.setProfile(prof);
 
         StubContext &ctx = dev.ctxs[0];
         ctx.in_use = true;
@@ -2591,6 +2591,28 @@ static void test_v56_multi_profile_lifted_ko_dispatch() {
     std::printf("[PASS] test_v56_multi_profile_lifted_ko_dispatch (husky_r54p1, mt6878_r44p1, gs201_r47p0_csf Tier-1 & Tier-2)\n");
 }
 
+
+static void test_v58c_uapi_icd_variant() {
+#ifdef MALI_VULKAN_ICD_UAPI_SO_PATH
+    const char *uapi_so = MALI_VULKAN_ICD_UAPI_SO_PATH;
+    if (!uapi_so || !uapi_so[0]) return;
+    void *h = dlopen(uapi_so, RTLD_NOW | RTLD_LOCAL);
+    VK_CHECK(h != nullptr);
+    using NegotiateFn = VkResult (*)(uint32_t *);
+    auto negotiate = reinterpret_cast<NegotiateFn>(dlsym(h, "vk_icdNegotiateLoaderICDInterfaceVersion"));
+    VK_CHECK(negotiate != nullptr);
+    uint32_t ver = 7;
+    VK_CHECK(negotiate(&ver) == VK_SUCCESS);
+    VK_CHECK(ver >= 5);
+    auto gipa = dlsym(h, "vk_icdGetInstanceProcAddr");
+    VK_CHECK(gipa != nullptr);
+    auto reg_backend = dlsym(h, "mali_vulkan_icd_register_backend");
+    VK_CHECK(reg_backend != nullptr);
+    dlclose(h);
+    std::printf("[PASS] test_v58c_uapi_icd_variant (libmali_r54p3_vulkan_icd_uapi.so dlopen + ICD negotiate + UAPI hooks verified)\n");
+#endif
+}
+
 int main() {
     test_v50_jit_plugin_name_propagation();
     testPluginDualModeLowering();
@@ -2636,5 +2658,6 @@ int main() {
     test_v55_multi_ko_profile_layouts();
     test_v55_strict_compute_dispatch_and_dfc_config();
     test_v56_multi_profile_lifted_ko_dispatch();
+    test_v58c_uapi_icd_variant();
     return 0;
 }

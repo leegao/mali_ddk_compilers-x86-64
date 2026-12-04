@@ -229,6 +229,10 @@ std::optional<AotCliConfig> AotCliConfig::parse(int argc, char** argv, std::stri
                 cfg.emit_ll_only = true;
             } else if (std::strcmp(argv[i], "--emit-bc-only") == 0) {
                 cfg.emit_bc_only = true;
+            } else if (std::strcmp(argv[i], "--relocatable-guest-base") == 0) {
+                cfg.relocatable_guest_base = true;
+            } else if (std::strcmp(argv[i], "--fixed-guest-base") == 0) {
+                cfg.relocatable_guest_base = false;
             } else if (std::strcmp(argv[i], "--direct-llvm-lowering") == 0) {
                 cfg.direct_llvm_lowering = true;
             } else if (std::strcmp(argv[i], "--verify-jtables") == 0) {

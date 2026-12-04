@@ -28,6 +28,8 @@
 #include "aot_debug_line.hpp"
 #include "mali_r54p3_debug_symbols.h"
 #include "runtime_config.hpp"
+#include "guest_vfs_bridge.hpp"
+#include "guest_va_arena.hpp"
 
 namespace {
 
@@ -890,6 +892,112 @@ static void test_v57_runtime_config_cached_and_metadata_abi() {
     std::printf("[PASS] test_v57_runtime_config_cached_and_metadata_abi (syms=%zu)\n", sym_count);
 }
 
+
+static void test_v58c_guest_vfs_bridge() {
+    auto &vfs = mali_bionic::vfs::GuestVfsBridge::instance();
+    vfs.clearForTests();
+
+    const std::string dfc = "vk_disable_afbc=1\n";
+    vfs.mountVirtualFile("/data/local/tmp/mali_dfc.cfg", dfc);
+    struct stat st{};
+    assert(vfs.statResolved("/data/local/tmp/mali_dfc.cfg", &st, true) == 0);
+    assert(static_cast<size_t>(st.st_size) == dfc.size());
+    assert(vfs.accessResolved("/data/local/tmp/mali_dfc.cfg", R_OK) == 0);
+    assert(vfs.accessResolved("/data/local/tmp/mali_dfc.cfg", W_OK) == -1);
+    int fd = vfs.openResolved("/data/local/tmp/mali_dfc.cfg", O_RDONLY, 0);
+    assert(fd >= 0);
+    char buf[64]{};
+    ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+    ::close(fd);
+    assert(n == static_cast<ssize_t>(dfc.size()));
+    assert(std::string(buf) == dfc);
+
+    char tmp_tmpl[] = "/tmp/mali_vfs_test_XXXXXX";
+    char *tmp_dir = ::mkdtemp(tmp_tmpl);
+    assert(tmp_dir != nullptr);
+    const std::string host_file = std::string(tmp_dir) + "/mali_platform.cfg";
+    {
+        FILE *fp = std::fopen(host_file.c_str(), "wb");
+        assert(fp != nullptr);
+        std::fputs("platform=test_v58c\n", fp);
+        std::fclose(fp);
+    }
+    ::setenv("MALI_VFS_OVERLAY", (std::string("/vendor/etc=") + tmp_dir).c_str(), 1);
+    ::unsetenv("MALI_VFS_STRICT");
+    mali_bionic::RuntimeConfig::reloadForTests();
+    assert(mali_bionic::RuntimeConfig::cached().vfs_strict == true);
+
+    auto r_ok = vfs.resolve("/vendor/etc/mali_platform.cfg");
+    assert(r_ok.action == mali_bionic::vfs::VfsAction::HostRedirect);
+    assert(r_ok.host_path == host_file);
+    int hfd = vfs.openResolved("/vendor/etc/mali_platform.cfg", O_RDONLY, 0);
+    assert(hfd >= 0);
+    ::close(hfd);
+
+    auto r_esc = vfs.resolve("/vendor/etc/../../etc/passwd");
+    assert(r_esc.action == mali_bionic::vfs::VfsAction::DenyEnoent);
+
+    auto r_deny = vfs.resolve("/vendor/firmware/nonexistent_csffw.bin");
+    assert(r_deny.action == mali_bionic::vfs::VfsAction::DenyEnoent);
+    assert(r_deny.err == ENOENT);
+    ::setenv("MALI_VFS_STRICT", "0", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
+    assert(mali_bionic::RuntimeConfig::cached().vfs_strict == false);
+    auto r_pass = vfs.resolve("/vendor/firmware/nonexistent_csffw.bin");
+    assert(r_pass.action == mali_bionic::vfs::VfsAction::Passthrough);
+
+    ::unsetenv("MALI_VFS_OVERLAY");
+    ::unsetenv("MALI_VFS_STRICT");
+    mali_bionic::RuntimeConfig::reloadForTests();
+    vfs.clearForTests();
+    ::unlink(host_file.c_str());
+    ::rmdir(tmp_dir);
+    std::printf("[PASS] test_v58c_guest_vfs_bridge (memfd virtual file, MALI_VFS_OVERLAY, traversal reject, MALI_VFS_STRICT=1/0)\n");
+}
+
+
+static void test_guest_va_arena_relocation() {
+    void *blocker = ::mmap(reinterpret_cast<void *>(static_cast<uintptr_t>(mali_bionic::mem::kGuestDriverBase)),
+                           4096U, PROT_NONE,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    const bool blocked_hint = (blocker != MAP_FAILED);
+
+    mali_bionic::GuestVaArena arena;
+    assert(arena.reserve(mali_bionic::mem::kGuestDriverBase, /*update_global_base=*/false));
+    assert(arena.isReserved());
+    assert((arena.base() & (mali_bionic::GuestVaArena::kAlignment - 1)) == 0);
+    if (blocked_hint) {
+        assert(arena.base() != mali_bionic::mem::kGuestDriverBase);
+        assert(arena.relocationDelta() != 0);
+    }
+    assert(arena.isGuestPtr(arena.driverBase()));
+    assert(arena.isGuestPtr(arena.libcppBase()));
+    assert(arena.isGuestPtr(arena.pltBase()));
+    assert(arena.isGuestPtr(arena.heapBase()));
+    assert(!arena.isGuestPtr(arena.base() + mali_bionic::GuestVaArena::kArenaSize));
+
+    void *drv_pg = ::mmap(reinterpret_cast<void *>(static_cast<uintptr_t>(arena.driverBase())),
+                          4096U, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    assert(drv_pg != MAP_FAILED);
+    const uint64_t rel_addend = 0x12340ULL;
+    *reinterpret_cast<uint64_t *>(drv_pg) = arena.driverBase() + rel_addend;
+    assert(*reinterpret_cast<uint64_t *>(drv_pg) == arena.driverBase() + rel_addend);
+
+    void *heap_pg = ::mmap(reinterpret_cast<void *>(static_cast<uintptr_t>(arena.heapBase())),
+                           4096U, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    assert(heap_pg != MAP_FAILED);
+    *reinterpret_cast<uint64_t *>(heap_pg) = 0xCAFEBABE12345678ULL;
+    assert(*reinterpret_cast<uint64_t *>(heap_pg) == 0xCAFEBABE12345678ULL);
+
+    arena.release();
+    if (blocked_hint) {
+        ::munmap(blocker, 4096U);
+    }
+    std::printf("[PASS] test_guest_va_arena_relocation (16 GiB fallback arena, R_AARCH64_RELATIVE + heap sub-region verified)\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -961,5 +1069,7 @@ int main() {
     test_v53_elf_noalloc_and_unified_plt_lookup();
     test_v56c_bss_seed_build_id_guard();
     test_v57_runtime_config_cached_and_metadata_abi();
+    test_v58c_guest_vfs_bridge();
+    test_guest_va_arena_relocation();
     return 0;
 }

@@ -91,7 +91,7 @@ int LiftingSession::lowerInMemoryModule(
     // live llvm::Function bodies and no text-only IR constructs were emitted,
     // verify and lower the live llvm::Module directly without textual `.ll`
     // serialization or LLVMParseIRInContext.
-    lifted_mod.finalize_debug_info();
+    lifted_mod.finalize_for_lowering();
     if (lifted_mod.has_complete_llvm_module()) {
         ensureLlvmTargetsInitialized();
         llvm::Module& raw_mod = lifted_mod.raw_module();

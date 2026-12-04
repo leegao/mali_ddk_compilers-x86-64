@@ -53,6 +53,7 @@ struct LifterConfig {
     bool full_o2 = false;
     bool jit_o1 = false;
     bool direct_llvm_lowering = true;
+    bool relocatable_guest_base = false;
     bool disable_opt_passes = false;
     bool disable_nzcv_fusion = false;
     bool disable_lr_elision = false;

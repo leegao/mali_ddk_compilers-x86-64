@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mali-bionic-tools"
+version = "0.59.0"
+description = "Code generators, DDK metadata extractors, and ISA regression tooling for panthor2kbase"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+mali-regen-stubs = "scripts.gen_bionic_glibc_stubs:main"
+mali-regen-vk-thunks = "scripts.gen_aapcs64_vk_thunks:main"
+mali-extract-debug-syms = "scripts.extract_r54p3_debug_symbols:main"
+mali-valhall-isa-smoke = "scripts.run_valhall_isa_smoke:main"
+
+[tool.setuptools]
+packages = ["scripts"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["scripts/tests"]
+python_files = ["test_*.py"]
+addopts = "-q"

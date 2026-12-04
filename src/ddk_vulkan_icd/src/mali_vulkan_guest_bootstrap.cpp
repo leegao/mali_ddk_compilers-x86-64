@@ -332,7 +332,7 @@ void vkTraceFlushOnExit() {
 }
 
 void maybeInitVkPerfettoTrace() {
-    const auto rcfg = mali_bionic::RuntimeConfig::cached();
+    const auto &rcfg = mali_bionic::RuntimeConfig::reloadForTests();
     const bool want_trace = ((rcfg.so_debug_flags & AOT_SO_DEBUG_COMPILER_TRACE) != 0U) ||
                             !rcfg.vk_trace_out.empty();
     if (!want_trace) return;

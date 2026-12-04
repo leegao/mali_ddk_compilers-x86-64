@@ -16,9 +16,6 @@
 #include <vector>
 
 #include <algorithm>
-#include <cstdio>
-#include <cstring>
-#include <sys/mman.h>
 
 MaliThreadGuestContext::~MaliThreadGuestContext() {
     if (stack_mem && stack_mem != reinterpret_cast<uint8_t*>(MAP_FAILED)) {

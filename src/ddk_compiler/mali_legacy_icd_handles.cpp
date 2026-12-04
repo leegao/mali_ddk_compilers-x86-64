@@ -14,15 +14,6 @@ static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
 static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
               "Host VkPhysicalDeviceProperties size must match ARM64 ABI (824)");
 
-#include <cstdio>
-#include <cstring>
-#include <cstddef>
-
-static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
-              "Host VkPhysicalDeviceProperties::limits offset must match ARM64 ABI (296)");
-static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
-              "Host VkPhysicalDeviceProperties size must match ARM64 ABI (824)");
-
 void* MaliIcdPhysicalDevice::getAotHandle() {
     if (native_phys_dev) return native_phys_dev;
     initAotInternalLayout();

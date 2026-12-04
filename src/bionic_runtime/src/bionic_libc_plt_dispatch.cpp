@@ -4,6 +4,7 @@
 #include "bionic_stub_dsl.hpp"
 #include "bionic_libcxx_string.hpp"
 #include "bionic_host_callbacks.hpp"
+#include "guest_vfs_bridge.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -498,7 +499,7 @@ void stub_open_impl(AOTCPUState *cpu, bool is_openat) {
     }
     int fd = -1;
     if (path && isValidGuestPtr(reinterpret_cast<uint64_t>(path))) {
-        fd = is_openat ? ::openat(static_cast<int>(cpu->x[0]), path, flags, mode) : ::open(path, flags, mode);
+        fd = mali_bionic::vfs::GuestVfsBridge::instance().openResolved(path, flags, mode, static_cast<int>(cpu->x[0]), is_openat);
     }
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(fd));
 }
@@ -666,7 +667,7 @@ void stub_stat(AOTCPUState *cpu) {
     }
     if (p && isValidGuestPtr(cpu->x[0]) && st && isValidGuestPtr(cpu->x[1])) {
         struct stat hst{};
-        int r = ::stat(p, &hst);
+        int r = mali_bionic::vfs::GuestVfsBridge::instance().statResolved(p, &hst, true);
         if (r == 0) {
             mali_bionic::writeAarch64BionicStat(st, hst);
             cpu->x[0] = 0;
@@ -691,7 +692,7 @@ void stub_lstat(AOTCPUState *cpu) {
     }
     if (p && isValidGuestPtr(cpu->x[0]) && st && isValidGuestPtr(cpu->x[1])) {
         struct stat hst{};
-        int r = ::lstat(p, &hst);
+        int r = mali_bionic::vfs::GuestVfsBridge::instance().statResolved(p, &hst, false);
         if (r == 0) {
             mali_bionic::writeAarch64BionicStat(st, hst);
             cpu->x[0] = 0;
@@ -708,7 +709,13 @@ void stub_opendir(AOTCPUState *cpu) {
         cpu->x[0] = 0;
         return;
     }
-    DIR *d = ::opendir(p);
+    DIR *d = nullptr;
+    {
+        auto vr = mali_bionic::vfs::GuestVfsBridge::instance().resolve(p);
+        if (vr.action == mali_bionic::vfs::VfsAction::HostRedirect) d = ::opendir(vr.host_path.c_str());
+        else if (vr.action == mali_bionic::vfs::VfsAction::DenyEnoent) { errno = vr.err ? vr.err : ENOENT; }
+        else if (vr.action == mali_bionic::vfs::VfsAction::Passthrough) d = ::opendir(p);
+    }
     if (!d) *mali_bionic_errno() = errno;
     cpu->x[0] = reinterpret_cast<uint64_t>(d);
 }
@@ -740,7 +747,22 @@ void stub_fopen(AOTCPUState *cpu) {
         cpu->x[0] = 0;
         return;
     }
-    cpu->x[0] = reinterpret_cast<uint64_t>(::fopen(path, mode));
+    FILE *f = nullptr;
+    auto vr = mali_bionic::vfs::GuestVfsBridge::instance().resolve(path);
+    if (vr.action == mali_bionic::vfs::VfsAction::VirtualMemfd) {
+        int vfd = mali_bionic::vfs::GuestVfsBridge::instance().openResolved(path, O_RDONLY, 0);
+        if (vfd >= 0) {
+            f = ::fdopen(vfd, mode);
+            if (!f) ::close(vfd);
+        }
+    } else if (vr.action == mali_bionic::vfs::VfsAction::HostRedirect) {
+        f = ::fopen(vr.host_path.c_str(), mode);
+    } else if (vr.action == mali_bionic::vfs::VfsAction::DenyEnoent) {
+        errno = vr.err ? vr.err : ENOENT;
+    } else {
+        f = ::fopen(path, mode);
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(f);
 }
 
 void stub_access(AOTCPUState *cpu) {
@@ -754,7 +776,7 @@ void stub_access(AOTCPUState *cpu) {
         cpu->x[0] = 0;
         return;
     }
-    int r = (path && isValidGuestPtr(cpu->x[0])) ? ::access(path, static_cast<int>(cpu->x[1])) : -1;
+    int r = (path && isValidGuestPtr(cpu->x[0])) ? mali_bionic::vfs::GuestVfsBridge::instance().accessResolved(path, static_cast<int>(cpu->x[1])) : -1;
     cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
 }
 void stub_eventfd(AOTCPUState *cpu) {

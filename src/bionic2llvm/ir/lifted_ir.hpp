@@ -201,6 +201,7 @@ struct Module {
                !functions.empty();
     }
     void finalize_debug_info() const;
+    void finalize_for_lowering() const;
     void define_private_cstring(const std::string& gname, const std::string& value);
     void attach_cpu_alias_md(llvm::Instruction* inst) const;
     void attach_guest_alias_md(llvm::Instruction* inst) const;

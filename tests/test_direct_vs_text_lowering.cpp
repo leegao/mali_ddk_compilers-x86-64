@@ -346,5 +346,24 @@ int main() {
     testDirectVsTextLoweringEquivalence();
     testRetainedLlvmModuleZeroParseFastPath();
     testNativeLlvmEmittersKeepCompleteModule();
+    {
+        using namespace mali_bionic::lifter;
+        Module mod("excl_tls_direct", "x86_64-pc-linux-gnu");
+        mod.uses_excl_monitor = true;
+        Function* fn = mod.create_function("aot_excl_test", 0x5000, 0x5010);
+        BasicBlock* bb = fn->create_block("entry");
+        IRBuilder B(fn, bb);
+        B.CreateRetVoid();
+        mod.finalize_for_lowering();
+        llvm::Module& raw = mod.raw_module();
+        for (const char* sym : {"__aot_excl_valid", "__aot_excl_addr", "__aot_excl_val"}) {
+            llvm::GlobalVariable* gv = raw.getNamedGlobal(sym);
+            H5_CHECK(gv != nullptr);
+            H5_CHECK(!gv->isDeclaration());
+            H5_CHECK(gv->isThreadLocal());
+            H5_CHECK(gv->getLinkage() == llvm::GlobalValue::LinkOnceODRLinkage);
+        }
+        std::printf("[PASS] testExclMonitorTlsMaterializedInMemory (all 3 LinkOnceODR TLS globals defined)\n");
+    }
     return 0;
 }

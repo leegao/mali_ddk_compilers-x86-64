@@ -30,7 +30,13 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst(IRBuilder &builder, const DecodedAArc
                     std::memcpy(&raw, buf, bytes);
                     lv = IRValue::imm(mty_t, raw);
                 } else {
-                    lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                    if (cfg.relocatable_guest_base) {
+                        IRValue base_v = builder.CreateLoad(IRType::Int64, IRValue::global_sym("@g_mali_guest_driver_base"), 8, mali_bionic::lifter::OpTag::RawIR, "gbase");
+                        IRValue addr_v = builder.binop("add", IRType::Int64, base_v, IRValue::imm_u64(target_rva), "ldrlit_rel");
+                        lv = emitGuestLoad(mty_t, addr_v, inst.pc, 1);
+                    } else {
+                        lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                    }
                 }
                 if (inst.is_signed_load && inst.is_64bit && bytes == 4U) {
                     storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int64, "ldrlit_sx"), true);
@@ -51,7 +57,13 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst(IRBuilder &builder, const DecodedAArc
                         lv = IRValue::imm(mty_t, raw);
                     }
                 } else {
-                    lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                    if (cfg.relocatable_guest_base) {
+                        IRValue base_v = builder.CreateLoad(IRType::Int64, IRValue::global_sym("@g_mali_guest_driver_base"), 8, mali_bionic::lifter::OpTag::RawIR, "gbase");
+                        IRValue addr_v = builder.binop("add", IRType::Int64, base_v, IRValue::imm_u64(target_rva), "ldrlit_rel");
+                        lv = emitGuestLoad(mty_t, addr_v, inst.pc, 1);
+                    } else {
+                        lv = emitGuestLoad(mty_t, IRValue::imm_u64(cfg.image_base + target_rva), inst.pc, 1);
+                    }
                 }
                 storeVec(inst.rd, lv);
             }

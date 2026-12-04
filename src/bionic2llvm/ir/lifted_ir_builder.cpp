@@ -508,25 +508,35 @@ void Module::attach_stack_alias_md(llvm::Instruction* inst) const {
     inst->setMetadata(llvm::LLVMContext::MD_noalias, di_state->cpu_scope_list);
 }
 
-void Module::serialize_to(std::ostream& os) const {
+void Module::finalize_for_lowering() const {
     finalize_debug_info();
+    if (llvm_mod && llvm_ctx && uses_excl_monitor) {
+        auto ensure_tls = [&](const char* gname, llvm::Type* ty) {
+            llvm::GlobalVariable* existing = llvm_mod->getNamedGlobal(gname);
+            if (!existing) {
+                auto* gv = new llvm::GlobalVariable(
+                    *llvm_mod, ty, false, llvm::GlobalValue::LinkOnceODRLinkage,
+                    llvm::Constant::getNullValue(ty), gname, nullptr,
+                    llvm::GlobalValue::GeneralDynamicTLSModel);
+                gv->setAlignment(llvm::Align(ty->isIntegerTy(8) ? 1 : 8));
+            } else if (existing->isDeclaration()) {
+                existing->setLinkage(llvm::GlobalValue::LinkOnceODRLinkage);
+                existing->setInitializer(llvm::Constant::getNullValue(ty));
+                existing->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+                existing->setAlignment(llvm::Align(ty->isIntegerTy(8) ? 1 : 8));
+            }
+        };
+        ensure_tls("__aot_excl_valid", llvm::Type::getInt8Ty(*llvm_ctx));
+        ensure_tls("__aot_excl_addr", llvm::Type::getInt64Ty(*llvm_ctx));
+        ensure_tls("__aot_excl_val", llvm::Type::getInt64Ty(*llvm_ctx));
+    }
+}
+
+void Module::serialize_to(std::ostream& os) const {
+    finalize_for_lowering();
     std::unordered_set<std::string> raw_defined_globals;
     std::unordered_set<std::string> raw_defined_funcs;
     if (llvm_mod && llvm_ctx) {
-        if (uses_excl_monitor) {
-            auto ensure_tls = [&](const char* gname, llvm::Type* ty) {
-                if (!llvm_mod->getNamedGlobal(gname)) {
-                    auto* gv = new llvm::GlobalVariable(
-                        *llvm_mod, ty, false, llvm::GlobalValue::LinkOnceODRLinkage,
-                        llvm::Constant::getNullValue(ty), gname, nullptr,
-                        llvm::GlobalValue::GeneralDynamicTLSModel);
-                    gv->setAlignment(llvm::Align(ty->isIntegerTy(8) ? 1 : 8));
-                }
-            };
-            ensure_tls("__aot_excl_valid", llvm::Type::getInt8Ty(*llvm_ctx));
-            ensure_tls("__aot_excl_addr", llvm::Type::getInt64Ty(*llvm_ctx));
-            ensure_tls("__aot_excl_val", llvm::Type::getInt64Ty(*llvm_ctx));
-        }
         auto* ptr_ty = llvm::PointerType::getUnqual(*llvm_ctx);
         auto* void_fn_ty = llvm::FunctionType::get(llvm::Type::getVoidTy(*llvm_ctx), {ptr_ty}, false);
         for (const auto& ext : external_guest_fns) {

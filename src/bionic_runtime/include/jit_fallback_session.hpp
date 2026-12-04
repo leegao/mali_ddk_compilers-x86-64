@@ -160,6 +160,7 @@ private:
     std::mutex dump_mu_;
     JitSessionConfig cfg_{};
     void *self_handle_ = nullptr;
+    bool self_handle_initialized_ = false;
     void *jit_lib_handle_ = nullptr;
     bool jit_lib_tried_ = false;
     bool jit_ready_ = false;

@@ -83,7 +83,8 @@ void JitFallbackSession::configure(const JitSessionConfig &cfg) {
 }
 
 void *JitFallbackSession::ensureSelfGlobalLocked() {
-    if (self_handle_) return self_handle_;
+    if (self_handle_initialized_) return self_handle_;
+    self_handle_initialized_ = true;
     const void *probe_sym = cfg_.self_symbol_addr
                                 ? cfg_.self_symbol_addr
                                 : reinterpret_cast<const void *>(&mali_aot_dispatch_indirect);
@@ -93,6 +94,10 @@ void *JitFallbackSession::ensureSelfGlobalLocked() {
         if (!self_handle_) {
             self_handle_ = dlopen(dli.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
         }
+    }
+    if (!self_handle_) {
+        // Main executable: dlopen(nullptr, ...) returns a non-null handle to the global symbol table.
+        self_handle_ = dlopen(nullptr, RTLD_LAZY | RTLD_NOLOAD);
     }
     if (!self_handle_) {
         self_handle_ = RTLD_DEFAULT;
