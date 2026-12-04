@@ -1,4 +1,4 @@
-#include "trace_classifier.h"
+#include "trace_classifier.hpp"
 
 #include <atomic>
 
@@ -12,7 +12,7 @@ std::atomic<MaliTraceDebugSymbolEnumFn> g_debug_sym_enum{nullptr};
 std::atomic<size_t> g_debug_sym_approx_count{0};
 } // namespace
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 namespace {
 
@@ -440,7 +440,7 @@ uint8_t TraceClassifier::classify_rva_packed(uint32_t rva) const {
     return pack_tier_and_layer(SymbolTier::DdkSemantic, CompilerLayer::Unknown);
 }
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace
 
 extern "C" void mali_trace_set_debug_symbol_provider(
     MaliTraceDebugSymbolLookupFn lookup_fn,

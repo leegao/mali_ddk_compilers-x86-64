@@ -1,14 +1,14 @@
 #pragma once
 
-#include "trace_classifier.h"
-#include "trace_recorder.h"
-#include "trace_types.h"
+#include "trace_classifier.hpp"
+#include "trace_recorder.hpp"
+#include "trace_types.hpp"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 /// Metadata about the compiled shader attached to the canonical trace model.
 struct TraceRunMeta {
@@ -143,4 +143,4 @@ public:
                                             bool merge_passes_in_graph = false);
 };
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 /// Returns true if addr is a canonical 48-bit x86-64 virtual address
 /// (bits 63..47 are all 0 or all 1).
@@ -124,7 +124,7 @@ inline void format_fault_diagnosis(int sig,
     }
 }
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle
 
 extern "C" {
 

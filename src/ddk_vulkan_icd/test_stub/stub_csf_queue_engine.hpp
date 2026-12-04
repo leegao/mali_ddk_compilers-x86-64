@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 // Telemetry & GPU run-hook accessors.
 void csfEngineAccumulateStats(const MaliCsfExecStats *s);
@@ -38,4 +38,4 @@ int csfEngineHandleBindIoctl(StubContext *ctx, void *arg, bool trace_enabled);
 int csfEngineHandleKcpuEnqueueIoctl(StubContext *ctx, void *arg, bool trace_enabled);
 int csfEngineHandleKickIoctl(StubContext *ctx, int fd, void *arg, bool trace_enabled);
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub

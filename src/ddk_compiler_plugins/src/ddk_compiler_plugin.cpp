@@ -1,4 +1,4 @@
-#include "ddk_compiler_plugin.h"
+#include "ddk_compiler_plugin.hpp"
 #include "lifting/lifter_plugin_registry.hpp"
 #include "mali_domain_entry_discovery.hpp"
 

@@ -15,7 +15,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 constexpr int kStubFdBase = 10000;
 constexpr int kStubMaxFds = 64;
@@ -150,4 +150,4 @@ struct StubDeviceState {
     }
 };
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub

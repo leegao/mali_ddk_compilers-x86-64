@@ -7,12 +7,12 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
-#include "trace/trace_types.h"
+#include "trace/trace_types.hpp"
 
 struct AOTCPUState;
 struct cmpbe_chunk_MBS2;
 
-namespace r54p3_oracle {
+namespace mali_bionic::r54p3 {
 
 /// Detected SPIR-V entry point metadata extracted directly from the binary word stream.
 struct SpirvMetadata {
@@ -61,7 +61,7 @@ void uninstall_pass_hooks(uint8_t* guest_image_base);
 void list_hookable_passes(FILE* out);
 
 /// Return declarative metadata for all hookable pass slots (used by mali_trace).
-std::vector<mali_trace::PassSlotMeta> get_hooked_pass_catalog();
+std::vector<mali_bionic::trace::PassSlotMeta> get_hooked_pass_catalog();
 
 /// Set the sigjmp_buf target used by --stop-at to unwind cleanly out of guest compilation.
 void set_stop_at_jmp_buf(sigjmp_buf* env);
@@ -76,7 +76,7 @@ std::string build_equiv_bundle_json(const std::string& spv_path,
                                     uint32_t gpu_id,
                                     const cmpbe_chunk_MBS2* mbs2);
 
-} // namespace r54p3_oracle
+} // namespace mali_bionic::r54p3
 
 extern "C" {
 /// Synthetic VA dispatcher called from aot_unhandled_plt for pass-hook and raw_ostream thunks.

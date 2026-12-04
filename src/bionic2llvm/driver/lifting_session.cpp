@@ -4,8 +4,7 @@
 #include "lowering/bionic_llvm_passes.hpp"
 #include "lowering/lowering_pipeline.hpp"
 
-#include <llvm-c/Analysis.h>
-#include <llvm-c/Core.h>
+#include <llvm/IR/Verifier.h>
 #include <llvm/IR/Module.h>
 #include <llvm/TargetParser/Triple.h>
 
@@ -64,7 +63,7 @@ std::unique_ptr<Module> LiftingSession::liftFunctionsToModule(
 }
 
 int LiftingSession::lowerAndEmitModule(
-    void* llvm_module_ref,
+    llvm::Module& llvm_module,
     const char* out_path,
     bool emit_llvm,
     bool run_o2,
@@ -73,7 +72,7 @@ int LiftingSession::lowerAndEmitModule(
     bool emit_bitcode,
     const std::unordered_set<std::string>* external_leaf_safe) const {
     return runLoweringAndCodegenOnModule(
-        static_cast<LLVMModuleRef>(llvm_module_ref),
+        llvm_module,
         out_path,
         emit_llvm,
         run_o2,
@@ -107,14 +106,11 @@ int LiftingSession::lowerInMemoryModule(
         if (!lifted_mod.data_layout.empty()) {
             raw_mod.setDataLayout(lifted_mod.data_layout);
         }
-        LLVMModuleRef mod_ref = llvm::wrap(&raw_mod);
-        char* verify_err = nullptr;
-        if (LLVMVerifyModule(mod_ref, LLVMReturnStatusAction, &verify_err) == 0) {
-            if (verify_err) LLVMDisposeMessage(verify_err);
+        if (!llvm::verifyModule(raw_mod)) {
             lifted_mod.llvm_ir_consumed = true;
             g_direct_module_lowerings.fetch_add(1, std::memory_order_relaxed);
             return runLoweringAndCodegenOnModule(
-                mod_ref,
+                raw_mod,
                 out_path,
                 emit_llvm,
                 run_o2,
@@ -124,7 +120,6 @@ int LiftingSession::lowerInMemoryModule(
                 external_leaf_safe,
                 plugin_);
         }
-        if (verify_err) LLVMDisposeMessage(verify_err);
     }
 
     const std::string ir_text = lifted_mod.serialize();

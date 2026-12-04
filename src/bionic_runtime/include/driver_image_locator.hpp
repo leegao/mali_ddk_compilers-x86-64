@@ -16,7 +16,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 /// Candidate guest driver rejected during auto-discovery because its ELF
 /// NT_GNU_BUILD_ID did not match the linked DDK profile.
@@ -338,4 +338,4 @@ inline DriverResolveResult resolve_driver_image(const char* ddk_tag,
     return res;
 }
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

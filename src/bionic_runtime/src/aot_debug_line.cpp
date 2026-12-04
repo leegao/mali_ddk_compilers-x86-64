@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace aot_debug_line {
+namespace mali_bionic::debug_line {
 
 namespace detail {
 
@@ -470,4 +470,4 @@ LineResult resolve_host_pc(void *host_pc) {
     return res;
 }
 
-} // namespace aot_debug_line
+} // namespace mali_bionic::debug_line

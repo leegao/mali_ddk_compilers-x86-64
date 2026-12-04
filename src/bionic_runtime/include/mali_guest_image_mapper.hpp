@@ -1,7 +1,7 @@
 #pragma once
 
 #include "driver_image_locator.hpp"
-#include "embedded_guest_image.h"
+#include "embedded_guest_image.hpp"
 #include "guest_memory_map.h"
 
 #include <cstddef>
@@ -47,7 +47,7 @@ struct MaliIcdImageMapper {
     /// Decompresses an embedded guest ELF64 payload, optionally verifies its
     /// GNU Build-ID and materializes it to an in-memory memfd for JIT mode,
     /// then maps and relocates it identically to an on-disk shared library.
-    bool loadAndRelocateFromEmbedded(const mali_oracle::EmbeddedImageView& view,
+    bool loadAndRelocateFromEmbedded(const mali_bionic::oracle::EmbeddedImageView& view,
                                      const char* source_label,
                                      const char* expected_build_id_short,
                                      bool allow_mismatch,

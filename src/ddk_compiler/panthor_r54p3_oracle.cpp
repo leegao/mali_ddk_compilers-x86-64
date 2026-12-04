@@ -19,15 +19,15 @@
 #ifndef CMPBE_CHUNKS_VERSION
 #define CMPBE_CHUNKS_VERSION 54
 #endif
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 #include "aot_debug_line.hpp"
 #include "crash_diagnostics.hpp"
 #include "r54p3_cmpbe_boundary.hpp"
-#include "r54p3_pass_hooks.h"
-#include "trace/trace_classifier.h"
-#include "trace/trace_emitters.h"
-#include "trace/trace_model.h"
-#include "trace/trace_recorder.h"
+#include "r54p3_pass_hooks.hpp"
+#include "trace/trace_classifier.hpp"
+#include "trace/trace_emitters.hpp"
+#include "trace/trace_model.hpp"
+#include "trace/trace_recorder.hpp"
 #include "cmpbe_chunks.h"
 
 extern "C" {
@@ -122,7 +122,7 @@ static void on_watchdog_or_sample(int sig, siginfo_t* /*si*/, void* ucv) {
         void* rip_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]));
         Dl_info dli{};
         const char* sname = (dladdr(rip_ptr, &dli) && dli.dli_sname) ? dli.dli_sname : "<unknown>";
-        auto loc = aot_debug_line::resolve_host_pc(rip_ptr);
+        auto loc = mali_bionic::debug_line::resolve_host_pc(rip_ptr);
         if (loc.found && loc.is_guest_rva) {
             std::fprintf(stderr, "[GUEST_LOC] RIP=%p (%s) -> %s guest_rva=0x%08llx (va=0x%llx)\n",
                          rip_ptr, sname, loc.file,
@@ -148,7 +148,7 @@ static void on_watchdog_or_sample(int sig, siginfo_t* /*si*/, void* ucv) {
         if (hint_fn_rva == 0 && std::strncmp(sname, "aot_sub_", 8) == 0) {
             hint_fn_rva = std::strtoull(sname + 8, nullptr, 16);
         }
-        auto loc = aot_debug_line::resolve_host_pc(bt[i]);
+        auto loc = mali_bionic::debug_line::resolve_host_pc(bt[i]);
         if (loc.found && loc.is_guest_rva) {
             std::fprintf(stderr, "  #%d %s+0x%lx [%p] [guest_rva=0x%08llx]\n",
                          i, sname, static_cast<unsigned long>(off), bt[i],
@@ -255,9 +255,9 @@ int main(int argc, char** argv) {
     std::string out_path;
     bool print_mbs2 = false;
     bool normalize_spv = true;
-    uint32_t gpu_id = mali_oracle::get_ddk_profile().default_gpu_id;
-    r54p3_oracle::PassHookConfig hook_cfg;
-    mali_trace::TraceConfig trace_cfg;
+    uint32_t gpu_id = mali_bionic::oracle::get_ddk_profile().default_gpu_id;
+    mali_bionic::r54p3::PassHookConfig hook_cfg;
+    mali_bionic::trace::TraceConfig trace_cfg;
     std::string trace_views_csv = "perfetto,flat,summary,dot";
 
     for (int i = 1; i < argc; ++i) {
@@ -266,7 +266,7 @@ int main(int argc, char** argv) {
             print_usage(argv[0]);
             return 0;
         } else if (a == "--list-passes") {
-            r54p3_oracle::list_hookable_passes(stdout);
+            mali_bionic::r54p3::list_hookable_passes(stdout);
             return 0;
         } else if (a == "--spirv" && i + 1 < argc) spirv_path = argv[++i];
         else if (a == "--stage" && i + 1 < argc) stage_str = argv[++i];
@@ -300,9 +300,9 @@ int main(int argc, char** argv) {
             trace_views_csv = argv[++i];
         } else if (a == "--trace-filter" && i + 1 < argc) {
             std::string fp = argv[++i];
-            if (fp == "minimal") trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Minimal;
-            else if (fp == "verbose") trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Verbose;
-            else trace_cfg.filter_preset = mali_trace::TraceFilterPreset::Standard;
+            if (fp == "minimal") trace_cfg.filter_preset = mali_bionic::trace::TraceFilterPreset::Minimal;
+            else if (fp == "verbose") trace_cfg.filter_preset = mali_bionic::trace::TraceFilterPreset::Verbose;
+            else trace_cfg.filter_preset = mali_bionic::trace::TraceFilterPreset::Standard;
         } else if (a == "--trace-perfetto-json") {
             trace_cfg.view_perfetto_json = true;
         } else if (a == "--trace-flat-format" && i + 1 < argc) {
@@ -333,13 +333,13 @@ int main(int argc, char** argv) {
     }
     std::vector<uint8_t> spv((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
-    auto spv_meta = r54p3_oracle::inspect_spirv(spv.data(), spv.size());
+    auto spv_meta = mali_bionic::r54p3::inspect_spirv(spv.data(), spv.size());
     if (stage_str == "auto" || stage_str.empty()) {
         stage_str = spv_meta.valid ? spv_meta.stage : "compute";
     }
     std::string entrypoint = !entry_override.empty() ? entry_override : spv_meta.entry_point;
     if (normalize_spv) {
-        r54p3_oracle::normalize_spirv_capabilities(spv);
+        mali_bionic::r54p3::normalize_spirv_capabilities(spv);
     }
 
     auto& rt = g_aot_rt;
@@ -353,7 +353,7 @@ int main(int argc, char** argv) {
     aot_patch_plt_by_name("_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignERKS5_", shim_str_assign_str);
     aot_patch_plt_by_name("_ZnwmSt11align_val_t", shim_new_aligned);
 
-    mali_trace::TraceClassifier trace_classifier;
+    mali_bionic::trace::TraceClassifier trace_classifier;
     if (trace_cfg.enabled) {
         std::unordered_set<std::string> views;
         add_csv_tokens(trace_views_csv, views);
@@ -364,24 +364,24 @@ int main(int argc, char** argv) {
         if (all_views || views.count("summary")) trace_cfg.view_summary = true;
         if (all_views || views.count("dot")) trace_cfg.view_dot = true;
 
-        auto catalog = r54p3_oracle::get_hooked_pass_catalog();
+        auto catalog = mali_bionic::r54p3::get_hooked_pass_catalog();
         trace_classifier.initialize(catalog, trace_cfg.include_regex);
-        mali_trace::TraceRecorder::instance().start(trace_cfg, &trace_classifier, catalog);
+        mali_bionic::trace::TraceRecorder::instance().start(trace_cfg, &trace_classifier, catalog);
         aot_so_set_debug_flags(aot_so_get_debug_flags() | AOT_SO_DEBUG_COMPILER_TRACE);
         hook_cfg.enable_trace = true;
     }
 
-    const auto& ddk_prof = mali_oracle::get_ddk_profile();
+    const auto& ddk_prof = mali_bionic::oracle::get_ddk_profile();
     if (ddk_prof.has_pass_hooks) {
-        r54p3_oracle::install_pass_hooks(hook_cfg, rt.mapper.base);
+        mali_bionic::r54p3::install_pass_hooks(hook_cfg, rt.mapper.base);
     }
 
     alignas(16) uint8_t opts[256]{};
     alignas(16) uint8_t ctx[512]{};
     *reinterpret_cast<uint64_t*>(ctx + ddk_prof.ctx_malloc_offset) =
-        ddk_prof.rva_ctx_malloc ? (ddk_prof.image_base + ddk_prof.rva_ctx_malloc) : mali_oracle::kSynthCtxMallocVA;
+        ddk_prof.rva_ctx_malloc ? (ddk_prof.image_base + ddk_prof.rva_ctx_malloc) : mali_bionic::oracle::kSynthCtxMallocVA;
     *reinterpret_cast<uint64_t*>(ctx + ddk_prof.ctx_free_offset) =
-        ddk_prof.rva_ctx_free ? (ddk_prof.image_base + ddk_prof.rva_ctx_free) : mali_oracle::kSynthCtxFreeVA;
+        ddk_prof.rva_ctx_free ? (ddk_prof.image_base + ddk_prof.rva_ctx_free) : mali_bionic::oracle::kSynthCtxFreeVA;
     *reinterpret_cast<uint32_t*>(ctx + ddk_prof.ctx_gpu_id_offset) = gpu_id;
     ctx[0x64] = 1;
     ctx[ddk_prof.ctx_spirv_flag_offset] = 1;
@@ -400,22 +400,22 @@ int main(int argc, char** argv) {
         &c_str_ptr,
         &mbs2_struct);
 
-    if (ddk_prof.has_pass_hooks) r54p3_oracle::uninstall_pass_hooks(rt.mapper.base);
+    if (ddk_prof.has_pass_hooks) mali_bionic::r54p3::uninstall_pass_hooks(rt.mapper.base);
 
     auto finalize_and_emit_trace = [&](uint32_t isa_insns) {
         if (!trace_cfg.enabled) return;
         aot_so_set_debug_flags(aot_so_get_debug_flags() & ~AOT_SO_DEBUG_COMPILER_TRACE);
-        auto& rec = mali_trace::TraceRecorder::instance();
+        auto& rec = mali_bionic::trace::TraceRecorder::instance();
         rec.stop();
-        mali_trace::TraceRunMeta meta{};
+        mali_bionic::trace::TraceRunMeta meta{};
         meta.shader_path = spirv_path;
         meta.stage = stage_str;
         meta.gpu_id = gpu_id;
         meta.isa_insns = isa_insns;
-        meta.stopped_early = r54p3_oracle::was_stopped_early();
-        auto model = mali_trace::TraceModelBuilder::build(rec, meta);
+        meta.stopped_early = mali_bionic::r54p3::was_stopped_early();
+        auto model = mali_bionic::trace::TraceModelBuilder::build(rec, meta);
         std::string err;
-        if (!mali_trace::emit_configured_views(model, trace_cfg, &err)) {
+        if (!mali_bionic::trace::emit_configured_views(model, trace_cfg, &err)) {
             std::cerr << "[mali-trace] ERROR: " << err << "\n";
         } else {
             std::cerr << "[mali-trace] Wrote views to " << trace_cfg.out_dir
@@ -427,7 +427,7 @@ int main(int argc, char** argv) {
         }
     };
 
-    if (r54p3_oracle::was_stopped_early()) {
+    if (mali_bionic::r54p3::was_stopped_early()) {
         finalize_and_emit_trace(0);
         return 0;
     }
@@ -461,7 +461,7 @@ int main(int argc, char** argv) {
         }
 
         if (emit_equiv && mbs2_struct) {
-            std::string bundle = r54p3_oracle::build_equiv_bundle_json(spirv_path, stage_str, gpu_id, mbs2_struct);
+            std::string bundle = mali_bionic::r54p3::build_equiv_bundle_json(spirv_path, stage_str, gpu_id, mbs2_struct);
             std::string target = !dump_equiv_path.empty() ? dump_equiv_path : out_path;
             if (!target.empty()) {
                 std::ofstream bout(target, std::ios::binary);

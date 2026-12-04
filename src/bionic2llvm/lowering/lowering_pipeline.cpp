@@ -6,6 +6,7 @@
 #include <llvm-c/BitReader.h>
 #include <llvm-c/BitWriter.h>
 #include <llvm-c/Core.h>
+#include <llvm/IR/Module.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
@@ -85,7 +86,7 @@ LoweringResult lowerParsedModuleToOutput(LLVMModuleRef mod_ref,
     if (opts.mode == LoweringMode::UserspaceBionicSo) {
         const char* dump_path = opts.dump_opt_ll_path.empty() ? nullptr : opts.dump_opt_ll_path.c_str();
         int rc = runLoweringAndCodegenOnModule(
-            mod_ref,
+            *llvm::unwrap(mod_ref),
             out_path.c_str(),
             opts.emit_llvm,
             opts.run_o2,

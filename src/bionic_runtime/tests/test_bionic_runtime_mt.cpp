@@ -45,6 +45,7 @@ struct GuardedSyncBlock {
     uint64_t guard_end;
 
     int64_t shared_counter;
+    int64_t rw_shared_value = 42;
     int64_t produced_items;
     int64_t consumed_items;
     bool stop_consumers;
@@ -119,9 +120,9 @@ void guestWorkerThread(AOTCPUState *cpu) {
         }
     }
 
-    // Exercise 4-byte rwlock
+    // Exercise 4-byte rwlock on its own rwlock-protected field (avoiding a data race with mutex-protected shared_counter)
     assert(mali_bionic_pthread_rwlock_rdlock(&g_sync.rwlock) == 0);
-    assert(g_sync.shared_counter > 0);
+    assert(g_sync.rw_shared_value == 42);
     assert(mali_bionic_pthread_rwlock_unlock(&g_sync.rwlock) == 0);
 
     // Confirm TLS and errno were not clobbered by any other thread
@@ -261,8 +262,8 @@ static void test_unified_libc_plt_and_debug_line() {
     assert(mali_bionic_dispatch_plt_symbol("snprintf", &cpu) == 1);
     assert(std::strcmp(buf, "val=42 str=mali") == 0);
 
-    // Verify aot_debug_line::resolve_host_pc is callable cleanly from bionic_runtime
-    auto loc = aot_debug_line::resolve_host_pc(reinterpret_cast<void *>(&test_unified_libc_plt_and_debug_line));
+    // Verify mali_bionic::debug_line::resolve_host_pc is callable cleanly from bionic_runtime
+    auto loc = mali_bionic::debug_line::resolve_host_pc(reinterpret_cast<void *>(&test_unified_libc_plt_and_debug_line));
     (void)loc;
     std::printf("  [PASS] test_unified_libc_plt_and_debug_line\n");
 }

@@ -1,5 +1,5 @@
 #include "runtime_config.hpp"
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 #include "guest_memory_map.h"
 #include "mali_bionic_runtime_abi.h"
 #include "bionic_host_callbacks.hpp"
@@ -37,12 +37,12 @@ void    __mali_stack_chk_fail_diag(AOTCPUState* cpu);
 
 namespace {
 
-using mali_bionic_manifest::kAotPltCount;
-using mali_bionic_manifest::kAotPltNames;
-using mali_bionic_manifest::kLibcppDataExports;
-using mali_bionic_manifest::kLibcppFuncExports;
-using mali_bionic_manifest::kLibcppPltCount;
-using mali_bionic_manifest::kLibcppPltNames;
+using mali_bionic::manifest::kAotPltCount;
+using mali_bionic::manifest::kAotPltNames;
+using mali_bionic::manifest::kLibcppDataExports;
+using mali_bionic::manifest::kLibcppFuncExports;
+using mali_bionic::manifest::kLibcppPltCount;
+using mali_bionic::manifest::kLibcppPltNames;
 
 struct OracleLibcxxStr : mali_bionic::GuestLibcxxString {
     void destroy() {

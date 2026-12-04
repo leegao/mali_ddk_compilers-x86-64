@@ -438,9 +438,9 @@ def _hex(v: Optional[int]) -> str:
 def emit_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str) -> str:
     abi = info["abi"]
     bid_short = info["build_id"][:8]
-    return f"""#include "../ddk_profile.h"
+    return f"""#include "../ddk_profile.hpp"
 
-namespace mali_oracle {{
+namespace mali_bionic::oracle {{
 
 const MaliDdkProfile& get_ddk_profile() {{
     static const MaliDdkProfile kProfile = {{
@@ -474,7 +474,7 @@ const MaliDdkProfile& get_ddk_profile() {{
     return kProfile;
 }}
 
-}} // namespace mali_oracle
+}} // namespace mali_bionic::oracle
 """
 
 

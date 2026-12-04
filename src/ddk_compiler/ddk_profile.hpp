@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 /// Synthetic guest VAs for DDK-agnostic ctx->malloc and ctx->free callbacks.
 /// Intercepted by aot_unhandled_plt / aot_indirect_dispatch and routed directly
@@ -69,4 +69,4 @@ struct MaliDdkProfile {
 /// Returns the active DDK profile linked into this oracle binary.
 const MaliDdkProfile& get_ddk_profile();
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

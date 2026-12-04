@@ -94,21 +94,21 @@ void test_elf_build_id_parsing() {
 
     const auto elf_phdr = make_synthetic_elf_with_build_id(exynos_id, true);
     std::string hex;
-    assert(mali_oracle::parse_elf_gnu_build_id(elf_phdr.data(), elf_phdr.size(), hex));
+    assert(mali_bionic::oracle::parse_elf_gnu_build_id(elf_phdr.data(), elf_phdr.size(), hex));
     assert(hex == "d740ab266e266020db4d7ccaf3bc8477");
-    assert(mali_oracle::build_id_matches(hex, "d740ab26"));
-    assert(mali_oracle::build_id_matches(hex, "D740AB26"));
-    assert(!mali_oracle::build_id_matches(hex, "6eda0781"));
+    assert(mali_bionic::oracle::build_id_matches(hex, "d740ab26"));
+    assert(mali_bionic::oracle::build_id_matches(hex, "D740AB26"));
+    assert(!mali_bionic::oracle::build_id_matches(hex, "6eda0781"));
 
     const auto elf_shdr = make_synthetic_elf_with_build_id(r54_id, false);
-    assert(mali_oracle::parse_elf_gnu_build_id(elf_shdr.data(), elf_shdr.size(), hex));
+    assert(mali_bionic::oracle::parse_elf_gnu_build_id(elf_shdr.data(), elf_shdr.size(), hex));
     assert(hex == "6eda07814fe7df7d150afbc006c04e36d2528c21");
-    assert(mali_oracle::build_id_matches(hex, "6eda0781"));
-    assert(!mali_oracle::build_id_matches(hex, "d740ab26"));
+    assert(mali_bionic::oracle::build_id_matches(hex, "6eda0781"));
+    assert(!mali_bionic::oracle::build_id_matches(hex, "d740ab26"));
 
     // Non-ELF buffer must fail cleanly.
     const std::vector<uint8_t> garbage(128, 0xAA);
-    assert(!mali_oracle::parse_elf_gnu_build_id(garbage.data(), garbage.size(), hex));
+    assert(!mali_bionic::oracle::parse_elf_gnu_build_id(garbage.data(), garbage.size(), hex));
 }
 
 void test_bundle_discovery_and_mismatch_rejection() {
@@ -138,7 +138,7 @@ void test_bundle_discovery_and_mismatch_rejection() {
     fs::current_path(cwd_dir);
 
     {
-        const auto res = mali_oracle::resolve_driver_image(
+        const auto res = mali_bionic::oracle::resolve_driver_image(
             "exynos_r38p1_bifrost-starlte",
             "d740ab26",
             "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so",
@@ -155,7 +155,7 @@ void test_bundle_discovery_and_mismatch_rejection() {
     // If the co-located bundle .so is missing and only wrong ddk/libGLES_mali.so exists in CWD,
     // auto-discovery must REJECT the mismatched .so and fail with a clear diagnostic.
     {
-        const auto res = mali_oracle::resolve_driver_image(
+        const auto res = mali_bionic::oracle::resolve_driver_image(
             "exynos_r38p1_bifrost-starlte",
             "d740ab26",
             "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so",
@@ -171,7 +171,7 @@ void test_bundle_discovery_and_mismatch_rejection() {
 
     // Explicit MALI_AOT_DRIVER_SO pointing at the wrong DDK must fail fast unless override is enabled.
     {
-        const auto res = mali_oracle::resolve_driver_image(
+        const auto res = mali_bionic::oracle::resolve_driver_image(
             "exynos_r38p1_bifrost-starlte",
             "d740ab26",
             "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so",
@@ -186,7 +186,7 @@ void test_bundle_discovery_and_mismatch_rejection() {
 
     // Explicit override (allow_mismatch=true) permits loading even on Build-ID mismatch.
     {
-        const auto res = mali_oracle::resolve_driver_image(
+        const auto res = mali_bionic::oracle::resolve_driver_image(
             "exynos_r38p1_bifrost-starlte",
             "d740ab26",
             "ddk/libGLES_mali-exynos9810-exynose-r38p1-bifrost.so",
@@ -200,7 +200,7 @@ void test_bundle_discovery_and_mismatch_rejection() {
 
     // Co-located libc++_shared.so next to the executable must come before CWD paths.
     {
-        const auto lc = mali_oracle::build_libcpp_candidates(nullptr, {bundle_dir.string()});
+        const auto lc = mali_bionic::oracle::build_libcpp_candidates(nullptr, {bundle_dir.string()});
         assert(!lc.empty());
         assert(lc[0] == (bundle_dir / "libc++_shared.so").string());
     }
@@ -210,13 +210,13 @@ void test_bundle_discovery_and_mismatch_rejection() {
 }
 
 void test_crash_diagnostics() {
-    assert(mali_oracle::is_canonical_x64_addr(0x0000000400b37f54ULL));
-    assert(mali_oracle::is_canonical_x64_addr(0x00007ffeaf68bec0ULL));
-    assert(mali_oracle::is_canonical_x64_addr(0xffff800000000000ULL));
-    assert(!mali_oracle::is_canonical_x64_addr(0xf86a7902f8410733ULL));
+    assert(mali_bionic::oracle::is_canonical_x64_addr(0x0000000400b37f54ULL));
+    assert(mali_bionic::oracle::is_canonical_x64_addr(0x00007ffeaf68bec0ULL));
+    assert(mali_bionic::oracle::is_canonical_x64_addr(0xffff800000000000ULL));
+    assert(!mali_bionic::oracle::is_canonical_x64_addr(0xf86a7902f8410733ULL));
 
     // Exact register snapshot from the reported SIGBUS crash.
-    mali_oracle::X64CrashRegs regs{};
+    mali_bionic::oracle::X64CrashRegs regs{};
     regs.values[5]  = 0x00005d666578d240ULL; // RDI
     regs.values[6]  = 0xf86a7902f8410733ULL; // RBP (non-canonical!)
     regs.values[7]  = 0x00007ffeaf68bec0ULL; // RSP
@@ -224,7 +224,7 @@ void test_crash_diagnostics() {
     regs.values[12] = 0x0000000400b37f54ULL; // R12
 
     char buf[512];
-    mali_oracle::format_fault_diagnosis(
+    mali_bionic::oracle::format_fault_diagnosis(
         SIGBUS, SI_KERNEL, 0ULL, &regs,
         true, 0x400000000ULL, true, 0x500000000ULL,
         buf, sizeof(buf));
@@ -235,7 +235,7 @@ void test_crash_diagnostics() {
 
     // True null dereference (SIGSEGV, SEGV_MAPERR, addr=0x8) still reports low-address fault.
     regs.values[6] = 0x00007ffeaf68bec0ULL;
-    mali_oracle::format_fault_diagnosis(
+    mali_bionic::oracle::format_fault_diagnosis(
         SIGSEGV, SEGV_MAPERR, 0x8ULL, &regs,
         true, 0x400000000ULL, true, 0x500000000ULL,
         buf, sizeof(buf));

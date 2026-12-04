@@ -33,8 +33,8 @@
 
 namespace {
 
-using mali_kbase_stub::StubContext;
-using mali_kbase_stub::StubDeviceState;
+using mali_bionic::kbase_stub::StubContext;
+using mali_bionic::kbase_stub::StubDeviceState;
 
 bool stubTraceEnabled() {
     static int cached = -1;
@@ -45,7 +45,7 @@ bool stubTraceEnabled() {
 }
 
 void initSimulatedKernelStructs(StubContext &ctx) {
-    const auto &lay = mali_kbase_stub::kHuskyR54p1Layout;
+    const auto &lay = mali_bionic::kbase_stub::kHuskyR54p1Layout;
     if (ctx.sim_file && ctx.sim_kfile) {
         ctx.sim_kfile[lay.kfile_kbdev_slot] = reinterpret_cast<uintptr_t>(ctx.sim_kbdev);
         ctx.sim_kfile[lay.kfile_filp_slot] = reinterpret_cast<uintptr_t>(ctx.sim_file);
@@ -86,7 +86,7 @@ void initSimulatedKernelStructs(StubContext &ctx) {
         }
     }
     if (ctx.ko_cpu) {
-        lifted_kbase_cpu_init(ctx.ko_cpu, &ctx, mali_kbase_stub::stubKbaseShimHook);
+        lifted_kbase_cpu_init(ctx.ko_cpu, &ctx, mali_bionic::kbase_stub::stubKbaseShimHook);
     }
 }
 
@@ -108,8 +108,8 @@ int dispatchIoctlLocked(StubDeviceState &dev, int fd, unsigned long req, void *a
     }
     const bool trace = stubTraceEnabled();
     if (req == KBASE_IOCTL_CS_EVENT_SIGNAL) {
-        mali_kbase_stub::csfEngineDrainRunnableQueues(ctx, trace);
-        mali_kbase_stub::csfEnginePushEvent(ctx);
+        mali_bionic::kbase_stub::csfEngineDrainRunnableQueues(ctx, trace);
+        mali_bionic::kbase_stub::csfEnginePushEvent(ctx);
         return 0;
     }
     if (!arg) {
@@ -117,15 +117,15 @@ int dispatchIoctlLocked(StubDeviceState &dev, int fd, unsigned long req, void *a
         return -1;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_BIND) {
-        return mali_kbase_stub::csfEngineHandleBindIoctl(ctx, arg, trace);
+        return mali_bionic::kbase_stub::csfEngineHandleBindIoctl(ctx, arg, trace);
     }
     if (req == KBASE_IOCTL_KCPU_QUEUE_ENQUEUE) {
-        return mali_kbase_stub::csfEngineHandleKcpuEnqueueIoctl(ctx, arg, trace);
+        return mali_bionic::kbase_stub::csfEngineHandleKcpuEnqueueIoctl(ctx, arg, trace);
     }
     if (req == KBASE_IOCTL_CS_QUEUE_KICK) {
-        return mali_kbase_stub::csfEngineHandleKickIoctl(ctx, fd, arg, trace);
+        return mali_bionic::kbase_stub::csfEngineHandleKickIoctl(ctx, fd, arg, trace);
     }
-    return mali_kbase_stub::stubRouteIoctl(dev, ctx, fd, req, arg, trace);
+    return mali_bionic::kbase_stub::stubRouteIoctl(dev, ctx, fd, req, arg, trace);
 }
 
 } // namespace
@@ -142,8 +142,8 @@ int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int mode) {
         return -1;
     }
     std::lock_guard<std::mutex> lk(dev.mu);
-    const auto &lay = mali_kbase_stub::kHuskyR54p1Layout;
-    for (int i = 0; i < mali_kbase_stub::kStubMaxFds; ++i) {
+    const auto &lay = mali_bionic::kbase_stub::kHuskyR54p1Layout;
+    for (int i = 0; i < mali_bionic::kbase_stub::kStubMaxFds; ++i) {
         if (dev.ctxs[i].in_use) continue;
         StubContext &ctx = dev.ctxs[i];
         std::memset(&ctx, 0, sizeof(ctx));
@@ -170,9 +170,9 @@ int mali_kbase_stub_rt_open(const char *path, int flags, unsigned int mode) {
         initSimulatedKernelStructs(ctx);
         if (stubTraceEnabled()) {
             std::fprintf(stderr, "[kbase_emu_stub] open(\"%s\") -> fd=%d\n",
-                         path, mali_kbase_stub::kStubFdBase + i);
+                         path, mali_bionic::kbase_stub::kStubFdBase + i);
         }
-        return mali_kbase_stub::kStubFdBase + i;
+        return mali_bionic::kbase_stub::kStubFdBase + i;
     }
     errno = EMFILE;
     return -1;
@@ -217,7 +217,7 @@ void *mali_kbase_stub_rt_mmap(void *addr, size_t len, int prot, int flags, int f
     }
     size_t sz = len ? len : 4096U;
     void *ptr = ::mmap(nullptr, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (ptr != MAP_FAILED && ctx->mapping_count < mali_kbase_stub::kStubMaxMappings) {
+    if (ptr != MAP_FAILED && ctx->mapping_count < mali_bionic::kbase_stub::kStubMaxMappings) {
         ctx->mappings[ctx->mapping_count++] = {static_cast<uint64_t>(off), ptr, sz};
     }
     return ptr;
@@ -229,7 +229,7 @@ int mali_kbase_stub_rt_munmap(void *addr, size_t len) {
     size_t unmap_len = len ? len : 4096U;
     {
         std::lock_guard<std::mutex> lk(dev.mu);
-        for (int i = 0; i < mali_kbase_stub::kStubMaxFds; ++i) {
+        for (int i = 0; i < mali_bionic::kbase_stub::kStubMaxFds; ++i) {
             if (!dev.ctxs[i].in_use) continue;
             for (uint32_t m = 0; m < dev.ctxs[i].mapping_count; ++m) {
                 if (dev.ctxs[i].mappings[m].host_ptr == addr) {
@@ -262,8 +262,8 @@ int mali_kbase_stub_rt_poll(void *fds_ptr, unsigned long nfds, int timeout_ms) {
                 local_fds[i].revents = 0;
                 StubContext *ctx = dev.lookupCtxLocked(guest_fds[i].fd);
                 if (ctx) {
-                    mali_kbase_stub::csfEngineDrainRunnableQueues(ctx, trace);
-                    if (mali_kbase_stub::csfEngineCtxHasBlockedQueue(ctx)) any_blocked = true;
+                    mali_bionic::kbase_stub::csfEngineDrainRunnableQueues(ctx, trace);
+                    if (mali_bionic::kbase_stub::csfEngineCtxHasBlockedQueue(ctx)) any_blocked = true;
                     local_fds[i].fd = (ctx->event_pipe[0] >= 0) ? ctx->event_pipe[0] : -1;
                 }
             }
@@ -297,7 +297,7 @@ int64_t mali_kbase_stub_rt_read(int fd, void *buf, size_t count) {
     if (!buf || count == 0) return 0;
     if (pipe_fd < 0) { errno = EAGAIN; return -1; }
     ssize_t n = ::read(pipe_fd, buf, count);
-    if (n > 0) mali_kbase_stub::csfEngineRecordEventRead();
+    if (n > 0) mali_bionic::kbase_stub::csfEngineRecordEventRead();
     return static_cast<int64_t>(n);
 }
 
@@ -335,16 +335,16 @@ void mali_kbase_stub_rt_get_stats(MaliKbaseBackendStats *out_stats) {
     out_stats->munmap_calls = dev.munmap_calls.load(std::memory_order_relaxed);
     out_stats->csf_queues_registered = dev.csf_queues.load(std::memory_order_relaxed);
     out_stats->csf_queue_groups_created = dev.csf_groups.load(std::memory_order_relaxed);
-    out_stats->csf_queue_kicks = mali_kbase_stub::csfEngineGetKickCount();
-    out_stats->dmabuf_alloc_calls = mali_kbase_stub::dmabufSyncGetAllocCount();
-    out_stats->sync_wait_calls = mali_kbase_stub::dmabufSyncGetWaitCount();
+    out_stats->csf_queue_kicks = mali_bionic::kbase_stub::csfEngineGetKickCount();
+    out_stats->dmabuf_alloc_calls = mali_bionic::kbase_stub::dmabufSyncGetAllocCount();
+    out_stats->sync_wait_calls = mali_bionic::kbase_stub::dmabufSyncGetWaitCount();
 }
 
 void mali_kbase_stub_rt_reset_stats(void) {
     StubDeviceState::global().resetStats();
-    mali_kbase_stub::dmabufSyncResetStats();
-    mali_kbase_stub::csfEngineResetStats();
-    mali_kbase_stub::stubIoctlRouterResetStats();
+    mali_bionic::kbase_stub::dmabufSyncResetStats();
+    mali_bionic::kbase_stub::csfEngineResetStats();
+    mali_bionic::kbase_stub::stubIoctlRouterResetStats();
 }
 
 void mali_kbase_stub_rt_get_ko_abi_stats(uint32_t *out_abi_version,
@@ -357,7 +357,7 @@ void mali_kbase_stub_rt_get_ko_abi_stats(uint32_t *out_abi_version,
     if (out_validations) *out_validations = dev.ko_tier1_validations.load(std::memory_order_relaxed);
     if (out_rejections) *out_rejections = dev.ko_tier1_rejections.load(std::memory_order_relaxed);
     if (out_heap_resets) *out_heap_resets = dev.ko_heap_resets.load(std::memory_order_relaxed);
-    if (out_has_lifted_ko) *out_has_lifted_ko = mali_kbase_stub::stubHasLiftedKo() ? 1U : 0U;
+    if (out_has_lifted_ko) *out_has_lifted_ko = mali_bionic::kbase_stub::stubHasLiftedKo() ? 1U : 0U;
 }
 
 void mali_kbase_stub_rt_get_csf_group_create_stats(uint64_t *out_lifted_ok,

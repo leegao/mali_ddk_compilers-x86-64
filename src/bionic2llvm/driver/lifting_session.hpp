@@ -15,6 +15,10 @@
 #include "lifting/lifter_config.hpp"
 #include "lifting/lifter_plugin.hpp"
 
+namespace llvm {
+class Module;
+} // namespace llvm
+
 namespace mali_bionic::lifter {
 
 // Single source of truth for lifting AArch64 functions into lowered LLVM IR
@@ -42,9 +46,9 @@ public:
         int* out_total_instructions = nullptr,
         bool retain_llvm_body = false) const;
 
-    // Runs the canonical LLVM C-API + NewPM lowering and x86-64 object codegen
-    // pipeline on an LLVMModuleRef (passed as void* to keep this header LLVM-free).
-    int lowerAndEmitModule(void* llvm_module_ref,
+    // Runs the canonical LLVM NewPM lowering and x86-64 object codegen
+    // pipeline on an llvm::Module (forward-declared to keep this header LLVM-free).
+    int lowerAndEmitModule(llvm::Module& llvm_module,
                            const char* out_path,
                            bool emit_llvm,
                            bool run_o2,

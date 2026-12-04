@@ -3,9 +3,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#include "../../src/ddk_compiler/ddk_profile.h"
+#include "../../src/ddk_compiler/ddk_profile.hpp"
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 // Exported cmpbe_v2_* entry-point RVAs (reference)
 static constexpr uint64_t kExportRva_exynos_r38p1_bifrost_starlte_cmpbe_v2_compile_single_shader = 0x01a73530ULL;
@@ -132,4 +132,4 @@ static const DdkPassHookSpec kPassHooks_exynos_r38p1_bifrost_starlte[] = {
 };
 static constexpr size_t kPassHooks_exynos_r38p1_bifrost_starlte_Count = sizeof(kPassHooks_exynos_r38p1_bifrost_starlte) / sizeof(kPassHooks_exynos_r38p1_bifrost_starlte[0]);
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

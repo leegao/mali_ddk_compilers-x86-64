@@ -3,7 +3,7 @@
 
 #include "lifting/aarch64_ir_lifter.hpp"
 #include "lifting/foreign_function_registry.hpp"
-#include "mali_kbase_plugins/ko_lifter_plugin.h"
+#include "mali_kbase_plugins/ko_lifter_plugin.hpp"
 #include "llvm_backend.hpp"
 #include "ir/lifted_ir.hpp"
 #include "lowering/passes.hpp"

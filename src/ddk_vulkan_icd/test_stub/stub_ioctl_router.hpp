@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 using LiftedKoFn = int64_t (*)(LiftedKbaseCPU *);
 using KoInvokeFn = int64_t (*)(LiftedKbaseCPU *cpu, LiftedKoFn fn,
@@ -40,6 +40,6 @@ uint64_t stubIoctlRouterGetLiftedOk();
 uint64_t stubIoctlRouterGetFallbacks();
 void stubIoctlRouterResetStats();
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub
 
 extern "C" void mali_kbase_stub_set_strict_mode(int enabled);

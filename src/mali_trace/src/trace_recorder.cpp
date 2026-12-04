@@ -1,4 +1,4 @@
-#include "trace_recorder.h"
+#include "trace_recorder.hpp"
 
 #include <cstring>
 #include <ctime>
@@ -9,7 +9,7 @@
 #include <x86intrin.h>
 #endif
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 namespace {
 
@@ -446,20 +446,20 @@ void TraceRecorder::unwind_all() {
     }
 }
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace
 
 extern "C" {
 
 void mali_trace_on_fn_enter(uint64_t fn_va, uint64_t arg0, uint64_t arg1) {
-    mali_trace::TraceRecorder::instance().on_fn_enter(fn_va, arg0, arg1);
+    mali_bionic::trace::TraceRecorder::instance().on_fn_enter(fn_va, arg0, arg1);
 }
 
 void mali_trace_on_fn_exit(uint64_t fn_va) {
-    mali_trace::TraceRecorder::instance().on_fn_exit(fn_va);
+    mali_bionic::trace::TraceRecorder::instance().on_fn_exit(fn_va);
 }
 
 void mali_trace_mark_jit_rva(uint32_t rva) {
-    mali_trace::TraceRecorder::instance().mark_rva_jit_compiled(rva);
+    mali_bionic::trace::TraceRecorder::instance().mark_rva_jit_compiled(rva);
 }
 
 } // extern "C"

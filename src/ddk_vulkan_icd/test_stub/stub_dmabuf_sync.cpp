@@ -16,7 +16,7 @@ std::atomic<uint64_t> g_sync_waits{0};
 
 } // namespace
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 uint64_t dmabufSyncGetAllocCount() {
     return g_dmabuf_allocs.load(std::memory_order_relaxed);
@@ -31,7 +31,7 @@ void dmabufSyncResetStats() {
     g_sync_waits.store(0, std::memory_order_relaxed);
 }
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub
 
 extern "C" uint64_t mali_kbase_stub_rt_dmabuf_create(void) {
     return g_dmabuf_next_alloc.fetch_add(1ULL, std::memory_order_relaxed);

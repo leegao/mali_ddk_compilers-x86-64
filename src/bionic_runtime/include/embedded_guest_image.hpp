@@ -31,7 +31,7 @@ extern const uint64_t mali_embedded_libcpp_so_uncompressed_size  __attribute__((
 extern const uint32_t mali_embedded_libcpp_so_flags              __attribute__((weak));
 }
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 constexpr uint32_t kEmbeddedFlagTextStripped = 1U << 0;
 
@@ -172,4 +172,4 @@ inline int materialize_elf_to_memfd(const std::vector<uint8_t>& elf,
 #endif
 }
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

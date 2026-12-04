@@ -91,7 +91,7 @@ bool MaliIcdImageMapper::loadAndRelocate(const char *so_path, uint64_t fixed_bas
     return loadAndRelocateFromElfBuffer(std::move(buf), so_path, fixed_base, map_size);
 }
 
-bool MaliIcdImageMapper::loadAndRelocateFromEmbedded(const mali_oracle::EmbeddedImageView &view,
+bool MaliIcdImageMapper::loadAndRelocateFromEmbedded(const mali_bionic::oracle::EmbeddedImageView &view,
                                                      const char *source_label,
                                                      const char *expected_build_id_short,
                                                      bool allow_mismatch,
@@ -101,14 +101,14 @@ bool MaliIcdImageMapper::loadAndRelocateFromEmbedded(const mali_oracle::Embedded
                                                      std::string *err_out) {
     std::vector<uint8_t> buf;
     std::string derr;
-    if (!mali_oracle::decompress_embedded_image(view, buf, &derr)) {
+    if (!mali_bionic::oracle::decompress_embedded_image(view, buf, &derr)) {
         if (err_out) *err_out = std::string("failed to decompress embedded ") + source_label + ": " + derr;
         return false;
     }
     std::string actual_bid;
-    mali_oracle::parse_elf_gnu_build_id(buf.data(), buf.size(), actual_bid);
+    mali_bionic::oracle::parse_elf_gnu_build_id(buf.data(), buf.size(), actual_bid);
     if (expected_build_id_short && expected_build_id_short[0] && !allow_mismatch &&
-        !mali_oracle::build_id_matches(actual_bid, expected_build_id_short)) {
+        !mali_bionic::oracle::build_id_matches(actual_bid, expected_build_id_short)) {
         if (err_out) {
             *err_out = std::string("embedded ") + source_label + " Build-ID mismatch: got '" +
                        (actual_bid.empty() ? "<none>" : actual_bid) + "', expected prefix '" +
@@ -125,7 +125,7 @@ bool MaliIcdImageMapper::loadAndRelocateFromEmbedded(const mali_oracle::Embedded
         }
         std::string memfd_path;
         std::string merr;
-        embedded_memfd = mali_oracle::materialize_elf_to_memfd(buf, source_label, memfd_path, &merr);
+        embedded_memfd = mali_bionic::oracle::materialize_elf_to_memfd(buf, source_label, memfd_path, &merr);
         if (embedded_memfd >= 0) {
             effective_path = memfd_path;
         } else {
@@ -151,7 +151,7 @@ bool MaliIcdImageMapper::loadAndRelocateFromElfBuffer(std::vector<uint8_t> &&elf
     image_size = map_size;
     elf = std::move(elf_buf);
     if (elf.size() < 0x1000 || elf[0] != 0x7f || elf[4] != 2) return false;
-    mali_oracle::parse_elf_gnu_build_id(elf.data(), elf.size(), build_id_hex);
+    mali_bionic::oracle::parse_elf_gnu_build_id(elf.data(), elf.size(), build_id_hex);
 
     for (size_t i = 0; i + 16 < elf.size(); ++i) {
         if (elf[i] == 'r' && elf[i + 1] >= '0' && elf[i + 1] <= '9') {

@@ -3,9 +3,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#include "../ddk_profile.h"
+#include "../ddk_profile.hpp"
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 // Exported cmpbe_v2_* entry-point RVAs (reference)
 static constexpr uint64_t kExportRva_mtk_r44p1_lava_cmpbe_v2_compile_single_shader = 0x01aa51a0ULL;
@@ -118,4 +118,4 @@ static const DdkPassHookSpec kPassHooks_mtk_r44p1_lava[] = {
 };
 static constexpr size_t kPassHooks_mtk_r44p1_lava_Count = sizeof(kPassHooks_mtk_r44p1_lava) / sizeof(kPassHooks_mtk_r44p1_lava[0]);
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

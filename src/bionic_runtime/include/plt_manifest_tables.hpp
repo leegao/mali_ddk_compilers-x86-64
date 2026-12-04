@@ -63,7 +63,7 @@ extern "C" {
 }
 #endif
 
-namespace mali_bionic_manifest {
+namespace mali_bionic::manifest {
 
 #if defined(MALI_PLT_MANIFEST_ENABLE_AOT) && MALI_PLT_MANIFEST_ENABLE_AOT
 inline constexpr size_t kAotPltCount = MALI_PLT_TABLE_COUNT;
@@ -101,4 +101,4 @@ inline constexpr size_t kLibcppPltCount = 0;
 inline const char *const kLibcppPltNames[1] = {nullptr};
 #endif
 
-} // namespace mali_bionic_manifest
+} // namespace mali_bionic::manifest

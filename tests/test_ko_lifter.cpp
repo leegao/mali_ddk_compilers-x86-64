@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "mali_kbase_plugins/elf_ko_loader.h"
+#include "mali_kbase_plugins/elf_ko_loader.hpp"
 #include "lifting/foreign_function_registry.hpp"
 #include "mali_kbase_plugins/ko_lifter.hpp"
-#include "mali_kbase_plugins/ko_lifter_plugin.h"
+#include "mali_kbase_plugins/ko_lifter_plugin.hpp"
 #include "lifted_kbase_cpu.h"
 static_assert(sizeof(((LiftedKbaseCPU*)nullptr)->ko.dummy_global_page) >= 4096,
               "dummy_global_page must be >= 4 KiB");

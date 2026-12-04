@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 /// Guest virtual address base of libGLES_mali.so in panthor_r54p3_oracle.
 static constexpr uint64_t kMaliImageBase = mali_bionic::mem::kGuestDriverBase;
@@ -130,4 +130,4 @@ struct TraceConfig {
     uint64_t hysteresis_max_median_ns = 2000; // 2 us
 };
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace

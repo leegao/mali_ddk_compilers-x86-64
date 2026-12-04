@@ -12,6 +12,7 @@
 #include "lowering/bionic_llvm_passes.hpp"
 
 #include <llvm-c/Core.h>
+#include <llvm/IR/Module.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
 
@@ -57,7 +58,7 @@ entry:
     LLVMModuleRef mod = nullptr;
     char* err = nullptr;
     H5_CHECK(LLVMParseIRInContext(ctx, mem, &mod, &err) == 0);
-    int upgraded = mali_bionic::runGuestStackAlignmentNewPMPass(mod);
+    int upgraded = mali_bionic::runGuestStackAlignmentNewPMPass(*llvm::unwrap(mod));
     H5_CHECK(upgraded == 2);
 
     char* printed = LLVMPrintModuleToString(mod);
@@ -148,7 +149,7 @@ void testDirectVsTextLoweringEquivalence() {
         H5_CHECK(LLVMCreateMemoryBufferWithContentsOfFile(disk_ll.c_str(), &mb, &err) == 0);
         LLVMModuleRef lmod = nullptr;
         H5_CHECK(LLVMParseIRInContext(ctx, mb, &lmod, &err) == 0);
-        H5_CHECK(session.lowerAndEmitModule(lmod, out_p.c_str(), emit_ll, true, nullptr, true) == 0);
+        H5_CHECK(session.lowerAndEmitModule(*llvm::unwrap(lmod), out_p.c_str(), emit_ll, true, nullptr, true) == 0);
         LLVMDisposeModule(lmod);
         LLVMContextDispose(ctx);
     };

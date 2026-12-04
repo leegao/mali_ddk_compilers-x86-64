@@ -10,13 +10,13 @@
 #ifndef CMPBE_CHUNKS_VERSION
 #define CMPBE_CHUNKS_VERSION 54
 #endif
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 #include "cmpbe_chunks.h"
-#include "r54p3_pass_hooks.h"
-#include "trace/trace_recorder.h"
+#include "r54p3_pass_hooks.hpp"
+#include "trace/trace_recorder.hpp"
 #include "generated/mali_aot_forwarders_autogen.h"
 #include "generated/r54p3_debug_symbols.h"
-#include "trace/trace_classifier.h"
+#include "trace/trace_classifier.hpp"
 #include "aot_so_profiler.hpp"
 
 #include <csetjmp>
@@ -139,7 +139,7 @@ int host_dispatch_compile_and_deserialize_ex(
     uint64_t out_error_logs = 0;
     uint64_t out_results = 0;
 
-    const auto& stk_prof = mali_oracle::get_ddk_profile();
+    const auto& stk_prof = mali_bionic::oracle::get_ddk_profile();
     cpu->sp -= 0x40;
     *reinterpret_cast<uint64_t*>(cpu->sp + 0x00) = reinterpret_cast<uint64_t>(&out_error_logs);
     *reinterpret_cast<uint64_t*>(cpu->sp + 0x08) = 0;
@@ -159,13 +159,13 @@ int host_dispatch_compile_and_deserialize_ex(
 
     sigjmp_buf stop_env;
     if (sigsetjmp(stop_env, 1) != 0) {
-        r54p3_oracle::set_stop_at_jmp_buf(nullptr);
-        mali_trace::TraceRecorder::instance().unwind_all();
+        mali_bionic::r54p3::set_stop_at_jmp_buf(nullptr);
+        mali_bionic::trace::TraceRecorder::instance().unwind_all();
         return 0;
     }
-    r54p3_oracle::set_stop_at_jmp_buf(&stop_env);
+    mali_bionic::r54p3::set_stop_at_jmp_buf(&stop_env);
     aot_cmpbe_v2_compile_multiple_shaders(cpu);
-    r54p3_oracle::set_stop_at_jmp_buf(nullptr);
+    mali_bionic::r54p3::set_stop_at_jmp_buf(nullptr);
 
     if (cpu->x[0] != 0 || !out_results) {
         if (out_results) {
@@ -178,7 +178,7 @@ int host_dispatch_compile_and_deserialize_ex(
     }
 
     if (mbs2_out) {
-        const auto& prof = mali_oracle::get_ddk_profile();
+        const auto& prof = mali_bionic::oracle::get_ddk_profile();
         uint64_t mbs2_ptr = *reinterpret_cast<const uint64_t*>(out_results + 0x10);
         uint32_t mbs2_len = *reinterpret_cast<const uint32_t*>(out_results + 0x18);
         if (mbs2_ptr && mbs2_len &&
@@ -235,7 +235,7 @@ int host_dispatch_compile_and_deserialize(
     uint64_t* c_str_out,
     const cmpbe_chunk_MBS2** mbs2_out)
 {
-    const auto& prof = mali_oracle::get_ddk_profile();
+    const auto& prof = mali_bionic::oracle::get_ddk_profile();
     uint32_t gpu_id = *reinterpret_cast<const uint32_t*>(ctx + prof.ctx_gpu_id_offset);
     if (gpu_id == 0) gpu_id = prof.default_gpu_id;
     return host_dispatch_compile_and_deserialize_ex(

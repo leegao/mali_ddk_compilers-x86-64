@@ -1,4 +1,4 @@
-#include "ddk_profile.h"
+#include "ddk_profile.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -18,7 +18,7 @@ void check(bool cond, const char* msg) {
 } // namespace
 
 int main() {
-    const mali_oracle::MaliDdkProfile& prof = mali_oracle::get_ddk_profile();
+    const mali_bionic::oracle::MaliDdkProfile& prof = mali_bionic::oracle::get_ddk_profile();
 
     check(prof.ddk_tag != nullptr && prof.ddk_tag[0] != '\0', "ddk_tag is non-empty");
     check(prof.build_id_short != nullptr && std::strlen(prof.build_id_short) == 8,
@@ -28,7 +28,7 @@ int main() {
     check(prof.default_so_path != nullptr && prof.default_so_path[0] != '\0', "default_so_path is non-empty");
     check(prof.image_base == 0x400000000ULL, "image_base is 0x400000000");
     check(prof.default_gpu_id != 0U, "default_gpu_id is non-zero");
-    check(mali_oracle::kSynthCtxMallocVA != mali_oracle::kSynthCtxFreeVA,
+    check(mali_bionic::oracle::kSynthCtxMallocVA != mali_bionic::oracle::kSynthCtxFreeVA,
           "synthetic malloc and free VAs are distinct");
     check(prof.aot_seeds_path != nullptr && prof.aot_seeds_path[0] != '\0', "aot_seeds_path is set");
     check(prof.unhandled_jit_path != nullptr && prof.unhandled_jit_path[0] != '\0', "unhandled_jit_path is set");

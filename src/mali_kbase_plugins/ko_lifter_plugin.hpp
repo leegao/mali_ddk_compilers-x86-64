@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "mali_kbase_plugins/elf_ko_loader.h"
+#include "mali_kbase_plugins/elf_ko_loader.hpp"
 #include "lifting/foreign_function_registry.hpp"
 #include "lifting/lifter_plugin.hpp"
 

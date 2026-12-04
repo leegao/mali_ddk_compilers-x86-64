@@ -2,7 +2,7 @@
 """
 Auto-generator for ARM64 AAPCS64 <-> x86-64 System V ABI Vulkan Entrypoint Thunks.
 Reads Vulkan entrypoint prototypes and emits zero-boilerplate invocations via
-`mali_aapcs64::invokeLiftedAapcs64<Ret>(aot_vk*, t_cpu, t_stack, sizeof(t_stack), tls_base, args...)`.
+`mali_bionic::aapcs64::invokeLiftedAapcs64<Ret>(aot_vk*, t_cpu, t_stack, sizeof(t_stack), tls_base, args...)`.
 """
 
 VULKAN_LIFTED_THUNK_SPECS = [

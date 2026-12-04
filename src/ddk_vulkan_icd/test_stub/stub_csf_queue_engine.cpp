@@ -31,7 +31,7 @@ std::atomic<void *> g_gpu_run_hook_ud{nullptr};
 
 } // namespace
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 void csfEngineAccumulateStats(const MaliCsfExecStats *s) {
     if (!s) return;
@@ -474,7 +474,7 @@ int csfEngineHandleKickIoctl(StubContext *ctx, int fd, void *arg, bool trace_ena
     return 0;
 }
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub
 
 extern "C" void mali_kbase_stub_rt_set_gpu_run_hook(MaliCsfGpuRunHookFn fn, void *user_data) {
     g_gpu_run_hook_ud.store(user_data, std::memory_order_release);

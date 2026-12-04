@@ -1,11 +1,11 @@
 #pragma once
 
-#include "trace_model.h"
-#include "trace_types.h"
+#include "trace_model.hpp"
+#include "trace_types.hpp"
 
 #include <string>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 /// Emit View 1 (Perfetto native binary protobuf TracePacket stream) to a byte buffer.
 std::string emit_perfetto_protobuf(const CompilerTrace& trace);
@@ -29,4 +29,4 @@ std::string emit_graphviz_dot(const CompilerTrace& trace, size_t max_nodes = 150
 /// Returns true if all requested files were written successfully.
 bool emit_configured_views(const CompilerTrace& trace, const TraceConfig& cfg, std::string* err_out = nullptr);
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace

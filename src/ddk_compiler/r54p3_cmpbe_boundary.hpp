@@ -7,9 +7,9 @@
 #include <cstddef>
 #include <cstring>
 #include <vector>
-#include "valhall_spirv_lifter.h"
+#include "valhall_spirv_lifter.hpp"
 
-namespace mali_r54p3 {
+namespace mali_bionic::r54p3 {
 namespace cmpbe {
 
 enum CmpbeOptionId : uint32_t {
@@ -281,4 +281,4 @@ inline CmpbeStatus cmpbe_v2_compile_single_shader(
 }
 
 } // namespace cmpbe
-} // namespace mali_r54p3
+} // namespace mali_bionic::r54p3

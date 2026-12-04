@@ -528,14 +528,14 @@ private:
 
 } // namespace
 
-int runAArch64OptimizationPasses(LLVMModuleRef MRef,
+int runAArch64OptimizationPasses(llvm::Module &M_obj,
                                  const AArch64OptPassConfig &cfg,
                                  AArch64OptPassStats &stats) {
     const LifterConfig env_cfg = LifterConfig::fromEnvironment();
-    if (!MRef || env_cfg.disable_opt_passes)
+    if (env_cfg.disable_opt_passes)
         return 0;
 
-    Module *M = unwrap(MRef);
+    Module *M = &M_obj;
     const bool run_nzcv = cfg.enable_nzcv_fusion && !env_cfg.disable_nzcv_fusion;
     const bool run_lr = cfg.enable_lr_elision && !env_cfg.disable_lr_elision;
     const bool run_tail = cfg.enable_tail_call_devirt && !env_cfg.disable_tail_call;

@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-#include "ddk_vulkan_icd_plugin.h"
+#include "ddk_vulkan_icd_plugin.hpp"
 #include "mali_icd_sidecar.hpp"
 #include "runtime_config.hpp"
 #include "guest_image_bootstrap.hpp"
@@ -2150,7 +2150,7 @@ static void test_v50_jit_plugin_name_propagation() {
 
 
 static void test_v53_stub_device_state_multi_instance() {
-    using namespace mali_kbase_stub;
+    using namespace mali_bionic::kbase_stub;
 
     const uint64_t global_opens_before = StubDeviceState::global().open_calls.load(std::memory_order_relaxed);
     const uint64_t global_ioctls_before = StubDeviceState::global().ioctl_calls.load(std::memory_order_relaxed);

@@ -1,10 +1,10 @@
 #include "guest_memory_map.h"
-#include "../ddk_profile.h"
+#include "../ddk_profile.hpp"
 #include "pass_hooks_mtk-r54p1-X6871.inc"
 
 #include <cstddef>
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 const MaliDdkProfile& get_ddk_profile() {
     static const MaliDdkProfile kProfile = {
@@ -39,4 +39,4 @@ const MaliDdkProfile& get_ddk_profile() {
     return kProfile;
 }
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

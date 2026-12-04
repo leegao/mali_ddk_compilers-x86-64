@@ -1,5 +1,5 @@
 #pragma once
-// valhall_spirv_lifter.h
+// valhall_spirv_lifter.hpp
 // Valhall (v9/v10/v11) 64-bit ISA & Bifrost (v7) 128-bit Clause ISA Disassembler
 // and SPIR-V 1.3 Translator (Compute, Vertex, and Fragment Pipelines)
 #include "mali_kbase_uapi.h"

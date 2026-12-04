@@ -43,8 +43,8 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
     int n = backtrace(bt, 32);
     const int si_code = si ? si->si_code : 0;
     std::fprintf(stderr, "CRASH sig=%d (%s) si_code=%d (%s) addr=%p\n",
-                 sig, mali_oracle::crash_signal_name(sig),
-                 si_code, mali_oracle::crash_si_code_name(sig, si_code),
+                 sig, mali_bionic::oracle::crash_signal_name(sig),
+                 si_code, mali_bionic::oracle::crash_si_code_name(sig, si_code),
                  si ? si->si_addr : nullptr);
     std::fprintf(stderr, "[DRIVER] tag=%s loaded=%s build_id=%s expected_build_id=%s\n",
                  g_crash_ctx.ddk_tag[0] ? g_crash_ctx.ddk_tag : "<none>",
@@ -52,8 +52,8 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
                  g_crash_ctx.build_id[0] ? g_crash_ctx.build_id : "<none>",
                  g_crash_ctx.expected_build_id[0] ? g_crash_ctx.expected_build_id : "<any>");
 
-    mali_oracle::X64CrashRegs crash_regs{};
-    const mali_oracle::X64CrashRegs* regs_ptr = nullptr;
+    mali_bionic::oracle::X64CrashRegs crash_regs{};
+    const mali_bionic::oracle::X64CrashRegs* regs_ptr = nullptr;
     if (ucv) {
         auto* uc = reinterpret_cast<ucontext_t*>(ucv);
         auto* g = uc->uc_mcontext.gregs;
@@ -95,7 +95,7 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
     const uint64_t img_base = g_crash_ctx.image_base ? g_crash_ctx.image_base : mali_bionic::mem::kGuestDriverBase;
     const uint64_t libcpp_base = g_crash_ctx.libcpp_base ? g_crash_ctx.libcpp_base : mali_bionic::mem::kGuestLibcppBase;
     char diag_buf[512];
-    mali_oracle::format_fault_diagnosis(
+    mali_bionic::oracle::format_fault_diagnosis(
         sig, si_code, fault_addr, regs_ptr,
         g_crash_ctx.image_mapped != 0, img_base,
         g_crash_ctx.libcpp_mapped != 0, libcpp_base,
@@ -107,7 +107,7 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
     if (ucv) {
         auto* uc = reinterpret_cast<ucontext_t*>(ucv);
         void* rip_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]));
-        auto loc = aot_debug_line::resolve_host_pc(rip_ptr);
+        auto loc = mali_bionic::debug_line::resolve_host_pc(rip_ptr);
         if (loc.found) {
             if (loc.is_guest_rva) {
                 std::fprintf(stderr, "[GUEST_LOC] RIP=%p -> %s guest_rva=0x%08llx (va=0x%llx)\n",
@@ -127,7 +127,7 @@ void unifiedCrashSignalHandler(int sig, siginfo_t* si, void* ucv) {
 
     char** syms = backtrace_symbols(bt, n);
     for (int i = 0; i < n; ++i) {
-        auto loc = aot_debug_line::resolve_host_pc(bt[i]);
+        auto loc = mali_bionic::debug_line::resolve_host_pc(bt[i]);
         const char* sym = (syms && syms[i]) ? syms[i] : "<unknown>";
         if (loc.found && loc.is_guest_rva) {
             std::fprintf(stderr, "  #%d %s [guest_rva=0x%08llx]\n",

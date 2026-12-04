@@ -1,4 +1,4 @@
-#include "trace_emitters.h"
+#include "trace_emitters.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 namespace {
 
@@ -834,4 +834,4 @@ bool emit_configured_views(const CompilerTrace& trace, const TraceConfig& cfg, s
     return true;
 }
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace

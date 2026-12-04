@@ -1,13 +1,13 @@
 #pragma once
 
-#include "trace_types.h"
+#include "trace_types.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 /// Compact metadata cached per symbol RVA inside the O(1) classifier hash table.
 struct ClassifiedSymbol {
@@ -64,7 +64,7 @@ private:
     size_t count_ = 0;
 };
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace
 
 using MaliTraceDebugSymbolLookupFn = const char* (*)(uint64_t fn_va);
 using MaliTraceSymbolVisitorFn = void (*)(uint32_t rva, const char* name, void* user);

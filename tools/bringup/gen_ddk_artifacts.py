@@ -74,9 +74,9 @@ def generate_inc(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag: str) -> str
         "#pragma once",
         "#include <cstddef>",
         "#include <cstdint>",
-        '#include "../../src/ddk_compiler/ddk_profile.h"',
+        '#include "../../src/ddk_compiler/ddk_profile.hpp"',
         "",
-        "namespace mali_oracle {",
+        "namespace mali_bionic::oracle {",
         "",
         "// Exported cmpbe_v2_* entry-point RVAs (reference)",
     ]
@@ -125,7 +125,7 @@ def generate_inc(info: Dict[str, Any], rec: Dict[str, Any], ddk_tag: str) -> str
         "};",
         f"static constexpr size_t kPassHooks_{ddk_tag}_Count = sizeof(kPassHooks_{ddk_tag}) / sizeof(kPassHooks_{ddk_tag}[0]);",
         "",
-        "} // namespace mali_oracle",
+        "} // namespace mali_bionic::oracle",
         "",
     ]
     return "\n".join(lines)
@@ -192,13 +192,13 @@ def generate_profile_cpp(info: Dict[str, Any], ddk_tag: str, default_so_rel: str
         default_gpu_id = 0x110001 if is_jm else 0x1c0000
     enable_5th_gen = "false" if is_jm else "true"
 
-    inc_prof = "../../src/ddk_compiler/ddk_profile.h" if runtime == "bifrost" else "../ddk_profile.h"
+    inc_prof = "../../src/ddk_compiler/ddk_profile.hpp" if runtime == "bifrost" else "../ddk_profile.hpp"
     return f"""#include "{inc_prof}"
 #include "pass_hooks_{ddk_tag}.inc"
 
 #include <cstddef>
 
-namespace mali_oracle {{
+namespace mali_bionic::oracle {{
 
 const MaliDdkProfile& get_ddk_profile() {{
     static const MaliDdkProfile kProfile = {{
@@ -233,7 +233,7 @@ const MaliDdkProfile& get_ddk_profile() {{
     return kProfile;
 }}
 
-}} // namespace mali_oracle
+}} // namespace mali_bionic::oracle
 """
 
 

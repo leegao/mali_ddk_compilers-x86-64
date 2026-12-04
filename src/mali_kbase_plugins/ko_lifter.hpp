@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-#include "mali_kbase_plugins/elf_ko_loader.h"
+#include "mali_kbase_plugins/elf_ko_loader.hpp"
 
 namespace mali_bionic::ko_lifter {
 

@@ -1,16 +1,16 @@
 #include "aot_so_profiler.hpp"
 
-namespace aot_so_prof_detail {
+namespace mali_bionic::so_prof_detail {
 static std::atomic<AotSoSymbolResolverFn> g_symbol_resolver{nullptr};
-} // namespace aot_so_prof_detail
+} // namespace mali_bionic::so_prof_detail
 
 extern "C" void aot_so_profiler_set_symbol_resolver(AotSoSymbolResolverFn fn) {
-    aot_so_prof_detail::g_symbol_resolver.store(fn, std::memory_order_release);
+    mali_bionic::so_prof_detail::g_symbol_resolver.store(fn, std::memory_order_release);
 }
 
 static inline const char* aot_so_resolve_debug_name(uint64_t fn_va, const char* fn_name) {
     if (!fn_name || std::strncmp(fn_name, "sub_", 4) == 0) {
-        if (auto resolver = aot_so_prof_detail::g_symbol_resolver.load(std::memory_order_acquire)) {
+        if (auto resolver = mali_bionic::so_prof_detail::g_symbol_resolver.load(std::memory_order_acquire)) {
             const char* sym = resolver(fn_va);
             if (sym && sym[0] != '\0') return sym;
         }
@@ -18,7 +18,7 @@ static inline const char* aot_so_resolve_debug_name(uint64_t fn_va, const char* 
     return fn_name ? fn_name : "<sub_unknown>";
 }
 
-namespace aot_so_prof_detail {
+namespace mali_bionic::so_prof_detail {
 
 using RawAotCpuPrefix = AOTCPUState;
 
@@ -160,10 +160,10 @@ static inline bool is_std_trace_suppressed(const char* fn_name) {
     return false;
 }
 
-} // namespace aot_so_prof_detail
+} // namespace mali_bionic::so_prof_detail
 
 __attribute__((constructor)) static void aot_so_profiler_ctor(void) {
-    aot_so_prof_detail::ensure_env_initialized();
+    mali_bionic::so_prof_detail::ensure_env_initialized();
 }
 
 __attribute__((destructor)) static void aot_so_profiler_dtor(void) {
@@ -177,43 +177,43 @@ extern "C" {
 uint64_t g_aot_so_trace_bb_target = 0ULL;
 
 void aot_so_set_debug_flags(uint32_t flags) {
-    aot_so_prof_detail::ensure_env_initialized();
+    mali_bionic::so_prof_detail::ensure_env_initialized();
     if (flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS)) {
         flags |= AOT_SO_DEBUG_RECORD_STACKFRAMES;
     }
-    aot_so_prof_detail::g_so_debug_flags = flags;
+    mali_bionic::so_prof_detail::g_so_debug_flags = flags;
 }
 
 uint32_t aot_so_get_debug_flags(void) {
-    aot_so_prof_detail::ensure_env_initialized();
-    return aot_so_prof_detail::g_so_debug_flags;
+    mali_bionic::so_prof_detail::ensure_env_initialized();
+    return mali_bionic::so_prof_detail::g_so_debug_flags;
 }
 
 uint32_t aot_so_get_stack_depth(void) {
-    return aot_so_prof_detail::g_so_call_depth;
+    return mali_bionic::so_prof_detail::g_so_call_depth;
 }
 
 void aot_so_unwind_to_depth(uint32_t target_depth) {
-    uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
-    while (aot_so_prof_detail::g_so_call_depth > target_depth) {
-        aot_so_prof_detail::g_so_call_depth--;
-        uint32_t idx = aot_so_prof_detail::g_so_call_depth;
+    uint32_t flags = mali_bionic::so_prof_detail::g_so_debug_flags;
+    while (mali_bionic::so_prof_detail::g_so_call_depth > target_depth) {
+        mali_bionic::so_prof_detail::g_so_call_depth--;
+        uint32_t idx = mali_bionic::so_prof_detail::g_so_call_depth;
         const char* fn_name = "<sub_unknown>";
         uint64_t elapsed_ns = 0ULL;
         if (idx < AOT_SO_MAX_CALL_FRAMES) {
-            AotSoStackFrame& fr = aot_so_prof_detail::g_so_call_frames[idx];
+            AotSoStackFrame& fr = mali_bionic::so_prof_detail::g_so_call_frames[idx];
             if (fr.fn_name) fn_name = fr.fn_name;
             if ((flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS)) && fr.enter_ns != 0ULL) {
-                uint64_t now_ns = aot_so_prof_detail::monotonic_ns();
+                uint64_t now_ns = mali_bionic::so_prof_detail::monotonic_ns();
                 if (now_ns >= fr.enter_ns) {
                     elapsed_ns = now_ns - fr.enter_ns;
                 }
             }
             if (idx > 0U) {
-                aot_so_prof_detail::g_so_call_frames[idx - 1U].child_ns += elapsed_ns;
+                mali_bionic::so_prof_detail::g_so_call_frames[idx - 1U].child_ns += elapsed_ns;
             }
         }
-        if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !aot_so_prof_detail::is_std_trace_suppressed(fn_name)) {
+        if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !mali_bionic::so_prof_detail::is_std_trace_suppressed(fn_name)) {
             std::fprintf(stderr, "[SO_TRACE] %*s<- %s [unwound %llu ns]\n",
                          static_cast<int>(idx * 2U), "",
                          fn_name,
@@ -223,41 +223,41 @@ void aot_so_unwind_to_depth(uint32_t target_depth) {
 }
 
 uint32_t aot_so_get_max_stack_depth(void) {
-    return aot_so_prof_detail::g_so_max_call_depth;
+    return mali_bionic::so_prof_detail::g_so_max_call_depth;
 }
 
 const struct AotSoStackFrame* aot_so_get_stack_frame(uint32_t idx) {
-    if (idx >= aot_so_prof_detail::g_so_call_depth || idx >= AOT_SO_MAX_CALL_FRAMES) return nullptr;
-    return &aot_so_prof_detail::g_so_call_frames[idx];
+    if (idx >= mali_bionic::so_prof_detail::g_so_call_depth || idx >= AOT_SO_MAX_CALL_FRAMES) return nullptr;
+    return &mali_bionic::so_prof_detail::g_so_call_frames[idx];
 }
 
 void aot_so_reset_profile(void) {
-    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
-    std::memset(aot_so_prof_detail::g_so_profile_table, 0, sizeof(aot_so_prof_detail::g_so_profile_table));
-    aot_so_prof_detail::g_so_profile_count = 0;
-    aot_so_prof_detail::g_so_call_depth = 0;
-    aot_so_prof_detail::g_so_max_call_depth = 0;
+    std::lock_guard<std::mutex> lk(mali_bionic::so_prof_detail::g_so_profile_mu);
+    std::memset(mali_bionic::so_prof_detail::g_so_profile_table, 0, sizeof(mali_bionic::so_prof_detail::g_so_profile_table));
+    mali_bionic::so_prof_detail::g_so_profile_count = 0;
+    mali_bionic::so_prof_detail::g_so_call_depth = 0;
+    mali_bionic::so_prof_detail::g_so_max_call_depth = 0;
 }
 
 size_t aot_so_get_profile_entries(struct AotSoFnProfileEntry* out_entries, size_t max_entries) {
-    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
-    size_t n = (aot_so_prof_detail::g_so_profile_count < max_entries)
-                   ? aot_so_prof_detail::g_so_profile_count
+    std::lock_guard<std::mutex> lk(mali_bionic::so_prof_detail::g_so_profile_mu);
+    size_t n = (mali_bionic::so_prof_detail::g_so_profile_count < max_entries)
+                   ? mali_bionic::so_prof_detail::g_so_profile_count
                    : max_entries;
     if (out_entries && n > 0) {
-        std::memcpy(out_entries, aot_so_prof_detail::g_so_profile_table, n * sizeof(AotSoFnProfileEntry));
+        std::memcpy(out_entries, mali_bionic::so_prof_detail::g_so_profile_table, n * sizeof(AotSoFnProfileEntry));
     }
-    return aot_so_prof_detail::g_so_profile_count;
+    return mali_bionic::so_prof_detail::g_so_profile_count;
 }
 
 void aot_so_dump_stacktrace(FILE* out) {
     if (!out) out = stderr;
-    uint32_t depth = aot_so_prof_detail::g_so_call_depth;
+    uint32_t depth = mali_bionic::so_prof_detail::g_so_call_depth;
     std::fprintf(out, "[AOT_SO_STACKTRACE] Guest Call Stack (depth=%u, max_depth=%u):\n",
-                 depth, aot_so_prof_detail::g_so_max_call_depth);
+                 depth, mali_bionic::so_prof_detail::g_so_max_call_depth);
     uint32_t lim = (depth < AOT_SO_MAX_CALL_FRAMES) ? depth : AOT_SO_MAX_CALL_FRAMES;
     for (uint32_t i = lim; i > 0; --i) {
-        const AotSoStackFrame& fr = aot_so_prof_detail::g_so_call_frames[i - 1U];
+        const AotSoStackFrame& fr = mali_bionic::so_prof_detail::g_so_call_frames[i - 1U];
         std::fprintf(out, "  frame[%u] %s (va=0x%llx caller_va=0x%llx sp=0x%llx fp=0x%llx lr=0x%llx x0=0x%llx x1=0x%llx)\n",
                      i - 1U,
                      fr.fn_name ? fr.fn_name : "<sub_unknown>",
@@ -273,19 +273,19 @@ void aot_so_dump_stacktrace(FILE* out) {
 
 void aot_so_dump_profile(FILE* out) {
     if (!out) out = stderr;
-    std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
-    size_t total = aot_so_prof_detail::g_so_profile_count;
+    std::lock_guard<std::mutex> lk(mali_bionic::so_prof_detail::g_so_profile_mu);
+    size_t total = mali_bionic::so_prof_detail::g_so_profile_count;
     std::vector<AotSoFnProfileEntry> sorted(
-        aot_so_prof_detail::g_so_profile_table,
-        aot_so_prof_detail::g_so_profile_table + total);
+        mali_bionic::so_prof_detail::g_so_profile_table,
+        mali_bionic::so_prof_detail::g_so_profile_table + total);
     std::sort(sorted.begin(), sorted.end(), [](const AotSoFnProfileEntry& a, const AotSoFnProfileEntry& b) {
         if (a.total_inclusive_ns != b.total_inclusive_ns)
             return a.total_inclusive_ns > b.total_inclusive_ns;
         return a.call_count > b.call_count;
     });
     size_t show_n = total;
-    if (aot_so_prof_detail::g_so_profile_top_n > 0 && aot_so_prof_detail::g_so_profile_top_n < show_n) {
-        show_n = aot_so_prof_detail::g_so_profile_top_n;
+    if (mali_bionic::so_prof_detail::g_so_profile_top_n > 0 && mali_bionic::so_prof_detail::g_so_profile_top_n < show_n) {
+        show_n = mali_bionic::so_prof_detail::g_so_profile_top_n;
     }
     std::fprintf(out, "================================================================================\n");
     std::fprintf(out, " [Lifted libGLES_mali.so Profiler] Function Call & Latency Summary (showing %zu/%zu functions)\n",
@@ -308,40 +308,40 @@ void aot_so_dump_profile(FILE* out) {
 
 __attribute__((destructor))
 static void aot_so_auto_dump_profile_on_exit(void) {
-    aot_so_prof_detail::ensure_env_initialized();
-    if ((aot_so_prof_detail::g_so_debug_flags & AOT_SO_DEBUG_PROFILE_CALLS) &&
-        aot_so_prof_detail::g_so_profile_count > 0) {
+    mali_bionic::so_prof_detail::ensure_env_initialized();
+    if ((mali_bionic::so_prof_detail::g_so_debug_flags & AOT_SO_DEBUG_PROFILE_CALLS) &&
+        mali_bionic::so_prof_detail::g_so_profile_count > 0) {
         aot_so_dump_profile(stderr);
     }
 }
 
 void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
-    aot_so_prof_detail::ensure_env_initialized();
-    aot_so_prof_detail::ring_record(fn_va,
-        static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
-        aot_so_prof_detail::g_so_call_depth, 0U);
-    uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
+    mali_bionic::so_prof_detail::ensure_env_initialized();
+    mali_bionic::so_prof_detail::ring_record(fn_va,
+        static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+        mali_bionic::so_prof_detail::g_so_call_depth, 0U);
+    uint32_t flags = mali_bionic::so_prof_detail::g_so_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) return;
     if (flags & AOT_SO_DEBUG_COMPILER_TRACE) {
         if (mali_trace_on_fn_enter) {
-            auto* raw_cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+            auto* raw_cpu = static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
             mali_trace_on_fn_enter(fn_va, raw_cpu ? raw_cpu->x[0] : 0ULL, raw_cpu ? raw_cpu->x[1] : 0ULL);
         }
         if ((flags & ~AOT_SO_DEBUG_COMPILER_TRACE) == 0U) return;
     }
 
     fn_name = aot_so_resolve_debug_name(fn_va, fn_name);
-    auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+    auto* cpu = static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
     if (cpu) cpu->pc = fn_va;
     uint64_t now_ns = (flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS))
-                          ? aot_so_prof_detail::monotonic_ns()
+                          ? mali_bionic::so_prof_detail::monotonic_ns()
                           : 0ULL;
-    uint32_t depth = aot_so_prof_detail::g_so_call_depth;
+    uint32_t depth = mali_bionic::so_prof_detail::g_so_call_depth;
     if (depth < AOT_SO_MAX_CALL_FRAMES) {
-        AotSoStackFrame& fr = aot_so_prof_detail::g_so_call_frames[depth];
+        AotSoStackFrame& fr = mali_bionic::so_prof_detail::g_so_call_frames[depth];
         fr.fn_va = fn_va;
         fr.fn_name = fn_name;
-        fr.caller_va = (depth > 0) ? aot_so_prof_detail::g_so_call_frames[depth - 1U].fn_va : (cpu ? cpu->x[30] : 0ULL);
+        fr.caller_va = (depth > 0) ? mali_bionic::so_prof_detail::g_so_call_frames[depth - 1U].fn_va : (cpu ? cpu->x[30] : 0ULL);
         fr.sp = cpu ? cpu->sp : 0ULL;
         fr.fp = cpu ? cpu->x[29] : 0ULL;
         fr.lr = cpu ? cpu->x[30] : 0ULL;
@@ -352,11 +352,11 @@ void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
         fr.enter_ns = now_ns;
         fr.child_ns = 0ULL;
     }
-    aot_so_prof_detail::g_so_call_depth = depth + 1U;
-    if (aot_so_prof_detail::g_so_call_depth > aot_so_prof_detail::g_so_max_call_depth) {
-        aot_so_prof_detail::g_so_max_call_depth = aot_so_prof_detail::g_so_call_depth;
+    mali_bionic::so_prof_detail::g_so_call_depth = depth + 1U;
+    if (mali_bionic::so_prof_detail::g_so_call_depth > mali_bionic::so_prof_detail::g_so_max_call_depth) {
+        mali_bionic::so_prof_detail::g_so_max_call_depth = mali_bionic::so_prof_detail::g_so_call_depth;
     }
-    if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !aot_so_prof_detail::is_std_trace_suppressed(fn_name)) {
+    if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !mali_bionic::so_prof_detail::is_std_trace_suppressed(fn_name)) {
         auto read_cstr_preview = [](uint64_t addr, char* out, size_t out_sz) -> bool {
             if (!out || out_sz < 8 || addr < 0x10000ULL) return false;
             uintptr_t pg_sz = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
@@ -443,16 +443,16 @@ void aot_so_trace_fn_enter(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
 }
 
 void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
-    uint32_t flags = aot_so_prof_detail::g_so_debug_flags;
+    uint32_t flags = mali_bionic::so_prof_detail::g_so_debug_flags;
     if (__builtin_expect(flags == 0U, 1)) {
-        aot_so_prof_detail::ring_record(fn_va,
-            static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
-            aot_so_prof_detail::g_so_call_depth > 0U ? aot_so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
+        mali_bionic::so_prof_detail::ring_record(fn_va,
+            static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+            mali_bionic::so_prof_detail::g_so_call_depth > 0U ? mali_bionic::so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
         return;
     }
-    aot_so_prof_detail::ring_record(fn_va,
-        static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
-        aot_so_prof_detail::g_so_call_depth > 0U ? aot_so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
+    mali_bionic::so_prof_detail::ring_record(fn_va,
+        static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr),
+        mali_bionic::so_prof_detail::g_so_call_depth > 0U ? mali_bionic::so_prof_detail::g_so_call_depth - 1U : 0U, 1U);
 
     if (flags & AOT_SO_DEBUG_COMPILER_TRACE) {
         if (mali_trace_on_fn_exit) {
@@ -462,40 +462,40 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
     }
 
     fn_name = aot_so_resolve_debug_name(fn_va, fn_name);
-    auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+    auto* cpu = static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
     uint64_t now_ns = (flags & (AOT_SO_DEBUG_TRACE_CALLS | AOT_SO_DEBUG_PROFILE_CALLS))
-                          ? aot_so_prof_detail::monotonic_ns()
+                          ? mali_bionic::so_prof_detail::monotonic_ns()
                           : 0ULL;
     uint64_t elapsed_ns = 0ULL;
     uint64_t excl_ns = 0ULL;
 
-    if (aot_so_prof_detail::g_so_call_depth > 0U) {
-        aot_so_prof_detail::g_so_call_depth--;
-        uint32_t idx = aot_so_prof_detail::g_so_call_depth;
+    if (mali_bionic::so_prof_detail::g_so_call_depth > 0U) {
+        mali_bionic::so_prof_detail::g_so_call_depth--;
+        uint32_t idx = mali_bionic::so_prof_detail::g_so_call_depth;
         if (idx < AOT_SO_MAX_CALL_FRAMES) {
-            AotSoStackFrame& fr = aot_so_prof_detail::g_so_call_frames[idx];
+            AotSoStackFrame& fr = mali_bionic::so_prof_detail::g_so_call_frames[idx];
             if (now_ns >= fr.enter_ns && fr.enter_ns != 0ULL) {
                 elapsed_ns = now_ns - fr.enter_ns;
                 excl_ns = (elapsed_ns >= fr.child_ns) ? (elapsed_ns - fr.child_ns) : 0ULL;
             }
             if (idx > 0U) {
-                aot_so_prof_detail::g_so_call_frames[idx - 1U].child_ns += elapsed_ns;
-                if (cpu) cpu->pc = aot_so_prof_detail::g_so_call_frames[idx - 1U].fn_va;
+                mali_bionic::so_prof_detail::g_so_call_frames[idx - 1U].child_ns += elapsed_ns;
+                if (cpu) cpu->pc = mali_bionic::so_prof_detail::g_so_call_frames[idx - 1U].fn_va;
             }
         }
     }
 
     if (flags & AOT_SO_DEBUG_PROFILE_CALLS) {
-        std::lock_guard<std::mutex> lk(aot_so_prof_detail::g_so_profile_mu);
+        std::lock_guard<std::mutex> lk(mali_bionic::so_prof_detail::g_so_profile_mu);
         AotSoFnProfileEntry* target = nullptr;
-        for (size_t i = 0; i < aot_so_prof_detail::g_so_profile_count; ++i) {
-            if (aot_so_prof_detail::g_so_profile_table[i].fn_va == fn_va) {
-                target = &aot_so_prof_detail::g_so_profile_table[i];
+        for (size_t i = 0; i < mali_bionic::so_prof_detail::g_so_profile_count; ++i) {
+            if (mali_bionic::so_prof_detail::g_so_profile_table[i].fn_va == fn_va) {
+                target = &mali_bionic::so_prof_detail::g_so_profile_table[i];
                 break;
             }
         }
-        if (!target && aot_so_prof_detail::g_so_profile_count < AOT_SO_MAX_PROFILE_FUNCS) {
-            target = &aot_so_prof_detail::g_so_profile_table[aot_so_prof_detail::g_so_profile_count++];
+        if (!target && mali_bionic::so_prof_detail::g_so_profile_count < AOT_SO_MAX_PROFILE_FUNCS) {
+            target = &mali_bionic::so_prof_detail::g_so_profile_table[mali_bionic::so_prof_detail::g_so_profile_count++];
             target->fn_va = fn_va;
             target->fn_name = fn_name;
         }
@@ -507,10 +507,10 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
         }
     }
 
-    if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !aot_so_prof_detail::is_std_trace_suppressed(fn_name)) {
+    if ((flags & AOT_SO_DEBUG_TRACE_CALLS) && !mali_bionic::so_prof_detail::is_std_trace_suppressed(fn_name)) {
         uint64_t ret_x0 = cpu ? cpu->x[0] : 0ULL;
         std::fprintf(stderr, "[SO_TRACE] %*s<- %s = 0x%llx [%llu ns]\n",
-                     static_cast<int>(aot_so_prof_detail::g_so_call_depth * 2U), "",
+                     static_cast<int>(mali_bionic::so_prof_detail::g_so_call_depth * 2U), "",
                      fn_name ? fn_name : "<sub_unknown>",
                      static_cast<unsigned long long>(ret_x0),
                      static_cast<unsigned long long>(elapsed_ns));
@@ -518,24 +518,24 @@ void aot_so_trace_fn_exit(void* cpu_ptr, uint64_t fn_va, const char* fn_name) {
 }
 
 void aot_so_ring_reset(void) {
-    aot_so_prof_detail::g_so_ring_head = 0;
-    aot_so_prof_detail::g_so_ring_count = 0;
+    mali_bionic::so_prof_detail::g_so_ring_head = 0;
+    mali_bionic::so_prof_detail::g_so_ring_count = 0;
 }
 
 void aot_so_dump_ring(FILE* out) {
     if (!out) out = stderr;
-    if (!aot_so_prof_detail::g_so_ring_enabled && aot_so_prof_detail::g_so_ring_count == 0) {
+    if (!mali_bionic::so_prof_detail::g_so_ring_enabled && mali_bionic::so_prof_detail::g_so_ring_count == 0) {
         std::fprintf(out, "[AOT_SO_RING] disabled (set AOT_SO_RING=1 to enable call ring buffer)\n");
         return;
     }
-    const size_t count = aot_so_prof_detail::g_so_ring_count;
-    const size_t head = aot_so_prof_detail::g_so_ring_head;
+    const size_t count = mali_bionic::so_prof_detail::g_so_ring_count;
+    const size_t head = mali_bionic::so_prof_detail::g_so_ring_head;
     std::fprintf(out, "[AOT_SO_RING] last %zu lifted calls (ring capacity %zu):\n",
-                 count, aot_so_prof_detail::SO_RING_SIZE);
-    const size_t start = (count < aot_so_prof_detail::SO_RING_SIZE) ? 0 : head;
+                 count, mali_bionic::so_prof_detail::SO_RING_SIZE);
+    const size_t start = (count < mali_bionic::so_prof_detail::SO_RING_SIZE) ? 0 : head;
     for (size_t i = 0; i < count; ++i) {
-        const size_t idx = (start + i) % aot_so_prof_detail::SO_RING_SIZE;
-        const aot_so_prof_detail::SoRingEntry& e = aot_so_prof_detail::g_so_ring[idx];
+        const size_t idx = (start + i) % mali_bionic::so_prof_detail::SO_RING_SIZE;
+        const mali_bionic::so_prof_detail::SoRingEntry& e = mali_bionic::so_prof_detail::g_so_ring[idx];
         const char* name = aot_so_resolve_debug_name(e.fn_va, nullptr);
         if (e.is_exit) {
             std::fprintf(out, "  [%zu] <- %s = 0x%llx (depth=%u)\n",
@@ -557,46 +557,46 @@ void aot_so_dump_ring(FILE* out) {
 }
 
 void aot_so_trace_bb(void* cpu_ptr, uint64_t fn_va, uint64_t bb_va) {
-    aot_so_prof_detail::ensure_env_initialized();
-    if (!aot_so_prof_detail::g_so_bb_trace_all) {
+    mali_bionic::so_prof_detail::ensure_env_initialized();
+    if (!mali_bionic::so_prof_detail::g_so_bb_trace_all) {
         bool matched = false;
-        for (size_t i = 0; i < aot_so_prof_detail::g_so_bb_target_count; ++i) {
-            if (aot_so_prof_detail::g_so_bb_targets[i] == fn_va) {
+        for (size_t i = 0; i < mali_bionic::so_prof_detail::g_so_bb_target_count; ++i) {
+            if (mali_bionic::so_prof_detail::g_so_bb_targets[i] == fn_va) {
                 matched = true;
                 break;
             }
         }
         if (!matched) return;
     }
-    auto* cpu = static_cast<aot_so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
-    aot_so_prof_detail::SoBbRingEntry& e = aot_so_prof_detail::g_so_bb_ring[aot_so_prof_detail::g_so_bb_ring_head];
+    auto* cpu = static_cast<mali_bionic::so_prof_detail::RawAotCpuPrefix*>(cpu_ptr);
+    mali_bionic::so_prof_detail::SoBbRingEntry& e = mali_bionic::so_prof_detail::g_so_bb_ring[mali_bionic::so_prof_detail::g_so_bb_ring_head];
     e.fn_va = fn_va;
     e.bb_va = bb_va;
     e.x0 = cpu ? cpu->x[0] : 0ULL;
     e.x1 = cpu ? cpu->x[1] : 0ULL;
     e.sp = cpu ? cpu->sp : 0ULL;
-    aot_so_prof_detail::g_so_bb_ring_head = (aot_so_prof_detail::g_so_bb_ring_head + 1U) % aot_so_prof_detail::SO_BB_RING_SIZE;
-    if (aot_so_prof_detail::g_so_bb_ring_count < aot_so_prof_detail::SO_BB_RING_SIZE) {
-        aot_so_prof_detail::g_so_bb_ring_count++;
+    mali_bionic::so_prof_detail::g_so_bb_ring_head = (mali_bionic::so_prof_detail::g_so_bb_ring_head + 1U) % mali_bionic::so_prof_detail::SO_BB_RING_SIZE;
+    if (mali_bionic::so_prof_detail::g_so_bb_ring_count < mali_bionic::so_prof_detail::SO_BB_RING_SIZE) {
+        mali_bionic::so_prof_detail::g_so_bb_ring_count++;
     }
 }
 
 void aot_so_bb_ring_reset(void) {
-    aot_so_prof_detail::g_so_bb_ring_head = 0;
-    aot_so_prof_detail::g_so_bb_ring_count = 0;
+    mali_bionic::so_prof_detail::g_so_bb_ring_head = 0;
+    mali_bionic::so_prof_detail::g_so_bb_ring_count = 0;
 }
 
 void aot_so_dump_bb_ring(FILE* out) {
     if (!out) out = stderr;
-    const size_t count = aot_so_prof_detail::g_so_bb_ring_count;
+    const size_t count = mali_bionic::so_prof_detail::g_so_bb_ring_count;
     if (count == 0) return;
-    const size_t head = aot_so_prof_detail::g_so_bb_ring_head;
+    const size_t head = mali_bionic::so_prof_detail::g_so_bb_ring_head;
     std::fprintf(out, "[AOT_SO_BB_RING] last %zu basic blocks (ring capacity %zu):\n",
-                 count, aot_so_prof_detail::SO_BB_RING_SIZE);
-    const size_t start = (count < aot_so_prof_detail::SO_BB_RING_SIZE) ? 0 : head;
+                 count, mali_bionic::so_prof_detail::SO_BB_RING_SIZE);
+    const size_t start = (count < mali_bionic::so_prof_detail::SO_BB_RING_SIZE) ? 0 : head;
     for (size_t i = 0; i < count; ++i) {
-        const size_t idx = (start + i) % aot_so_prof_detail::SO_BB_RING_SIZE;
-        const auto& e = aot_so_prof_detail::g_so_bb_ring[idx];
+        const size_t idx = (start + i) % mali_bionic::so_prof_detail::SO_BB_RING_SIZE;
+        const auto& e = mali_bionic::so_prof_detail::g_so_bb_ring[idx];
         const char* name = aot_so_resolve_debug_name(e.fn_va, nullptr);
         std::fprintf(out, "  [%zu] %s bb=0x%llx (fn+0x%llx) x0=0x%llx x1=0x%llx sp=0x%llx\n",
                      i, name,

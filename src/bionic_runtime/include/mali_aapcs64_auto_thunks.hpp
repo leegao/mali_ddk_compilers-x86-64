@@ -6,7 +6,7 @@
 //   1. `mali_bionic::GuestThreadContext`: thread-local 1 MiB guest stack +
 //      64 KiB TPIDR_EL0 block (with Bionic LP64 stack canary at +0x28), plus
 //      `invokeAapcs64Raw12()` for Vulkan 1.3 commands with up to 12 args.
-//   2. `mali_aapcs64::Aapcs64FnTraits<FnSig>` / `Aapcs64Invoker<FnSig>` /
+//   2. `mali_bionic::aapcs64::Aapcs64FnTraits<FnSig>` / `Aapcs64Invoker<FnSig>` /
 //      `callAapcs64AutoThunk<FnSig>` and `callAapcs64AutoThunk<N, Ret>`:
 //      compile-time signature/arity-specialized AAPCS64 marshaling with zero
 //      runtime loops or dead stack-spill branches.
@@ -127,7 +127,7 @@ struct GuestThreadContext {
 
 } // namespace mali_bionic
 
-namespace mali_aapcs64 {
+namespace mali_bionic::aapcs64 {
 
 template <typename T>
 constexpr inline uint64_t marshalArgToXReg(T val) noexcept {
@@ -309,4 +309,4 @@ inline auto invokeLiftedByFnType(CpuStateT &cpu,
     return callAapcs64AutoThunk<FnPtrT>(cpu, stack_base, stack_size, aot_fn, args...);
 }
 
-} // namespace mali_aapcs64
+} // namespace mali_bionic::aapcs64

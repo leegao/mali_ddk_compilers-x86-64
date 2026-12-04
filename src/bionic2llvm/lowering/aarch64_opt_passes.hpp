@@ -3,7 +3,9 @@
 #include <string>
 #include <unordered_set>
 
-#include <llvm-c/Core.h>
+namespace llvm {
+class Module;
+} // namespace llvm
 
 namespace mali_bionic {
 
@@ -32,7 +34,7 @@ struct AArch64OptPassConfig {
 /// `TailCallDevirtualizationPass`) on an SSA-promoted `LLVMModuleRef`.
 ///
 /// Returns 0 on success, non-zero if module verification fails.
-int runAArch64OptimizationPasses(LLVMModuleRef M,
+int runAArch64OptimizationPasses(llvm::Module &M,
                                  const AArch64OptPassConfig &cfg,
                                  AArch64OptPassStats &stats);
 

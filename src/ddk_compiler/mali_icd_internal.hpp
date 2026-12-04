@@ -1,4 +1,4 @@
-// src/aot/src/mali_icd_internal.h
+// src/aot/src/mali_icd_internal.hpp
 // Shared internal structures, global resource maps (g_icd_mutex, g_buffers,
 // g_images), and AOT runtime state for the modular Mali AOT Vulkan ICD.
 #pragma once
@@ -44,13 +44,13 @@
 #include <vulkan/vulkan.h>
 
 #include "mali_kbase_uapi.h"
-#include "valhall_spirv_lifter.h"
+#include "valhall_spirv_lifter.hpp"
 #include "../mali_kbase_abi/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"
 #include "aot_so_profiler.hpp"
-#include "ddk_profile.h"
+#include "ddk_profile.hpp"
 #include "driver_image_locator.hpp"
-#include "embedded_guest_image.h"
+#include "embedded_guest_image.hpp"
 #include "guest_heap_allocator.hpp"
 #include "../mali_kbase_abi/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"

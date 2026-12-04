@@ -175,13 +175,13 @@ bool GuestImageBootstrap::verifyGuestBuildId(const char *so_path,
                                              std::string *out_err) {
     std::string actual;
     if (so_path && so_path[0]) {
-        mali_oracle::read_elf_gnu_build_id_from_file(so_path, actual);
+        mali_bionic::oracle::read_elf_gnu_build_id_from_file(so_path, actual);
     }
     if (out_actual_bid) *out_actual_bid = actual;
     if (!expected_prefix || !expected_prefix[0]) return true;
     const bool env_allow = RuntimeConfig::fromEnvironment().allow_build_id_mismatch;
     if (allow_mismatch || env_allow) return true;
-    if (mali_oracle::build_id_matches(actual, expected_prefix)) return true;
+    if (mali_bionic::oracle::build_id_matches(actual, expected_prefix)) return true;
     if (out_err) {
         *out_err = std::string("[GuestImageBootstrap] ELF Build-ID mismatch for '") +
                    (so_path ? so_path : "<null>") + "': got '" +

@@ -1,9 +1,9 @@
-#include "../../src/ddk_compiler/ddk_profile.h"
+#include "../../src/ddk_compiler/ddk_profile.hpp"
 #include "pass_hooks_mtk_r32p1_bifrost-flare.inc"
 
 #include <cstddef>
 
-namespace mali_oracle {
+namespace mali_bionic::oracle {
 
 const MaliDdkProfile& get_ddk_profile() {
     static const MaliDdkProfile kProfile = {
@@ -38,4 +38,4 @@ const MaliDdkProfile& get_ddk_profile() {
     return kProfile;
 }
 
-} // namespace mali_oracle
+} // namespace mali_bionic::oracle

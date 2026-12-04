@@ -1,7 +1,7 @@
 #pragma once
 
-#include "trace_classifier.h"
-#include "trace_types.h"
+#include "trace_classifier.hpp"
+#include "trace_types.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 /// Hot-path thread-local chunked arena recorder with O(1) Tier-3 suppression,
 /// per-pass call-count hysteresis, calibrated rdtsc timestamping, and unwind safety.
@@ -157,7 +157,7 @@ private:
     std::unordered_set<uint32_t> jit_rvas_;
 };
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace
 
 extern "C" {
 void mali_trace_on_fn_enter(uint64_t fn_va, uint64_t arg0, uint64_t arg1);

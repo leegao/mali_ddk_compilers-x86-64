@@ -43,7 +43,7 @@ std::atomic<int> g_strict_ioctl_mode{-1};
 std::atomic<uint64_t> g_ko_ioctl_router_lifted_ok{0};
 std::atomic<uint64_t> g_ko_ioctl_router_fallbacks{0};
 
-int64_t stubInvokeKo(LiftedKbaseCPU *cpu, mali_kbase_stub::LiftedKoFn fn,
+int64_t stubInvokeKo(LiftedKbaseCPU *cpu, mali_bionic::kbase_stub::LiftedKoFn fn,
                      uint64_t x0, uint64_t x1, uint64_t x2,
                      uint64_t x3, uint64_t x4) {
     cpu->cpu.sp = reinterpret_cast<uintptr_t>(&cpu->ko.stack[sizeof(cpu->ko.stack) - 256]);
@@ -58,7 +58,7 @@ int64_t stubInvokeKo(LiftedKbaseCPU *cpu, mali_kbase_stub::LiftedKoFn fn,
     return fn(cpu);
 }
 
-uint64_t stubAllocBackingPages(mali_kbase_stub::StubContext *ctx, uint64_t va_pages) {
+uint64_t stubAllocBackingPages(mali_bionic::kbase_stub::StubContext *ctx, uint64_t va_pages) {
     uint64_t pages = va_pages ? va_pages : 1ULL;
     if (pages > 16384ULL) pages = 16384ULL;
     size_t sz = static_cast<size_t>(pages * 4096ULL);
@@ -66,7 +66,7 @@ uint64_t stubAllocBackingPages(mali_kbase_stub::StubContext *ctx, uint64_t va_pa
     uint64_t va = (mem != MAP_FAILED) ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(mem)) : ctx->next_gpu_va;
     if (mem == MAP_FAILED) {
         ctx->next_gpu_va += sz;
-    } else if (ctx->mapping_count < mali_kbase_stub::kStubMaxMappings) {
+    } else if (ctx->mapping_count < mali_bionic::kbase_stub::kStubMaxMappings) {
         ctx->mappings[ctx->mapping_count].gpu_va = va;
         ctx->mappings[ctx->mapping_count].host_ptr = mem;
         ctx->mappings[ctx->mapping_count].size = sz;
@@ -75,8 +75,8 @@ uint64_t stubAllocBackingPages(mali_kbase_stub::StubContext *ctx, uint64_t va_pa
     return va;
 }
 
-int stubLiftedValidateAlloc(mali_kbase_stub::StubDeviceState &dev,
-                            mali_kbase_stub::StubContext *ctx,
+int stubLiftedValidateAlloc(mali_bionic::kbase_stub::StubDeviceState &dev,
+                            mali_bionic::kbase_stub::StubContext *ctx,
                             uint64_t flags, uint64_t va_pages,
                             uint64_t commit_pages, uint64_t extension) {
     if (!ctx || !ctx->ko_cpu) return 0;
@@ -189,7 +189,7 @@ extern "C" void mali_kbase_stub_set_strict_mode(int enabled) {
     g_strict_ioctl_mode.store(enabled ? 1 : 0, std::memory_order_release);
 }
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 bool stubStrictModeEnabled() {
     int v = g_strict_ioctl_mode.load(std::memory_order_acquire);
@@ -606,10 +606,10 @@ void stubIoctlRouterResetStats() {
     g_ko_ioctl_router_fallbacks.store(0, std::memory_order_relaxed);
 }
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub
 
 extern "C" void mali_kbase_stub_rt_get_lifted_ioctl_router_stats(uint64_t *out_lifted_ok,
                                                                  uint64_t *out_fallbacks) {
-    if (out_lifted_ok) *out_lifted_ok = mali_kbase_stub::stubIoctlRouterGetLiftedOk();
-    if (out_fallbacks) *out_fallbacks = mali_kbase_stub::stubIoctlRouterGetFallbacks();
+    if (out_lifted_ok) *out_lifted_ok = mali_bionic::kbase_stub::stubIoctlRouterGetLiftedOk();
+    if (out_fallbacks) *out_fallbacks = mali_bionic::kbase_stub::stubIoctlRouterGetFallbacks();
 }

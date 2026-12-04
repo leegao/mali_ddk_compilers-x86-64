@@ -1,4 +1,4 @@
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -121,16 +121,16 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
 
     mali_init_plt_tables();
 
-    const auto self_dirs = mali_oracle::resolve_self_dirs(
+    const auto self_dirs = mali_bionic::oracle::resolve_self_dirs(
         reinterpret_cast<const void*>(&mali_aot_icd_onload));
 
     const auto rcfg_libcpp = mali_bionic::RuntimeConfig::fromEnvironment();
     const char* env_libcpp = rcfg_libcpp.libcpp_so_path.empty() ? nullptr : rcfg_libcpp.libcpp_so_path.c_str();
     const bool has_env_libcpp = (env_libcpp && env_libcpp[0]);
     bool libcpp_mapped = false;
-    if (!has_env_libcpp && mali_oracle::has_embedded_libcpp_image()) {
+    if (!has_env_libcpp && mali_bionic::oracle::has_embedded_libcpp_image()) {
         std::string emb_err;
-        const auto emb_view = mali_oracle::get_embedded_libcpp_image();
+        const auto emb_view = mali_bionic::oracle::get_embedded_libcpp_image();
         if (libcpp_mapper.loadAndRelocateFromEmbedded(
                 emb_view, "libc++_shared.so", nullptr, true, false,
                 LIBCPP_IMAGE_BASE, 0x00400000, &emb_err)) {
@@ -141,7 +141,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         }
     }
     if (!libcpp_mapped) {
-        const auto libcpp_cands = mali_oracle::build_libcpp_candidates(env_libcpp, self_dirs);
+        const auto libcpp_cands = mali_bionic::oracle::build_libcpp_candidates(env_libcpp, self_dirs);
         for (const auto& lc : libcpp_cands) {
             if (libcpp_mapper.loadAndRelocate(lc.c_str(), LIBCPP_IMAGE_BASE, 0x00400000)) {
                 libcpp_mapped = true;
@@ -157,7 +157,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         return false;
     }
 
-    const auto& ddk_prof = mali_oracle::get_ddk_profile();
+    const auto& ddk_prof = mali_bionic::oracle::get_ddk_profile();
     const auto rcfg_drv = mali_bionic::RuntimeConfig::fromEnvironment();
     const bool allow_mismatch = rcfg_drv.allow_build_id_mismatch;
     const char* env_ddk_lib = rcfg_drv.driver_so_path.empty() ? nullptr : rcfg_drv.driver_so_path.c_str();
@@ -165,8 +165,8 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
     const bool has_env_driver = (env_ddk_lib && env_ddk_lib[0]) || (env_driver_so && env_driver_so[0]);
 
     volatile bool mapped_ok = false;
-    if (!has_env_driver && mali_oracle::has_embedded_driver_image()) {
-        const auto emb_view = mali_oracle::get_embedded_driver_image();
+    if (!has_env_driver && mali_bionic::oracle::has_embedded_driver_image()) {
+        const auto emb_view = mali_bionic::oracle::get_embedded_driver_image();
 #ifdef MALI_AOT_NO_JIT
         const bool need_jit_memfd = false;
 #else
@@ -183,9 +183,9 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         }
     }
 
-    mali_oracle::DriverResolveResult resolve_res;
+    mali_bionic::oracle::DriverResolveResult resolve_res;
     if (!mapped_ok) {
-        resolve_res = mali_oracle::resolve_driver_image(
+        resolve_res = mali_bionic::oracle::resolve_driver_image(
             ddk_prof.ddk_tag,
             ddk_prof.build_id_short,
             ddk_prof.default_so_path,
@@ -312,7 +312,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         aot_mali_gpu_props_get(&cpu);
     }
 
-    if (mapper.base && mali_oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
+    if (mapper.base && mali_bionic::oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
         const auto* layout = mali_bionic::GuestImageBootstrap::lookupDdkBssLayout("r54p3-");
         mali_bionic::GuestImageBootstrap::seedR54p3FormatTable(
             mapper.base,

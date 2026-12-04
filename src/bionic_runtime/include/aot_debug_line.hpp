@@ -11,7 +11,7 @@
  * (`file:line`) or a synthetic guest RVA emitted by `bionic2llvm`
  * (`file="libGLES_mali.so"`, `line=<guest_rva>`).
  */
-namespace aot_debug_line {
+namespace mali_bionic::debug_line {
 
 struct LineResult {
     bool found = false;
@@ -37,4 +37,4 @@ bool resolve_in_debug_line(const uint8_t *sec, size_t sec_len,
  */
 LineResult resolve_host_pc(void *host_pc);
 
-} // namespace aot_debug_line
+} // namespace mali_bionic::debug_line

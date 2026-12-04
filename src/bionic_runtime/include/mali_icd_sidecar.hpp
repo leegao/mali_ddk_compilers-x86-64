@@ -13,7 +13,7 @@
 #define MALI_SIDECAR_MAGIC 0x4D414C4953435231ULL
 #endif
 
-namespace mali_sidecar_detail {
+namespace mali_bionic::sidecar_detail {
 
 struct SidecarRegistry {
     std::mutex mu;
@@ -25,7 +25,7 @@ struct SidecarRegistry {
     }
 };
 
-} // namespace mali_sidecar_detail
+} // namespace mali_bionic::sidecar_detail
 
 /// Returns true iff `handle` is a live pointer allocated by `icdSidecarVkAlloc()`
 /// and still carrying `MALI_SIDECAR_MAGIC`. Checking the synchronized registry first
@@ -34,7 +34,7 @@ static inline bool icdHasSidecarSlot(const void *handle) {
     if (!handle) return false;
     const uintptr_t addr = reinterpret_cast<uintptr_t>(handle);
     if (addr < 0x10000ULL || (addr & 0x7ULL) != 0ULL) return false;
-    auto &reg = mali_sidecar_detail::SidecarRegistry::instance();
+    auto &reg = mali_bionic::sidecar_detail::SidecarRegistry::instance();
     {
         std::lock_guard<std::mutex> lk(reg.mu);
         if (reg.live_ptrs.find(addr) == reg.live_ptrs.end()) {
@@ -93,7 +93,7 @@ static inline void *VKAPI_PTR icdSidecarVkAlloc(
     meta[-2] = 0ULL;
     meta[-1] = 0ULL;
     {
-        auto &reg = mali_sidecar_detail::SidecarRegistry::instance();
+        auto &reg = mali_bionic::sidecar_detail::SidecarRegistry::instance();
         std::lock_guard<std::mutex> lk(reg.mu);
         reg.live_ptrs.insert(addr);
     }
@@ -106,7 +106,7 @@ static inline void VKAPI_PTR icdSidecarVkFree(void *pUserData, void *pMemory) {
     if (icdHasSidecarSlot(pMemory)) {
         const uintptr_t addr = reinterpret_cast<uintptr_t>(pMemory);
         {
-            auto &reg = mali_sidecar_detail::SidecarRegistry::instance();
+            auto &reg = mali_bionic::sidecar_detail::SidecarRegistry::instance();
             std::lock_guard<std::mutex> lk(reg.mu);
             reg.live_ptrs.erase(addr);
         }

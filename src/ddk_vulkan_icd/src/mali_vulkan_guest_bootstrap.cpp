@@ -18,14 +18,14 @@
 #include "bionic_stub_dsl.hpp"
 #include "elf64_image.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
-#include "trace/trace_classifier.h"
+#include "trace/trace_classifier.hpp"
 #if __has_include("generated/r54p3_debug_symbols.h")
 #include "generated/r54p3_debug_symbols.h"
 #define MALI_VK_ICD_HAS_R54P3_DEBUG_SYMS 1
 #endif
-#include "trace/trace_emitters.h"
-#include "trace/trace_model.h"
-#include "trace/trace_recorder.h"
+#include "trace/trace_emitters.hpp"
+#include "trace/trace_model.hpp"
+#include "trace/trace_recorder.hpp"
 #include "aot_so_profiler.hpp"
 namespace {
 struct VulkanIcdProfilerSymbolRegistrar {
@@ -117,15 +117,15 @@ constexpr uint64_t kLibcppImageBase = mali_bionic::mem::kGuestLibcppBase;
 constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
 constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
-using mali_bionic_manifest::kAotPltCount;
-using mali_bionic_manifest::kAotPltNames;
+using mali_bionic::manifest::kAotPltCount;
+using mali_bionic::manifest::kAotPltNames;
 constexpr size_t kGeneratedPltCount = kAotPltCount;
 inline const char *const *kGeneratedPltNames = kAotPltNames;
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-using mali_bionic_manifest::kLibcppDataExports;
-using mali_bionic_manifest::kLibcppFuncExports;
-using mali_bionic_manifest::kLibcppPltCount;
-using mali_bionic_manifest::kLibcppPltNames;
+using mali_bionic::manifest::kLibcppDataExports;
+using mali_bionic::manifest::kLibcppFuncExports;
+using mali_bionic::manifest::kLibcppPltCount;
+using mali_bionic::manifest::kLibcppPltNames;
 #endif
 
 std::mutex g_bootstrap_mu;
@@ -284,7 +284,7 @@ bool seedMaliStaticBssPointers(uint8_t *img_base, size_t img_sz, const mali_bion
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
 std::string g_vk_trace_out_dir;
 std::once_flag g_vk_trace_init_once;
-mali_trace::TraceClassifier g_vk_trace_classifier;
+mali_bionic::trace::TraceClassifier g_vk_trace_classifier;
 
 using LiftedKoTraceSinkFn = void (*)(const char *, const char *, uint64_t, bool, int64_t);
 using SetKoTraceSinkFn = void (*)(LiftedKoTraceSinkFn);
@@ -293,7 +293,7 @@ std::unordered_map<uint32_t, std::string> g_vk_ko_sym_storage;
 
 void vkKoTraceSink(const char *ko_profile, const char *fn_name, uint64_t entry_pc, bool is_enter, int64_t ret_val) {
     (void)ko_profile;
-    auto &rec = mali_trace::TraceRecorder::instance();
+    auto &rec = mali_bionic::trace::TraceRecorder::instance();
     if (!rec.is_active()) return;
     const uint32_t synth_rva = 0x0F000000U | (static_cast<uint32_t>(entry_pc) & 0x00FFFFFFU);
     if (is_enter && fn_name && fn_name[0]) {
@@ -321,16 +321,16 @@ void attachKoTraceSinkIfPresent() {
 void vkTraceFlushOnExit() {
     auto setter = reinterpret_cast<SetKoTraceSinkFn>(dlsym(RTLD_DEFAULT, "lifted_ko_set_trace_sink"));
     if (setter) setter(nullptr);
-    auto &rec = mali_trace::TraceRecorder::instance();
+    auto &rec = mali_bionic::trace::TraceRecorder::instance();
     if (!rec.is_active()) return;
     rec.stop();
     if (g_vk_trace_out_dir.empty()) return;
     ::mkdir(g_vk_trace_out_dir.c_str(), 0755);
-    mali_trace::TraceRunMeta meta{};
+    mali_bionic::trace::TraceRunMeta meta{};
     meta.shader_path = "vk_icd";
     meta.stage = "vulkan";
-    auto trace = mali_trace::TraceModelBuilder::build(rec, meta);
-    const std::string proto_bytes = mali_trace::emit_perfetto_protobuf(trace);
+    auto trace = mali_bionic::trace::TraceModelBuilder::build(rec, meta);
+    const std::string proto_bytes = mali_bionic::trace::emit_perfetto_protobuf(trace);
     const std::string out_file = g_vk_trace_out_dir + "/trace.perfetto-trace";
     std::ofstream ofs(out_file, std::ios::binary);
     if (ofs) ofs.write(proto_bytes.data(), static_cast<std::streamsize>(proto_bytes.size()));
@@ -344,10 +344,10 @@ void maybeInitVkPerfettoTrace() {
     static std::mutex trace_start_mu;
     static bool atexit_registered = false;
     std::lock_guard<std::mutex> lk(trace_start_mu);
-    auto &rec = mali_trace::TraceRecorder::instance();
+    auto &rec = mali_bionic::trace::TraceRecorder::instance();
     if (!rec.is_active()) {
         g_vk_trace_out_dir = rcfg.vk_trace_out.empty() ? "/tmp/mali_vk_trace" : rcfg.vk_trace_out;
-        mali_trace::TraceConfig tcfg{};
+        mali_bionic::trace::TraceConfig tcfg{};
         tcfg.enabled = true;
         tcfg.out_dir = g_vk_trace_out_dir;
         tcfg.view_perfetto = true;

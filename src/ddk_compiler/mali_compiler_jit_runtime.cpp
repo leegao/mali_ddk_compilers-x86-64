@@ -1,4 +1,4 @@
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 #include "jit_fallback_session.hpp"
 #include "runtime_config.hpp"
 #include "generated/r54p3_debug_symbols.h"
@@ -26,7 +26,7 @@ static thread_local sig_atomic_t t_saved_ia_guard = 0;
 
 void ensureCompilerJitConfigured() {
     std::call_once(g_compiler_jit_cfg_once, []() {
-        const auto& prof = mali_oracle::get_ddk_profile();
+        const auto& prof = mali_bionic::oracle::get_ddk_profile();
         const auto rcfg = mali_bionic::RuntimeConfig::fromEnvironment();
         const char* cache_root = !rcfg.jit_cache_dir.empty() ? rcfg.jit_cache_dir.c_str() : ".mali_jit_cache";
         ::mkdir(cache_root, 0755);
@@ -48,7 +48,7 @@ void ensureCompilerJitConfigured() {
         cfg.default_batch_max = 128;
         cfg.default_batch_depth = 3;
         cfg.debug_symbol_resolver = [](uint64_t va) -> const char* {
-            return mali_oracle::get_ddk_profile().has_debug_symbols
+            return mali_bionic::oracle::get_ddk_profile().has_debug_symbols
                        ? r54p3_lookup_debug_symbol_by_va(va)
                        : nullptr;
         };
@@ -72,7 +72,7 @@ extern "C" void mali_jit_on_enter(AOTCPUState* cpu, uint64_t rva) {
     sess.recordEnter(cpu, rva);
     auto st = sess.getStats();
     if (st.unique_funcs_executed > 0 && (st.unique_funcs_executed % 256U) == 0U) {
-        const auto& prof = mali_oracle::get_ddk_profile();
+        const auto& prof = mali_bionic::oracle::get_ddk_profile();
         sess.dumpProfile(
             prof.unhandled_jit_path,
             prof.has_r54p3_icd_bss_init ? "build-x86-64/unhandled_jit.txt" : nullptr,
@@ -82,7 +82,7 @@ extern "C" void mali_jit_on_enter(AOTCPUState* cpu, uint64_t rva) {
 }
 
 extern "C" void mali_jit_dump_profile() {
-    const auto& prof = mali_oracle::get_ddk_profile();
+    const auto& prof = mali_bionic::oracle::get_ddk_profile();
     auto& sess = mali_bionic::JitFallbackSession::global();
     sess.dumpSeedsIfRequested();
     sess.dumpProfile(
@@ -111,11 +111,11 @@ extern "C" void mali_jit_dispatch(AOTCPUState* cpu, uint64_t target_va) {
 #endif
 
 extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
-    if (target_va == mali_oracle::kSynthCtxMallocVA) {
+    if (target_va == mali_bionic::oracle::kSynthCtxMallocVA) {
         cpu->x[0] = guest_heap_alloc(static_cast<size_t>(cpu->x[0]), 16);
         return;
     }
-    if (target_va == mali_oracle::kSynthCtxFreeVA) {
+    if (target_va == mali_bionic::oracle::kSynthCtxFreeVA) {
         guest_heap_free(cpu->x[0]);
         cpu->x[0] = 0;
         return;
@@ -141,7 +141,7 @@ extern "C" void aot_unhandled_plt(AOTCPUState* cpu, uint64_t target_va) {
     if (mali_dispatch_synth_plt_va(cpu, target_va)) {
         return;
     }
-    if (mali_oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
+    if (mali_bionic::oracle::get_ddk_profile().has_r54p3_icd_bss_init) {
         if (target_va == IMAGE_BASE + 0x01c650d0ULL) {
             size_t sz = static_cast<size_t>(cpu->x[1] ? cpu->x[1] : cpu->x[0]);
             void* p = std::calloc(1, std::max<size_t>(sz, 64));

@@ -1,5 +1,5 @@
-#include "ddk_compiler_plugin.h"
-#include "ddk_vulkan_icd_plugin.h"
+#include "ddk_compiler_plugin.hpp"
+#include "ddk_vulkan_icd_plugin.hpp"
 
 namespace {
 struct MaliJitBuiltinPluginRegistrar {

@@ -1,4 +1,4 @@
-#include "mali_icd_internal.h"
+#include "mali_icd_internal.hpp"
 #include "bionic_stat_abi.hpp"
 
 #include <cstring>

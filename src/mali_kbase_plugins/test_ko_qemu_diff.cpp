@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "lifted_kbase_cpu.h"
-#include "mali_kbase_plugins/elf_ko_loader.h"
+#include "mali_kbase_plugins/elf_ko_loader.hpp"
 #include "mali_kbase_uapi.h"
 
 extern "C" {

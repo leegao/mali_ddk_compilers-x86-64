@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstring>
 
-namespace mali_r54p3 {
+namespace mali_bionic::r54p3 {
 namespace vulkan {
 
 struct DispatchTableEntry {
@@ -501,4 +501,4 @@ inline const DispatchTableEntry* lookupDispatchEntryByName(const char* name) {
 }
 
 } // namespace vulkan
-} // namespace mali_r54p3
+} // namespace mali_bionic::r54p3

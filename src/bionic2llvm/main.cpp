@@ -2,8 +2,8 @@
 #include "cli/cli_options.hpp"
 #include "driver/aot_pipeline.hpp"
 #include "driver/diagnostic_sink.hpp"
-#include "ddk_compiler_plugin.h"
-#include "ddk_vulkan_icd_plugin.h"
+#include "ddk_compiler_plugin.hpp"
+#include "ddk_vulkan_icd_plugin.hpp"
 
 #include <cstdio>
 #include <string>

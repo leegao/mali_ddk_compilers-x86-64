@@ -4,10 +4,10 @@
 
 #include <cstdint>
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 uint64_t dmabufSyncGetAllocCount();
 uint64_t dmabufSyncGetWaitCount();
 void dmabufSyncResetStats();
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub

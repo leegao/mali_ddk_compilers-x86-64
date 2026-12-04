@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace mali_kbase_stub {
+namespace mali_bionic::kbase_stub {
 
 struct KbaseProfileLayout {
     const char* profile_name;
@@ -71,4 +71,4 @@ inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*kctx_kbdev_off=*/8U,
 };
 
-} // namespace mali_kbase_stub
+} // namespace mali_bionic::kbase_stub

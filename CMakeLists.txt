@@ -382,7 +382,7 @@ if(LLVM21_LINK_LIBS)
 
         # 3b. Lift libc++_shared.so -> r54p3_libcpp_{plt_imports,exports}.inc
         #     (consumed by src/ddk_compiler/mali_plt_dispatch.cpp). Mirrors the
-        #     runtime lookup order in mali_icd_internal.h: $MALI_AOT_LIBCPP_SO,
+        #     runtime lookup order in mali_icd_internal.hpp: $MALI_AOT_LIBCPP_SO,
         #     then <oracles>/ddk/libc++_shared.so, then <oracles>/libc++_shared.so.
         if(NOT DEFINED MALI_LIBCPP_SO)
             if(DEFINED ENV{MALI_AOT_LIBCPP_SO} AND EXISTS "$ENV{MALI_AOT_LIBCPP_SO}")
@@ -590,7 +590,7 @@ if(LLVM21_LINK_LIBS)
             set(_EMBED_SRCS "")
             set(_EMBED_DEPS "")
             if(MALI_ORACLE_EMBED_GUEST_SO)
-                add_mali_embedded_guest_so("${DDK_TAG}" "${_SO_PATH}" "${_GEN_DIR}" _EMBED_SRCS _EMBED_DEPS)
+                mali_embed_guest_so("${DDK_TAG}" "${_SO_PATH}" mali_embedded_driver_so "${_GEN_DIR}" _EMBED_SRCS _EMBED_DEPS)
             endif()
 
             add_executable(ddk_${DDK_TAG}_compiler
@@ -603,8 +603,9 @@ if(LLVM21_LINK_LIBS)
                 ${PANTHOR_LIBCPP_OBJ}
                 "${BIONIC_HELPERS_OBJ}"
                 ${_EMBED_SRCS}
+                ${PANTHOR_EMBED_LIBCPP_ASM}
             )
-            add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe bionic_runtime_helpers ${_EMBED_DEPS})
+            add_dependencies(ddk_${DDK_TAG}_compiler ${DDK_TAG}_lift_cmpbe bionic_runtime_helpers ${_EMBED_DEPS} ${PANTHOR_EMBED_LIBCPP_DEP})
             if(TARGET mali_jit)
                 add_dependencies(ddk_${DDK_TAG}_compiler mali_jit)
             endif()

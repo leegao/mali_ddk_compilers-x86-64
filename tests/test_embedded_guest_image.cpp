@@ -3,7 +3,7 @@
 // memfd materialization for JIT mode.
 
 #include "driver_image_locator.hpp"
-#include "embedded_guest_image.h"
+#include "embedded_guest_image.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -114,9 +114,9 @@ std::vector<uint8_t> make_synthetic_guest_elf(const std::vector<uint8_t>& build_
 }
 
 void test_weak_defaults() {
-    expect_true(!mali_oracle::has_embedded_driver_image(),
+    expect_true(!mali_bionic::oracle::has_embedded_driver_image(),
                 "weak embedded driver image should be absent when not linked");
-    expect_true(!mali_oracle::has_embedded_libcpp_image(),
+    expect_true(!mali_bionic::oracle::has_embedded_libcpp_image(),
                 "weak embedded libcpp image should be absent when not linked");
 }
 
@@ -132,7 +132,7 @@ void test_decompress_and_memfd() {
     expect_true(zrc == Z_OK, "zlib compress2 should succeed");
     comp.resize(comp_bound);
 
-    mali_oracle::EmbeddedImageView view;
+    mali_bionic::oracle::EmbeddedImageView view;
     view.compressed_data = comp.data();
     view.compressed_size = comp.size();
     view.uncompressed_size = elf.size();
@@ -140,33 +140,33 @@ void test_decompress_and_memfd() {
 
     std::vector<uint8_t> out;
     std::string err;
-    expect_true(mali_oracle::decompress_embedded_image(view, out, &err),
+    expect_true(mali_bionic::oracle::decompress_embedded_image(view, out, &err),
                 "decompress_embedded_image should succeed on valid payload");
     expect_true(out == elf, "decompressed ELF should match input byte-for-byte");
 
     std::string parsed_bid;
-    expect_true(mali_oracle::parse_elf_gnu_build_id(out.data(), out.size(), parsed_bid),
+    expect_true(mali_bionic::oracle::parse_elf_gnu_build_id(out.data(), out.size(), parsed_bid),
                 "parse_elf_gnu_build_id should parse decompressed ELF");
     expect_true(parsed_bid == "deadbeef12345678", "parsed Build-ID should match");
 
     // Corrupt payload must fail cleanly.
     std::vector<uint8_t> bad_comp = comp;
     bad_comp[bad_comp.size() / 2] ^= 0xFF;
-    mali_oracle::EmbeddedImageView bad_view = view;
+    mali_bionic::oracle::EmbeddedImageView bad_view = view;
     bad_view.compressed_data = bad_comp.data();
     std::vector<uint8_t> bad_out;
-    expect_true(!mali_oracle::decompress_embedded_image(bad_view, bad_out, &err),
+    expect_true(!mali_bionic::oracle::decompress_embedded_image(bad_view, bad_out, &err),
                 "decompress_embedded_image should reject corrupt zlib stream");
 
     // Wrong uncompressed_size must fail cleanly.
-    mali_oracle::EmbeddedImageView wrong_sz = view;
+    mali_bionic::oracle::EmbeddedImageView wrong_sz = view;
     wrong_sz.uncompressed_size = elf.size() + 16;
-    expect_true(!mali_oracle::decompress_embedded_image(wrong_sz, bad_out, &err),
+    expect_true(!mali_bionic::oracle::decompress_embedded_image(wrong_sz, bad_out, &err),
                 "decompress_embedded_image should reject uncompressed_size mismatch");
 
     // Memfd materialization round-trip.
     std::string proc_path;
-    int fd = mali_oracle::materialize_elf_to_memfd(out, "test_mali_guest.so", proc_path, &err);
+    int fd = mali_bionic::oracle::materialize_elf_to_memfd(out, "test_mali_guest.so", proc_path, &err);
     expect_true(fd >= 0, "materialize_elf_to_memfd should return a valid fd");
     expect_true(proc_path.rfind("/proc/self/fd/", 0) == 0,
                 "materialize_elf_to_memfd should return /proc/self/fd/<N>");
@@ -219,10 +219,10 @@ void test_packer_script_strip_vs_keep() {
 
     // Decompress stripped payload and verify .text/.eh_frame are zeroed while
     // .rodata and .note.gnu.build-id are intact.
-    mali_oracle::EmbeddedImageView sv{strip_comp.data(), strip_comp.size(), elf.size(), true};
+    mali_bionic::oracle::EmbeddedImageView sv{strip_comp.data(), strip_comp.size(), elf.size(), true};
     std::vector<uint8_t> strip_elf;
     std::string err;
-    expect_true(mali_oracle::decompress_embedded_image(sv, strip_elf, &err),
+    expect_true(mali_bionic::oracle::decompress_embedded_image(sv, strip_elf, &err),
                 "decompression of --strip-text payload should succeed");
     bool text_all_zero = true;
     for (size_t i = 0x200; i < 0x200 + 16384; ++i) {
@@ -239,14 +239,14 @@ void test_packer_script_strip_vs_keep() {
     expect_true(std::memcmp(&strip_elf[0x200 + 16384], ro_expect.data(), ro_expect.size()) == 0,
                 "--strip-text must preserve .rodata byte-for-byte");
     std::string strip_bid;
-    expect_true(mali_oracle::parse_elf_gnu_build_id(strip_elf.data(), strip_elf.size(), strip_bid),
+    expect_true(mali_bionic::oracle::parse_elf_gnu_build_id(strip_elf.data(), strip_elf.size(), strip_bid),
                 "--strip-text must preserve .note.gnu.build-id");
     expect_true(strip_bid == "6eda07814fe7df7d", "stripped ELF Build-ID should match");
 
     // Decompress keep-text payload and verify full .text preservation.
-    mali_oracle::EmbeddedImageView kv{keep_comp.data(), keep_comp.size(), elf.size(), false};
+    mali_bionic::oracle::EmbeddedImageView kv{keep_comp.data(), keep_comp.size(), elf.size(), false};
     std::vector<uint8_t> keep_elf;
-    expect_true(mali_oracle::decompress_embedded_image(kv, keep_elf, &err),
+    expect_true(mali_bionic::oracle::decompress_embedded_image(kv, keep_elf, &err),
                 "decompression of --keep-text payload should succeed");
     expect_true(keep_elf == elf, "--keep-text payload must preserve full ELF including .text");
 

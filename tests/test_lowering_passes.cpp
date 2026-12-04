@@ -88,7 +88,7 @@ entry:
     cfg.enable_tail_call_devirt = false;
 
     mali_bionic::AArch64OptPassStats stats{};
-    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    int rc = mali_bionic::runAArch64OptimizationPasses(*M, cfg, stats);
     assert(rc == 0);
     assert(stats.nzcv_predicates_fused >= 3);
 
@@ -140,7 +140,7 @@ entry:
     cfg.enable_tail_call_devirt = false;
 
     mali_bionic::AArch64OptPassStats stats{};
-    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    int rc = mali_bionic::runAArch64OptimizationPasses(*M, cfg, stats);
     assert(rc == 0);
     assert(stats.link_register_stores_elided == 1);
 
@@ -169,7 +169,7 @@ entry:
     cfg.enable_tail_call_devirt = true;
 
     mali_bionic::AArch64OptPassStats stats{};
-    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    int rc = mali_bionic::runAArch64OptimizationPasses(*M, cfg, stats);
     assert(rc == 0);
     assert(stats.tail_calls_promoted == 1);
 
@@ -224,7 +224,7 @@ exit_ret:
     cfg.enable_tail_call_devirt = false;
 
     mali_bionic::AArch64OptPassStats stats{};
-    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    int rc = mali_bionic::runAArch64OptimizationPasses(*M, cfg, stats);
     assert(rc == 0);
     assert(stats.link_register_stores_elided == 1);
 
@@ -261,7 +261,7 @@ entry:
     cfg.external_leaf_safe_funcs = &externalLeafSafe;
 
     mali_bionic::AArch64OptPassStats stats{};
-    int rc = mali_bionic::runAArch64OptimizationPasses(llvm::wrap(M.get()), cfg, stats);
+    int rc = mali_bionic::runAArch64OptimizationPasses(*M, cfg, stats);
     assert(rc == 0);
     assert(stats.link_register_stores_elided == 1);
 
@@ -297,7 +297,7 @@ define void @caller_blocked(ptr %cpu) {
     cfg.enable_tail_call_devirt = true;
     cfg.external_musttail_safe_funcs = &allowed;
     mali_bionic::AArch64OptPassStats stats;
-    mali_bionic::runAArch64OptimizationPasses(llvm::wrap(mod.get()), cfg, stats);
+    mali_bionic::runAArch64OptimizationPasses(*mod, cfg, stats);
     assert(stats.tail_calls_promoted == 1);
     std::printf("  [PASS] testCrossChunkMustTailPromotion (promoted=%d)\n", stats.tail_calls_promoted);
 }

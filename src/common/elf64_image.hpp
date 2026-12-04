@@ -76,7 +76,7 @@ struct MaliHalDiscovery {
 bool discoverMaliHalEntries(const Elf64Image& img, MaliHalDiscovery& out);
 
 // Async-signal-safe, allocation-free ELF64 section lookup and PT_LOAD copy helpers
-// shared by aot_debug_line.cpp and mali_guest_image_mapper.cpp.
+// shared by mali_bionic::debug_line.cpp and mali_guest_image_mapper.cpp.
 struct Elf64SectionSpan {
     const uint8_t* data = nullptr;
     size_t size = 0;

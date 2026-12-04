@@ -1,7 +1,7 @@
-#include "trace/trace_classifier.h"
-#include "trace/trace_emitters.h"
-#include "trace/trace_model.h"
-#include "trace/trace_recorder.h"
+#include "trace/trace_classifier.hpp"
+#include "trace/trace_emitters.hpp"
+#include "trace/trace_model.hpp"
+#include "trace/trace_recorder.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
-using namespace mali_trace;
+using namespace mali_bionic::trace;
 
 namespace {
 

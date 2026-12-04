@@ -1,5 +1,5 @@
 #include "ko_lifter_config.hpp"
-#include "mali_kbase_plugins/ko_lifter_plugin.h"
+#include "mali_kbase_plugins/ko_lifter_plugin.hpp"
 
 #include "lifted_kbase_cpu.h"
 

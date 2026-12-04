@@ -416,31 +416,28 @@ private:
 
 } // namespace
 
-void runArm64BionicIdiosyncrasyLoweringPass(LLVMModuleRef M_ref, PassStats &stats) {
-    llvm::Module *M = llvm::unwrap(M_ref);
+void runArm64BionicIdiosyncrasyLoweringPass(llvm::Module &M, PassStats &stats) {
     llvm::ModuleAnalysisManager MAM;
     llvm::PassBuilder PB;
     PB.registerModuleAnalyses(MAM);
     llvm::ModulePassManager MPM;
     MPM.addPass(Arm64BionicIdiosyncrasyLoweringPass(stats));
-    MPM.run(*M, MAM);
+    MPM.run(M, MAM);
 }
 
 void runBionicToGlibcLibcLoweringPass(
-    LLVMModuleRef M_ref,
+    llvm::Module &M,
     PassStats &stats,
     AArch64LifterPlugin *plugin) {
-    llvm::Module *M = llvm::unwrap(M_ref);
     llvm::ModuleAnalysisManager MAM;
     llvm::PassBuilder PB;
     PB.registerModuleAnalyses(MAM);
     llvm::ModulePassManager MPM;
     MPM.addPass(BionicToGlibcLibcLoweringPass(stats, plugin));
-    MPM.run(*M, MAM);
+    MPM.run(M, MAM);
 }
 
-int runGuestStackAlignmentNewPMPass(LLVMModuleRef M_ref) {
-    llvm::Module *M = llvm::unwrap(M_ref);
+int runGuestStackAlignmentNewPMPass(llvm::Module &M) {
     int upgraded = 0;
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
@@ -456,13 +453,13 @@ int runGuestStackAlignmentNewPMPass(LLVMModuleRef M_ref) {
     llvm::FunctionPassManager FPM;
     FPM.addPass(GuestStackAlignmentNewPMPass(upgraded));
     MPM.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(FPM)));
-    MPM.run(*M, MAM);
+    MPM.run(M, MAM);
     return upgraded;
 }
 
 
 int runLoweringAndCodegenOnModule(
-    LLVMModuleRef M,
+    llvm::Module &M_ref_cpp,
     const char *outPath,
     bool emitLlvm,
     bool runO2,
@@ -471,11 +468,12 @@ int runLoweringAndCodegenOnModule(
     bool fastJitMode,
     const std::unordered_set<std::string> *externalLeafSafeFuncs,
     AArch64LifterPlugin *plugin) {
+    LLVMModuleRef M = llvm::wrap(&M_ref_cpp);
     char *errMsg = nullptr;
     PassStats stats{};
     int sp_align_upgraded = 0;
     {
-        llvm::Module *M_cpp = llvm::unwrap(M);
+        llvm::Module *M_cpp = &M_ref_cpp;
         llvm::LoopAnalysisManager LAM;
         llvm::FunctionAnalysisManager FAM;
         llvm::CGSCCAnalysisManager CGAM;
@@ -549,7 +547,7 @@ int runLoweringAndCodegenOnModule(
             nzcvCfg.enable_nzcv_fusion = true;
             nzcvCfg.enable_lr_elision = false;
             nzcvCfg.enable_tail_call_devirt = false;
-            if (runAArch64OptimizationPasses(M, nzcvCfg, optStats) != 0) {
+            if (runAArch64OptimizationPasses(M_ref_cpp, nzcvCfg, optStats) != 0) {
                 LLVMDisposePassBuilderOptions(opts);
                 LLVMDisposeTargetMachine(tm);
                 return 1;
@@ -579,7 +577,7 @@ int runLoweringAndCodegenOnModule(
             postCfg.enable_lr_elision = true;
             postCfg.enable_tail_call_devirt = true;
             postCfg.external_leaf_safe_funcs = externalLeafSafeFuncs;
-            if (runAArch64OptimizationPasses(M, postCfg, optStats) != 0) {
+            if (runAArch64OptimizationPasses(M_ref_cpp, postCfg, optStats) != 0) {
                 LLVMDisposeTargetMachine(tm);
                 return 1;
             }

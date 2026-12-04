@@ -1,10 +1,10 @@
-#include "trace_model.h"
+#include "trace_model.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <unordered_map>
 
-namespace mali_trace {
+namespace mali_bionic::trace {
 
 namespace {
 
@@ -538,4 +538,4 @@ CompilerTrace TraceModelBuilder::build_from_records(const std::vector<TraceRecor
     return trace;
 }
 
-} // namespace mali_trace
+} // namespace mali_bionic::trace
