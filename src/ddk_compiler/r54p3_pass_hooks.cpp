@@ -1,7 +1,16 @@
 #include "r54p3_pass_hooks.hpp"
 #include "pass_hook_policy.hpp"
 #include "lir_guest_inspector.hpp"
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include "aot_so_profiler.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include "trace/trace_recorder.hpp"
 
 #include <cstdio>

@@ -1,7 +1,13 @@
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include "ddk_profile.hpp"
+#include <csetjmp>
+#include <dlfcn.h>
+#include <sys/mman.h>
 #include "jit_fallback_session.hpp"
 #include "runtime_config.hpp"
-#include "generated/r54p3_debug_symbols.h"
+#include "mali_r54p3_debug_symbols.h"
 
 #include <algorithm>
 #include <atomic>
@@ -27,7 +33,7 @@ static thread_local sig_atomic_t t_saved_ia_guard = 0;
 void ensureCompilerJitConfigured() {
     std::call_once(g_compiler_jit_cfg_once, []() {
         const auto& prof = mali_bionic::oracle::get_ddk_profile();
-        const auto rcfg = mali_bionic::RuntimeConfig::fromEnvironment();
+        const auto rcfg = mali_bionic::RuntimeConfig::cached();
         const char* cache_root = !rcfg.jit_cache_dir.empty() ? rcfg.jit_cache_dir.c_str() : ".mali_jit_cache";
         ::mkdir(cache_root, 0755);
         std::string isolated_cache = std::string(cache_root) + "/" + prof.ddk_tag + "_" + prof.build_id_short;
@@ -49,7 +55,7 @@ void ensureCompilerJitConfigured() {
         cfg.default_batch_depth = 3;
         cfg.debug_symbol_resolver = [](uint64_t va) -> const char* {
             return mali_bionic::oracle::get_ddk_profile().has_debug_symbols
-                       ? r54p3_lookup_debug_symbol_by_va(va)
+                       ? mali_r54p3_lookup_debug_symbol_by_va(va)
                        : nullptr;
         };
         cfg.on_before_compile = []() {

@@ -156,29 +156,26 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
             return lr.ok ? 0 : 1;
         }
 
-        for (const auto &bb : fn->blocks) {
-            printf("\n%s: (start_rva=0x%08" PRIx64 ")\n", bb->name.c_str(), bb->start_pc);
-            for (const auto &inst : bb->insts) {
-                if (inst.dead) continue;
-                if (inst.tag == mali_bionic::lifter::OpTag::GuestInsnMarker) {
-                    if (!irOnly) {
-                        uint8_t bytes[4];
-                        std::memcpy(bytes, &inst.insn_word, 4);
-                        char dis[160] = "<invalid>";
-                        if (dc) LLVMDisasmInstruction(dc, bytes, 4, inst.guest_pc, dis, sizeof(dis));
-                        std::string dwarf_tag;
-                        if (loader.has_dwarf_lines && loader.dwarf_lines.count(inst.guest_pc)) {
-                            const auto &dl = loader.dwarf_lines.at(inst.guest_pc);
-                            dwarf_tag = "  [" + dl.file + ":" + std::to_string(dl.line) + "]";
-                        }
-                        printf("  ; [0x%08" PRIx64 "] %08x %s%s\n", inst.guest_pc, inst.insn_word, dis, dwarf_tag.c_str());
+        if (!irOnly) {
+            for (const auto &bb : fn->blocks) {
+                printf("\n%s: (start_rva=0x%08" PRIx64 ")\n", bb->name.c_str(), bb->start_pc);
+                for (const auto &[gpc, word] : bb->guest_markers) {
+                    uint8_t bytes[4];
+                    std::memcpy(bytes, &word, 4);
+                    char dis[160] = "<invalid>";
+                    if (dc) LLVMDisasmInstruction(dc, bytes, 4, gpc, dis, sizeof(dis));
+                    std::string dwarf_tag;
+                    if (loader.has_dwarf_lines && loader.dwarf_lines.count(gpc)) {
+                        const auto &dl = loader.dwarf_lines.at(gpc);
+                        dwarf_tag = "  [" + dl.file + ":" + std::to_string(dl.line) + "]";
                     }
-                    continue;
-                }
-                if (!asmOnly && !inst.text.empty()) {
-                    printf("    %s\n", inst.text.c_str());
+                    printf("  ; [0x%08" PRIx64 "] %08x %s%s\n", gpc, word, dis, dwarf_tag.c_str());
                 }
             }
+        }
+        if (!asmOnly) {
+            std::string ir_dump = M.serialize();
+            printf("\n%s\n", ir_dump.c_str());
         }
         if (dc) LLVMDisasmDispose(dc);
         return 0;

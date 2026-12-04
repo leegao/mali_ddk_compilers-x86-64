@@ -92,7 +92,7 @@ static inline uint64_t monotonic_ns() {
 
 static inline void ensure_env_initialized() {
     std::call_once(g_so_env_once, []() {
-    const mali_bionic::RuntimeConfig cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+    const mali_bionic::RuntimeConfig cfg = mali_bionic::RuntimeConfig::cached();
     uint32_t flags = cfg.so_debug_flags;
     if (cfg.so_profile_top_n > 0) {
         g_so_profile_top_n = cfg.so_profile_top_n;

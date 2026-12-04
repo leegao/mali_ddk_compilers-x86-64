@@ -579,6 +579,7 @@ static void test_v50_logcat_path_filter_stat_dir_and_realloc() {
 
     // 3. __android_log_write / __android_log_print execute cleanly when gated on
     setenv("MALI_BIONIC_LOGCAT", "1", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
     const char *tag = "MaliV50Test";
     const char *msg = "logcat_write_ok";
     cpu.x[0] = 4; // ANDROID_LOG_INFO
@@ -595,6 +596,7 @@ static void test_v50_logcat_path_filter_stat_dir_and_realloc() {
     log_print_stub->custom_fn(&cpu);
     assert(cpu.x[0] == 0);
     unsetenv("MALI_BIONIC_LOGCAT");
+    mali_bionic::RuntimeConfig::reloadForTests();
 
     // 4. Verify __mali_guest_realloc preserves bytes on host-heap realloc
     uint64_t p = reinterpret_cast<uint64_t>(std::malloc(16));
@@ -816,6 +818,75 @@ static void test_v57_runtime_config_cached_and_metadata_abi() {
         [](uint32_t, const char *, void *u) { ++(*static_cast<size_t *>(u)); },
         &visited);
     assert(visited == sym_count);
+    // Concurrent cached() readers + reloadForTests() writer must be race-free (R-02).
+    {
+        std::atomic<bool> stop{false};
+        std::atomic<uint64_t> reads{0};
+        std::vector<std::thread> readers;
+        for (int t = 0; t < 4; ++t) {
+            readers.emplace_back([&]() {
+                while (!stop.load(std::memory_order_relaxed)) {
+                    const auto &snap = mali_bionic::RuntimeConfig::cached();
+                    (void)snap.stub_trace;
+                    (void)snap.so_trace_bb.size();
+                    reads.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        }
+        while (reads.load(std::memory_order_relaxed) < 32) { std::this_thread::yield(); }
+        for (int i = 0; i < 64; ++i) {
+            (void)mali_bionic::RuntimeConfig::reloadForTests();
+        }
+        stop.store(true, std::memory_order_relaxed);
+        for (auto &th : readers) th.join();
+        assert(reads.load() > 0);
+    }
+    // Verify hidl_string owning-copy semantics (safe across temporary std::string destruction) & dtor.
+    {
+        auto fn_from_str = mali_bionic::lookupUnifiedLibcStub(
+            "_ZN7android8hardware11hidl_stringC1ERKNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEE");
+        auto fn_copy = mali_bionic::lookupUnifiedLibcStub("_ZN7android8hardware11hidl_stringC1ERKS1_");
+        auto fn_assign = mali_bionic::lookupUnifiedLibcStub("_ZN7android8hardware11hidl_stringaSERKS1_");
+        auto fn_dtor = mali_bionic::lookupUnifiedLibcStub("_ZN7android8hardware11hidl_stringD1Ev");
+        assert(fn_from_str && fn_copy && fn_assign && fn_dtor);
+
+        mali_bionic::GuestLibcxxString tmp_str{};
+        tmp_str.setFromSpan("hello_hidl_temp_string_over_24_chars_heap", 41,
+                            +[](size_t sz, size_t) -> uint64_t { return reinterpret_cast<uint64_t>(std::malloc(sz)); },
+                            +[](uint64_t p) -> bool { return p != 0ULL; },
+                            +[](uint64_t p) { std::free(reinterpret_cast<void *>(static_cast<uintptr_t>(p))); });
+        uint64_t hs1[2] = {0, 0};
+        AOTCPUState cpu{};
+        cpu.x[0] = reinterpret_cast<uint64_t>(hs1);
+        cpu.x[1] = reinterpret_cast<uint64_t>(&tmp_str);
+        fn_from_str(&cpu);
+        // Destroy temporary std::string; hs1 must still hold valid independent copy!
+        tmp_str.destroy(+[](uint64_t p) -> bool { return p != 0ULL; },
+                        +[](uint64_t p) { std::free(reinterpret_cast<void *>(static_cast<uintptr_t>(p))); });
+        assert((hs1[1] & 0xFFFFFFFFULL) == 41ULL);
+        assert(((hs1[1] >> 32) & 0xFFULL) == 1ULL);
+        assert(std::string(reinterpret_cast<const char *>(hs1[0])) == "hello_hidl_temp_string_over_24_chars_heap");
+
+        uint64_t hs2[2] = {0, 0};
+        cpu.x[0] = reinterpret_cast<uint64_t>(hs2);
+        cpu.x[1] = reinterpret_cast<uint64_t>(hs1);
+        fn_copy(&cpu);
+        assert(hs2[0] != hs1[0]);
+        assert(std::string(reinterpret_cast<const char *>(hs2[0])) == "hello_hidl_temp_string_over_24_chars_heap");
+
+        uint64_t hs3[2] = {0, 0};
+        cpu.x[0] = reinterpret_cast<uint64_t>(hs3);
+        cpu.x[1] = reinterpret_cast<uint64_t>(hs2);
+        fn_assign(&cpu);
+        assert(cpu.x[0] == reinterpret_cast<uint64_t>(hs3));
+        assert(hs3[0] != hs2[0]);
+
+        for (uint64_t *hs : {hs1, hs2, hs3}) {
+            cpu.x[0] = reinterpret_cast<uint64_t>(hs);
+            fn_dtor(&cpu);
+            assert(hs[1] == 0ULL);
+        }
+    }
     std::printf("[PASS] test_v57_runtime_config_cached_and_metadata_abi (syms=%zu)\n", sym_count);
 }
 

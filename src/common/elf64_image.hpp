@@ -97,4 +97,63 @@ bool copyElf64PtLoadSegmentsNoAlloc(const uint8_t* elf_base, size_t elf_size,
 bool readGnuBuildIdFromMemory(std::span<const uint8_t> bytes, std::string& out_hex);
 bool readGnuBuildIdFromFile(const std::string& path, std::string& out_hex);
 
+
+// Canonical ELF64 PT_LOAD segment & section-header views shared by elf_callgraph.cpp.
+struct Elf64SegmentInfo {
+    uint32_t type = 0;
+    uint32_t flags = 0;
+    uint64_t offset = 0;
+    uint64_t vaddr = 0;
+    uint64_t filesz = 0;
+    uint64_t memsz = 0;
+};
+
+struct Elf64FullSectionInfo {
+    std::string name;
+    uint32_t type = 0;
+    uint64_t flags = 0;
+    uint64_t addr = 0;
+    uint64_t offset = 0;
+    uint64_t size = 0;
+    uint32_t link = 0;
+    uint32_t info = 0;
+    uint64_t addralign = 0;
+    uint64_t entsize = 0;
+};
+
+bool parseElf64Headers(std::span<const uint8_t> bytes,
+                       uint16_t* out_e_type,
+                       uint16_t* out_e_machine,
+                       std::vector<Elf64SegmentInfo>* out_segments,
+                       std::vector<Elf64FullSectionInfo>* out_sections,
+                       std::string& err);
+
+// Canonical ELF64 AArch64 ET_REL (.ko) image representation shared by elf_ko_loader.cpp.
+struct Elf64RelocSymbol {
+    std::string name;
+    uint8_t info = 0;
+    uint16_t shndx = 0;
+    uint64_t value = 0;
+    uint64_t size = 0;
+};
+
+struct Elf64RelaEntry {
+    uint32_t target_section = 0;
+    uint64_t offset = 0;
+    uint32_t sym_index = 0;
+    uint32_t type = 0;
+    int64_t addend = 0;
+};
+
+struct Elf64RelocatableImage {
+    std::vector<uint8_t> raw;
+    std::vector<Elf64FullSectionInfo> sections;
+    std::vector<Elf64RelocSymbol> symbols;
+    std::vector<Elf64RelaEntry> relas;
+
+    int findSectionIndex(std::string_view name) const;
+    static bool loadFromFile(const std::string& path, Elf64RelocatableImage& out, std::string& err);
+};
+
 } // namespace mali_bionic::elf
+

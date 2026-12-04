@@ -424,7 +424,7 @@ void shim_android_log_write(AOTCPUState *cpu) {
     int prio = static_cast<int>(cpu->x[0]);
     const char *tag = android_log_ptr_valid(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "Mali";
     const char *text = android_log_ptr_valid(cpu->x[2]) ? reinterpret_cast<const char *>(cpu->x[2]) : "";
-    if (mali_bionic::RuntimeConfig::fromEnvironment().logcat_stderr) {
+    if (mali_bionic::RuntimeConfig::cached().logcat_stderr) {
         std::fprintf(stderr, "[mali_logcat][%c/%s] %s\n", android_log_prio_char(prio), tag, text);
     }
     cpu->x[0] = 0;
@@ -434,7 +434,7 @@ void shim_android_log_print(AOTCPUState *cpu) {
     int prio = static_cast<int>(cpu->x[0]);
     const char *tag = android_log_ptr_valid(cpu->x[1]) ? reinterpret_cast<const char *>(cpu->x[1]) : "Mali";
     const char *fmt = android_log_ptr_valid(cpu->x[2]) ? reinterpret_cast<const char *>(cpu->x[2]) : "";
-    if (mali_bionic::RuntimeConfig::fromEnvironment().logcat_stderr) {
+    if (mali_bionic::RuntimeConfig::cached().logcat_stderr) {
         char buf[1024];
         std::snprintf(buf, sizeof(buf), fmt,
                       cpu->x[3], cpu->x[4], cpu->x[5], cpu->x[6], cpu->x[7]);
@@ -919,7 +919,9 @@ int mali_bionic_pthread_once(uint32_t *once_ctrl, uint64_t init_routine_va) {
 
     uint32_t expected = 0;
     if (st->compare_exchange_strong(expected, 1U, std::memory_order_acquire, std::memory_order_relaxed)) {
+        alignas(16) uint8_t once_stack[65536];
         AOTCPUState cpu{};
+        cpu.sp = (reinterpret_cast<uintptr_t>(once_stack + sizeof(once_stack)) & ~uintptr_t(15)) - 16;
         cpu.tpidr_el0 = g_current_tpidr_el0;
         auto dispatch = g_guest_dispatcher.load(std::memory_order_acquire);
         if (dispatch) {

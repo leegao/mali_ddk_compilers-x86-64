@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <atomic>
+#include <memory>
 #include <mutex>
+#include <vector>
 #include <string>
 
 namespace mali_bionic {
@@ -76,29 +78,46 @@ struct RuntimeConfig {
     }
 
 
-    // Process-wide cached snapshot so hot paths never call std::getenv().
-    // Call reloadForTests() after setenv()/unsetenv() in unit tests.
+    // Process-wide cached immutable snapshot so hot paths never call std::getenv()
+    // and never race with reloadForTests(). Published snapshots are retained in
+    // s_history so existing const references remain valid without locks.
     static const RuntimeConfig &cached() {
-        static std::mutex s_mu;
-        static std::atomic<bool> s_loaded{false};
-        static RuntimeConfig s_cfg;
-        if (!s_loaded.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(s_mu);
-            if (!s_loaded.load(std::memory_order_relaxed)) {
-                s_cfg = fromEnvironment();
-                s_loaded.store(true, std::memory_order_release);
-            }
+        if (const RuntimeConfig *cur = snapshotPtr().load(std::memory_order_acquire)) {
+            return *cur;
         }
-        return s_cfg;
+        std::lock_guard<std::mutex> lk(snapshotMutex());
+        if (const RuntimeConfig *cur = snapshotPtr().load(std::memory_order_relaxed)) {
+            return *cur;
+        }
+        return publishLocked(fromEnvironment());
     }
 
     static const RuntimeConfig &reloadForTests() {
-        auto &mutable_cfg = const_cast<RuntimeConfig &>(cached());
-        static std::mutex s_reload_mu;
-        std::lock_guard<std::mutex> lk(s_reload_mu);
-        mutable_cfg = fromEnvironment();
-        return mutable_cfg;
+        std::lock_guard<std::mutex> lk(snapshotMutex());
+        return publishLocked(fromEnvironment());
     }
+
+private:
+    static std::atomic<const RuntimeConfig *> &snapshotPtr() {
+        static std::atomic<const RuntimeConfig *> s_ptr{nullptr};
+        return s_ptr;
+    }
+
+    static std::mutex &snapshotMutex() {
+        static std::mutex s_mu;
+        return s_mu;
+    }
+
+    static const RuntimeConfig &publishLocked(RuntimeConfig next) {
+        static std::vector<std::unique_ptr<const RuntimeConfig>> s_history;
+        auto owned = std::make_unique<const RuntimeConfig>(std::move(next));
+        const RuntimeConfig *raw = owned.get();
+        s_history.push_back(std::move(owned));
+        snapshotPtr().store(raw, std::memory_order_release);
+        return *raw;
+    }
+
+public:
 
     static RuntimeConfig fromEnvironment() {
         RuntimeConfig cfg;

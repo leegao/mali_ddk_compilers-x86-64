@@ -1,4 +1,6 @@
-#include "icd_internal.hpp"
+#include "icd_guest_lifecycle.hpp"
+#include "icd_synthetic_objects.hpp"
+#include "icd_wsi_bridge.hpp"
 #include "aot_so_profiler.hpp"
 #include "crash_diagnostics.hpp"
 #include "jit_fallback_session.hpp"
@@ -23,8 +25,8 @@ void *mali_vkGetDeviceProcAddr(void *device, const char *pName) {
     if (std::strcmp(pName, "vkQueuePresentKHR") == 0) return reinterpret_cast<void *>(&mali_vkQueuePresentKHR);
 
     // Delegate core device commands to lifted guest trampolines first when bound.
-    if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
-        if (void *lifted = g_lifted_dispatch(device, pName)) return lifted;
+    if (icdContext().lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
+        if (void *lifted = icdContext().lifted_dispatch(device, pName)) return lifted;
     }
     if (std::strcmp(pName, "vkDestroyDevice") == 0) return reinterpret_cast<void *>(&mali_vkDestroyDevice);
     if (std::strcmp(pName, "vkGetDeviceQueue") == 0) return reinterpret_cast<void *>(&mali_vkGetDeviceQueue);
@@ -71,16 +73,16 @@ void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
     if (std::strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) {
         return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties);
     }
-    if (g_lifted_dispatch && std::strcmp(pName, "vkCreateInstance") == 0) {
+    if (icdContext().lifted_dispatch && std::strcmp(pName, "vkCreateInstance") == 0) {
         return reinterpret_cast<void *>(&mali_vkCreateInstance_lifted_wrapper);
     }
-    if (g_lifted_dispatch && std::strcmp(pName, "vkCreateDevice") == 0) {
+    if (icdContext().lifted_dispatch && std::strcmp(pName, "vkCreateDevice") == 0) {
         return reinterpret_cast<void *>(&mali_vkCreateDevice_lifted_wrapper);
     }
     // Delegate core instance/device commands to lifted guest trampolines first when bound,
     // while keeping VK_EXT_headless_surface, VK_KHR_display, and VK_KHR_swapchain native below.
-    if (g_lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
-        if (void *lifted = g_lifted_dispatch(instance, pName)) return lifted;
+    if (icdContext().lifted_dispatch && !mali_vulkan_icd_is_native_wsi_command(pName)) {
+        if (void *lifted = icdContext().lifted_dispatch(instance, pName)) return lifted;
     }
     if (std::strcmp(pName, "vkEnumerateInstanceVersion") == 0) return reinterpret_cast<void *>(&mali_vkEnumerateInstanceVersion);
     if (std::strcmp(pName, "vkCreateInstance") == 0) return reinterpret_cast<void *>(&mali_vkCreateInstance);

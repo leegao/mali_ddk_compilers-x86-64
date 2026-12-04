@@ -31,7 +31,7 @@ set_target_properties(test_bionic_runtime_mt PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 target_compile_options(test_bionic_runtime_mt PRIVATE -O2)
-target_link_libraries(test_bionic_runtime_mt PRIVATE mali_bionic_runtime pthread)
+target_link_libraries(test_bionic_runtime_mt PRIVATE mali_bionic_runtime mali_ddk_metadata pthread)
 add_test(NAME test_bionic_runtime_mt COMMAND test_bionic_runtime_mt)
 
 option(MALI_ENABLE_TSAN_RUNTIME_TEST "Build and register ThreadSanitizer variant of test_bionic_runtime_mt" OFF)

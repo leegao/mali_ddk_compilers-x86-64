@@ -31,7 +31,7 @@ int64_t invokeSlot(size_t slot,
     MaliVulkanLiftedGuestFn fn = g_slots[slot].guest_fn.load(std::memory_order_acquire);
     if (!fn) return 0;
 
-    static const bool kTraceCalls = mali_bionic::RuntimeConfig::fromEnvironment().vk_trace_calls;
+    static const bool kTraceCalls = mali_bionic::RuntimeConfig::cached().vk_trace_calls;
     g_slots[slot].invocations.fetch_add(1, std::memory_order_relaxed);
     const int64_t ret = mali_bionic::GuestThreadContext::current().invokeAapcs64Raw12(
         fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);

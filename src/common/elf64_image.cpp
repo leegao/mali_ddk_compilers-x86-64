@@ -683,4 +683,186 @@ bool copyElf64PtLoadSegmentsNoAlloc(const uint8_t* elf_base, size_t elf_size,
     return true;
 }
 
+
+namespace {
+
+uint16_t readU16Safe(const uint8_t* p) {
+    uint16_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+uint32_t readU32Safe(const uint8_t* p) {
+    uint32_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+uint64_t readU64Safe(const uint8_t* p) {
+    uint64_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+int64_t readS64Safe(const uint8_t* p) {
+    int64_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+bool spanInBounds(size_t total, uint64_t off, uint64_t sz) {
+    return off <= total && sz <= total - off;
+}
+std::string readCStringBounded(std::span<const uint8_t> bytes, uint64_t sec_off, uint64_t sec_sz, uint32_t str_off) {
+    if (!spanInBounds(bytes.size(), sec_off, sec_sz) || str_off >= sec_sz) return {};
+    const char* base = reinterpret_cast<const char*>(bytes.data() + sec_off + str_off);
+    const size_t max_len = static_cast<size_t>(sec_sz - str_off);
+    const void* nul = std::memchr(base, '\0', max_len);
+    return nul ? std::string(base, static_cast<const char*>(nul) - base) : std::string(base, max_len);
+}
+
+} // namespace
+
+bool parseElf64Headers(std::span<const uint8_t> bytes,
+                       uint16_t* out_e_type,
+                       uint16_t* out_e_machine,
+                       std::vector<Elf64SegmentInfo>* out_segments,
+                       std::vector<Elf64FullSectionInfo>* out_sections,
+                       std::string& err) {
+    if (bytes.size() < kElf64EhdrSize ||
+        bytes[0] != 0x7F || bytes[1] != 'E' || bytes[2] != 'L' || bytes[3] != 'F' ||
+        bytes[4] != 2 /* ELFCLASS64 */ || bytes[5] != 1 /* ELFDATA2LSB */) {
+        err = "Invalid ELF64 little-endian header";
+        return false;
+    }
+    if (out_e_type) *out_e_type = readU16Safe(bytes.data() + 16);
+    if (out_e_machine) *out_e_machine = readU16Safe(bytes.data() + 18);
+
+    if (out_segments) {
+        out_segments->clear();
+        const uint64_t e_phoff = readU64Safe(bytes.data() + 32);
+        const uint16_t e_phentsize = readU16Safe(bytes.data() + 54);
+        const uint16_t e_phnum = readU16Safe(bytes.data() + 56);
+        if (e_phnum > 0 && e_phentsize >= 56 &&
+            spanInBounds(bytes.size(), e_phoff, static_cast<uint64_t>(e_phnum) * e_phentsize)) {
+            out_segments->reserve(e_phnum);
+            for (uint16_t i = 0; i < e_phnum; ++i) {
+                const uint8_t* p = bytes.data() + e_phoff + static_cast<size_t>(i) * e_phentsize;
+                Elf64SegmentInfo seg;
+                seg.type = readU32Safe(p + 0);
+                seg.flags = readU32Safe(p + 4);
+                seg.offset = readU64Safe(p + 8);
+                seg.vaddr = readU64Safe(p + 16);
+                seg.filesz = readU64Safe(p + 32);
+                seg.memsz = readU64Safe(p + 40);
+                out_segments->push_back(seg);
+            }
+        }
+    }
+
+    if (out_sections) {
+        out_sections->clear();
+        const uint64_t e_shoff = readU64Safe(bytes.data() + 40);
+        const uint16_t e_shentsize = readU16Safe(bytes.data() + 58);
+        const uint16_t e_shnum = readU16Safe(bytes.data() + 60);
+        const uint16_t e_shstrndx = readU16Safe(bytes.data() + 62);
+        if (e_shnum == 0) return true;
+        if (e_shstrndx >= e_shnum || e_shentsize < 64 ||
+            !spanInBounds(bytes.size(), e_shoff, static_cast<uint64_t>(e_shnum) * e_shentsize)) {
+            err = "Corrupt ELF64 section header table";
+            return false;
+        }
+        const uint8_t* shstr_p = bytes.data() + e_shoff + static_cast<size_t>(e_shstrndx) * e_shentsize;
+        const uint64_t shstr_off = readU64Safe(shstr_p + 24);
+        const uint64_t shstr_sz = readU64Safe(shstr_p + 32);
+        if (!spanInBounds(bytes.size(), shstr_off, shstr_sz)) {
+            err = "Out-of-bounds .shstrtab";
+            return false;
+        }
+        out_sections->reserve(e_shnum);
+        for (uint16_t i = 0; i < e_shnum; ++i) {
+            const uint8_t* p = bytes.data() + e_shoff + static_cast<size_t>(i) * e_shentsize;
+            Elf64FullSectionInfo sec;
+            const uint32_t sh_name = readU32Safe(p + 0);
+            sec.name = readCStringBounded(bytes, shstr_off, shstr_sz, sh_name);
+            sec.type = readU32Safe(p + 4);
+            sec.flags = readU64Safe(p + 8);
+            sec.addr = readU64Safe(p + 16);
+            sec.offset = readU64Safe(p + 24);
+            sec.size = readU64Safe(p + 32);
+            sec.link = readU32Safe(p + 40);
+            sec.info = readU32Safe(p + 44);
+            sec.addralign = readU64Safe(p + 48);
+            sec.entsize = readU64Safe(p + 56);
+            out_sections->push_back(std::move(sec));
+        }
+    }
+    return true;
+}
+
+int Elf64RelocatableImage::findSectionIndex(std::string_view name) const {
+    for (size_t i = 0; i < sections.size(); ++i) {
+        if (sections[i].name == name) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool Elf64RelocatableImage::loadFromFile(const std::string& path, Elf64RelocatableImage& out, std::string& err) {
+    out = Elf64RelocatableImage{};
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        err = "Cannot open ELF64 file: " + path;
+        return false;
+    }
+    out.raw.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    uint16_t e_type = 0;
+    uint16_t e_machine = 0;
+    if (!parseElf64Headers(out.raw, &e_type, &e_machine, nullptr, &out.sections, err)) {
+        err += " in: " + path;
+        return false;
+    }
+    if (e_type != 1 /* ET_REL */ || e_machine != 183 /* EM_AARCH64 */) {
+        err = "Invalid ELF64 AArch64 ET_REL header in: " + path;
+        return false;
+    }
+
+    int sym_idx = out.findSectionIndex(".symtab");
+    if (sym_idx >= 0) {
+        const auto& sym_sh = out.sections[static_cast<size_t>(sym_idx)];
+        if (!spanInBounds(out.raw.size(), sym_sh.offset, sym_sh.size) ||
+            sym_sh.link >= out.sections.size() ||
+            !spanInBounds(out.raw.size(), out.sections[sym_sh.link].offset, out.sections[sym_sh.link].size)) {
+            err = "Out-of-bounds .symtab/.strtab in: " + path;
+            return false;
+        }
+        const auto& str_sh = out.sections[sym_sh.link];
+        for (uint64_t off = sym_sh.offset;
+             sym_sh.entsize >= 24 && off + sym_sh.entsize <= sym_sh.offset + sym_sh.size;
+             off += sym_sh.entsize) {
+            const uint8_t* p = out.raw.data() + off;
+            Elf64RelocSymbol sym;
+            sym.name = readCStringBounded(out.raw, str_sh.offset, str_sh.size, readU32Safe(p + 0));
+            sym.info = p[4];
+            sym.shndx = readU16Safe(p + 6);
+            sym.value = readU64Safe(p + 8);
+            sym.size = readU64Safe(p + 16);
+            out.symbols.push_back(std::move(sym));
+        }
+    }
+
+    for (const auto& sec : out.sections) {
+        if (sec.type != 4U /* SHT_RELA */ || sec.entsize < 24) continue;
+        if (!spanInBounds(out.raw.size(), sec.offset, sec.size)) continue;
+        for (uint64_t off = sec.offset; off + sec.entsize <= sec.offset + sec.size; off += sec.entsize) {
+            const uint8_t* p = out.raw.data() + off;
+            const uint64_t r_info = readU64Safe(p + 8);
+            Elf64RelaEntry rela;
+            rela.target_section = sec.info;
+            rela.offset = readU64Safe(p + 0);
+            rela.sym_index = static_cast<uint32_t>(r_info >> 32);
+            rela.type = static_cast<uint32_t>(r_info & 0xFFFFFFFFULL);
+            rela.addend = readS64Safe(p + 16);
+            out.relas.push_back(rela);
+        }
+    }
+    return true;
+}
+
 } // namespace mali_bionic::elf
+

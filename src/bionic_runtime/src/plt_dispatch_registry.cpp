@@ -162,7 +162,7 @@ void *PltDispatchRegistry::resolveHostGlobDatSymbol(const std::string &sym) {
 
 void PltDispatchRegistry::reportUnhandledPlt(const char *tag, size_t idx, const std::string &sym, AOTCPUState *cpu) {
     unhandled_hits_.fetch_add(1, std::memory_order_relaxed);
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     bool first = false;
     if (rcfg.stub_trace || rcfg.trap_unhandled_plt) {
         std::lock_guard<std::mutex> lk(log_mu_);

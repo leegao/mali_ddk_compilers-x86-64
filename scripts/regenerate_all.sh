@@ -36,44 +36,32 @@ TRACKED_GEN_FILES=(
 )
 
 if [ "${CHECK_MODE}" -eq 1 ]; then
-    SNAP_DIR="$(mktemp -d "${ROOT_DIR}/.regen_check.XXXXXX")"
-    cleanup() {
-        for f in "${TRACKED_GEN_FILES[@]}"; do
-            if [ -f "${SNAP_DIR}/${f}" ]; then
-                cp -p "${SNAP_DIR}/${f}" "${ROOT_DIR}/${f}"
-            fi
-        done
-        rm -rf "${SNAP_DIR}"
-    }
-    trap cleanup EXIT
+    # Non-mutating drift check: emit all outputs into an isolated temp directory
+    # so concurrent ctest -j / builds never observe in-place writes.
+    TMP_OUT="$(mktemp -d)"
+    trap 'rm -rf "${TMP_OUT}"' EXIT
+    mkdir -p "${TMP_OUT}/src/ddk_compiler/generated"
 
-    for f in "${TRACKED_GEN_FILES[@]}"; do
-        if [ -f "${ROOT_DIR}/${f}" ]; then
-            mkdir -p "${SNAP_DIR}/$(dirname "${f}")"
-            cp -p "${ROOT_DIR}/${f}" "${SNAP_DIR}/${f}"
-        fi
-    done
-
-    python3 scripts/gen_bionic_glibc_stubs.py >/dev/null
-    python3 scripts/gen_aapcs64_vk_thunks.py >/dev/null
-    python3 "${SCRIPT_DIR}/gen_cmpbe_chunks.py" >/dev/null
+    python3 scripts/gen_bionic_glibc_stubs.py --out-dir "${TMP_OUT}/src/ddk_compiler/generated" >/dev/null
+    python3 scripts/gen_aapcs64_vk_thunks.py --out-dir "${TMP_OUT}/src/ddk_compiler/generated" >/dev/null
+    python3 "${SCRIPT_DIR}/gen_cmpbe_chunks.py" --check >/dev/null
 
     DRIFT=0
-    for f in "${TRACKED_GEN_FILES[@]}"; do
-        if [ -f "${SNAP_DIR}/${f}" ] && ! cmp -s "${SNAP_DIR}/${f}" "${ROOT_DIR}/${f}"; then
+    for f in         "src/ddk_compiler/generated/mali_bionic_stubs_autogen.h"         "src/ddk_compiler/generated/mali_plt_thunks_autogen.h"         "src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp"         "src/ddk_compiler/generated/mali_vk_dispatch_table_autogen.h"; do
+        if [ ! -f "${TMP_OUT}/${f}" ] || ! cmp -s "${ROOT_DIR}/${f}" "${TMP_OUT}/${f}"; then
             echo "[DRIFT] ${f} differs from generator output! Run scripts/regenerate_all.sh." >&2
-            diff -u "${SNAP_DIR}/${f}" "${ROOT_DIR}/${f}" | head -n 40 >&2 || true
+            diff -u "${ROOT_DIR}/${f}" "${TMP_OUT}/${f}" | head -n 40 >&2 || true
             DRIFT=1
         fi
     done
     if [ "${DRIFT}" -ne 0 ]; then
         exit 1
     fi
-    echo "[OK] All tracked generated files match scripts/regenerate_all.sh (0 drift)."
+    echo "[OK] All tracked generated files match scripts/regenerate_all.sh (0 drift, non-mutating)."
     exit 0
 fi
 
-echo "[1/5] Generating src/ddk_compiler/generated/r54p3_debug_symbols.h..."
+echo "[1/5] Generating src/ddk_metadata/generated/r54p3_debug_symbols.h..."
 python3 scripts/extract_r54p3_debug_symbols.py --so "${MALI_SO:-ddk/libGLES_mali.so}"
 
 echo "[2/5] Generating src/ddk_compiler/generated/mali_bionic_stubs_autogen.h & mali_plt_thunks_autogen.{h,cpp}..."

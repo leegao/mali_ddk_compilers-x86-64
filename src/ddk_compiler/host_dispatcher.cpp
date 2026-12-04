@@ -10,7 +10,15 @@
 #ifndef CMPBE_CHUNKS_VERSION
 #define CMPBE_CHUNKS_VERSION 54
 #endif
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include "aot_so_profiler.hpp"
+#include "ddk_profile.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 #include "cmpbe_chunks.h"
 #include "r54p3_pass_hooks.hpp"
 #include "trace/trace_recorder.hpp"

@@ -39,7 +39,7 @@ static uint64_t resolveUnresolvedGlobDat(const char *sym_name,
     if (std::strcmp(sym_name, "__stack_chk_guard") == 0) {
         return reinterpret_cast<uint64_t>(&s_mali_stack_guard);
     }
-    if (mali_bionic::RuntimeConfig::fromEnvironment().icd_log) {
+    if (mali_bionic::RuntimeConfig::cached().icd_log) {
         std::fprintf(stderr, "[GLOB_DAT_UNRESOLVED] sym='%s' r_type=%u rva=0x%llx\n",
                      sym_name, r_type, static_cast<unsigned long long>(rva_offset));
     }

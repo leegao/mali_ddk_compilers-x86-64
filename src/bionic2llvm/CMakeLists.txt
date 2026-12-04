@@ -21,7 +21,6 @@ target_link_libraries(bionic2llvm_decoder PUBLIC
 
 add_library(bionic2llvm_core STATIC
     ir/lifted_ir_builder.cpp
-    ir/lifted_ir_printer.cpp
     cli/cli_options.cpp
     driver/chunk_cache.cpp
     driver/lifting_session.cpp

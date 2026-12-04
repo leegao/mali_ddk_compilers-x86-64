@@ -1,3 +1,11 @@
+import argparse
+import os
+
+_vk_ap = argparse.ArgumentParser()
+_vk_ap.add_argument('--out-dir', default='src/ddk_compiler/generated')
+_vk_out_dir = _vk_ap.parse_known_args()[0].out_dir
+os.makedirs(_vk_out_dir, exist_ok=True)
+
 #!/usr/bin/env python3
 """
 Auto-generator for ARM64 AAPCS64 <-> x86-64 System V ABI Vulkan Entrypoint Thunks.
@@ -52,7 +60,7 @@ VULKAN_LIFTED_THUNK_SPECS = [
 
 def generate_dispatch_table_header(
     dispatch_hpp="scripts/r54p3_dispatch_table.hpp",
-    out_h="src/ddk_compiler/generated/mali_vk_dispatch_table_autogen.h",
+    out_h=os.path.join(_vk_out_dir, "mali_vk_dispatch_table_autogen.h"),
 ):
     import os
     import re

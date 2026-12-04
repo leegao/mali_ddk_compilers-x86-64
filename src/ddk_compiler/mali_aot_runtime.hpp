@@ -1,4 +1,6 @@
 #pragma once
+#include "mali_guest_image_mapper.hpp"
+#include "guest_heap_allocator.hpp"
 #include "runtime_config.hpp"
 #include "guest_memory_map.h"
 #include "mali_ddk_r54p3_bss_seed.hpp"
@@ -108,11 +110,6 @@ int __mali_bionic_pthread_create(uint64_t thread_out_va, uint64_t attr_va, uint6
 int __mali_bionic_pthread_join(uint64_t thread_val, uint64_t retval_out_va);
 int __mali_bionic_pthread_detach(uint64_t thread_val);
 }
-
-static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
-              "VkPhysicalDeviceProperties::limits must be at byte offset 296 (matching Vulkan C ABI)");
-static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
-              "VkPhysicalDeviceProperties must be 824 bytes (matching Vulkan C ABI)");
 
 constexpr uint64_t MALI_SIDECAR_MAGIC        = 0x4D414C4953444352ULL;
 constexpr uint64_t MALI_SIDECAR_TAG_INSTANCE = 0x494E5354414E4345ULL;

@@ -1,6 +1,10 @@
 // Runtime state, host Vulkan allocator table, and thread-local guard declarations for ddk_compiler.
 #pragma once
 #include "compiler_aot_symbols.hpp"
+#include <csignal>
+#include <mutex>
+#include <unordered_map>
+#include "mali_kbase_backend_abi.h"
 
 struct HostVkAllocatorTable {
     std::mutex mtx;
@@ -70,9 +74,7 @@ extern "C" void aot_host_hle_dispatch(AOTCPUState* cpu, uint64_t target_va);
 extern "C" void libcpp_indirect_dispatch(AOTCPUState* cpu, uint64_t target_va);
 extern "C" void libcpp_run_dt_init_array(AOTCPUState* cpu);
 extern "C" void mali_init_plt_tables();
+extern "C" const MaliKbaseBackendOps* mali_compiler_active_kbase_ops(void);
 extern "C" uint64_t mali_resolve_glob_dat_symbol(const char* sym_name, int64_t addend);
 // Section 3: ELF64 Image Mapper & AOT Driver Context Manager
 
-#include "mali_guest_image_mapper.hpp"
-#include "mali_aot_runtime.hpp"
-#include "mali_legacy_icd_handles.hpp"

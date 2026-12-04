@@ -1,6 +1,7 @@
 #include "mali_kbase_plugins/elf_ko_loader.hpp"
 
 #include "lifted_kbase_cpu.h"
+#include "elf64_image.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -12,11 +13,6 @@ namespace mali_bionic {
 
 namespace {
 
-uint16_t readU16Le(const uint8_t *p) {
-    uint16_t v = 0;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
 
 uint32_t readU32Le(const uint8_t *p) {
     uint32_t v = 0;
@@ -30,17 +26,7 @@ int32_t readS32Le(const uint8_t *p) {
     return v;
 }
 
-uint64_t readU64Le(const uint8_t *p) {
-    uint64_t v = 0;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
 
-int64_t readS64Le(const uint8_t *p) {
-    int64_t v = 0;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
 
 } // namespace
 
@@ -52,14 +38,8 @@ uint32_t ELF64KoLoaderPass::resolveProfileId(const std::string &mod_label) {
 }
 
 bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &ko_path, std::string &err) {
-    std::ifstream f(ko_path, std::ios::binary);
-    if (!f) {
-        err = "Cannot open ELF64 .ko file: " + ko_path;
-        return false;
-    }
-    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (data.size() < 64 || std::memcmp(data.data(), "\x7f""ELF", 4) != 0) {
-        err = "Invalid ELF64 header in: " + ko_path;
+    mali_bionic::elf::Elf64RelocatableImage img;
+    if (!mali_bionic::elf::Elf64RelocatableImage::loadFromFile(ko_path, img, err)) {
         return false;
     }
 
@@ -68,77 +48,9 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
     path = ko_path;
     profile_id = resolveProfileId(mod_label);
 
-    if (data.size() < 64 || data[0] != 0x7F || data[1] != 'E' || data[2] != 'L' || data[3] != 'F' ||
-        data[4] != 2 /* ELFCLASS64 */ || data[5] != 1 /* ELFDATA2LSB */ ||
-        readU16Le(&data[16]) != 1 /* ET_REL */ || readU16Le(&data[18]) != 183 /* EM_AARCH64 */) {
-        err = "Invalid ELF64 AArch64 ET_REL header in: " + ko_path;
-        return false;
-    }
-
-    auto sliceInBounds = [&](uint64_t off, uint64_t sz) -> bool {
-        return off <= data.size() && sz <= data.size() - off;
-    };
-    auto readBoundedStr = [&](uint64_t sec_off, uint64_t sec_sz, uint32_t str_off) -> std::string {
-        if (!sliceInBounds(sec_off, sec_sz) || str_off >= sec_sz) return {};
-        const char *base = reinterpret_cast<const char *>(&data[sec_off + str_off]);
-        const size_t max_len = static_cast<size_t>(sec_sz - str_off);
-        const void *nul = std::memchr(base, '\0', max_len);
-        return nul ? std::string(base, static_cast<const char *>(nul) - base) : std::string(base, max_len);
-    };
-
-    const uint64_t e_shoff = readU64Le(&data[40]);
-    const uint16_t e_shentsize = readU16Le(&data[58]);
-    const uint16_t e_shnum = readU16Le(&data[60]);
-    const uint16_t e_shstrndx = readU16Le(&data[62]);
-
-    if (e_shnum == 0 || e_shstrndx >= e_shnum || e_shentsize < 64 ||
-        !sliceInBounds(e_shoff, static_cast<uint64_t>(e_shnum) * e_shentsize)) {
-        err = "Corrupt ELF64 section header table in: " + ko_path;
-        return false;
-    }
-
-    struct Shdr {
-        uint32_t sh_name;
-        uint32_t sh_type;
-        uint64_t sh_flags;
-        uint64_t sh_addr;
-        uint64_t sh_offset;
-        uint64_t sh_size;
-        uint32_t sh_link;
-        uint32_t sh_info;
-        uint64_t sh_addralign;
-        uint64_t sh_entsize;
-    };
-    std::vector<Shdr> shdrs(e_shnum);
-    for (uint16_t i = 0; i < e_shnum; ++i) {
-        const uint8_t *p = &data[e_shoff + static_cast<size_t>(i) * e_shentsize];
-        shdrs[i].sh_name = readU32Le(p + 0);
-        shdrs[i].sh_type = readU32Le(p + 4);
-        shdrs[i].sh_flags = readU64Le(p + 8);
-        shdrs[i].sh_addr = readU64Le(p + 16);
-        shdrs[i].sh_offset = readU64Le(p + 24);
-        shdrs[i].sh_size = readU64Le(p + 32);
-        shdrs[i].sh_link = readU32Le(p + 40);
-        shdrs[i].sh_info = readU32Le(p + 44);
-        shdrs[i].sh_addralign = readU64Le(p + 48);
-        shdrs[i].sh_entsize = readU64Le(p + 56);
-    }
-
-    const Shdr &shstr_sh = shdrs[e_shstrndx];
-    if (!sliceInBounds(shstr_sh.sh_offset, shstr_sh.sh_size)) {
-        err = "Out-of-bounds .shstrtab in: " + ko_path;
-        return false;
-    }
-
-    int sym_sidx = -1;
-    int text_sidx = -1;
-    int ro_sidx = -1;
-    for (uint16_t i = 0; i < e_shnum; ++i) {
-        std::string sname = readBoundedStr(shstr_sh.sh_offset, shstr_sh.sh_size, shdrs[i].sh_name);
-        if (sname == ".symtab") sym_sidx = i;
-        else if (sname == ".text") text_sidx = i;
-        else if (sname == ".rodata") ro_sidx = i;
-    }
+    const int sym_sidx = img.findSectionIndex(".symtab");
+    const int text_sidx = img.findSectionIndex(".text");
+    const int ro_sidx = img.findSectionIndex(".rodata");
     if (sym_sidx < 0 || text_sidx < 0 || ro_sidx < 0) {
         err = "Missing .symtab, .text, or .rodata in " + ko_path;
         return false;
@@ -146,80 +58,51 @@ bool ELF64KoLoaderPass::parse(const std::string &mod_label, const std::string &k
     text_idx = static_cast<uint16_t>(text_sidx);
     ro_idx = static_cast<uint16_t>(ro_sidx);
 
-    const Shdr &text_sh = shdrs[text_sidx];
-    const Shdr &ro_sh = shdrs[ro_sidx];
-    const Shdr &sym_sh = shdrs[sym_sidx];
-    if (!sliceInBounds(text_sh.sh_offset, text_sh.sh_size) ||
-        !sliceInBounds(ro_sh.sh_offset, ro_sh.sh_size) ||
-        !sliceInBounds(sym_sh.sh_offset, sym_sh.sh_size) ||
-        sym_sh.sh_link >= e_shnum ||
-        !sliceInBounds(shdrs[sym_sh.sh_link].sh_offset, shdrs[sym_sh.sh_link].sh_size)) {
-        err = "Out-of-bounds .text/.rodata/.symtab/.strtab in: " + ko_path;
+    const auto &text_sh = img.sections[static_cast<size_t>(text_sidx)];
+    const auto &ro_sh = img.sections[static_cast<size_t>(ro_sidx)];
+    if (text_sh.offset + text_sh.size > img.raw.size() || ro_sh.offset + ro_sh.size > img.raw.size()) {
+        err = "Out-of-bounds .text/.rodata in: " + ko_path;
         return false;
     }
-    text.assign(data.begin() + text_sh.sh_offset, data.begin() + text_sh.sh_offset + text_sh.sh_size);
-    rodata.assign(data.begin() + ro_sh.sh_offset, data.begin() + ro_sh.sh_offset + ro_sh.sh_size);
+    text.assign(img.raw.begin() + static_cast<std::ptrdiff_t>(text_sh.offset),
+                img.raw.begin() + static_cast<std::ptrdiff_t>(text_sh.offset + text_sh.size));
+    rodata.assign(img.raw.begin() + static_cast<std::ptrdiff_t>(ro_sh.offset),
+                  img.raw.begin() + static_cast<std::ptrdiff_t>(ro_sh.offset + ro_sh.size));
 
     std::set<uint64_t> ro_bounds = {0ULL, static_cast<uint64_t>(rodata.size())};
-
-    const Shdr &str_sh = shdrs[sym_sh.sh_link];
-
-    struct RawSym {
-        std::string name;
-        uint8_t info;
-        uint16_t shndx;
-        uint64_t val;
-        uint64_t size;
-    };
-    std::vector<RawSym> syms;
-    for (uint64_t off = sym_sh.sh_offset;
-         sym_sh.sh_entsize > 0 && off + sym_sh.sh_entsize <= sym_sh.sh_offset + sym_sh.sh_size;
-         off += sym_sh.sh_entsize) {
-        const uint8_t *p = &data[off];
-        const uint32_t st_name = readU32Le(p + 0);
-        const uint8_t st_info = p[4];
-        const uint16_t st_shndx = readU16Le(p + 6);
-        const uint64_t st_value = readU64Le(p + 8);
-        const uint64_t st_size = readU64Le(p + 16);
-        std::string sname = readBoundedStr(str_sh.sh_offset, str_sh.sh_size, st_name);
-        syms.push_back({sname, st_info, st_shndx, st_value, st_size});
-
-        if (st_shndx == ro_idx) {
-            if (st_value <= rodata.size()) ro_bounds.insert(st_value);
-            if (st_size > 0 && st_value + st_size <= rodata.size()) ro_bounds.insert(st_value + st_size);
-            if (!sname.empty() && sname[0] != '$') ro_sym_by_addr[st_value] = sname;
+    const auto &syms = img.symbols;
+    for (const auto &sym : syms) {
+        if (sym.shndx == ro_idx) {
+            if (sym.value <= rodata.size()) ro_bounds.insert(sym.value);
+            if (sym.size > 0 && sym.value + sym.size <= rodata.size()) ro_bounds.insert(sym.value + sym.size);
+            if (!sym.name.empty() && sym.name[0] != '$') ro_sym_by_addr[sym.value] = sym.name;
         }
-        if (!sname.empty()) {
-            sym_by_name[sname] = {st_info, st_shndx, st_value, st_size};
-            if (st_shndx == text_idx && sname[0] != '$' &&
-                (sname.size() < 7 || sname.substr(sname.size() - 7) != ".cfi_jt")) {
-                sym_by_addr[st_value] = sname;
+        if (!sym.name.empty()) {
+            sym_by_name[sym.name] = {sym.info, sym.shndx, sym.value, sym.size};
+            if (sym.shndx == text_idx && sym.name[0] != '$' &&
+                (sym.name.size() < 7 || sym.name.substr(sym.name.size() - 7) != ".cfi_jt")) {
+                sym_by_addr[sym.value] = sym.name;
             }
         }
     }
 
-    for (uint16_t i = 0; i < e_shnum; ++i) {
-        // SHT_RELA (4) targeting .text
-        if (shdrs[i].sh_type == 4U && shdrs[i].sh_info == static_cast<uint32_t>(text_idx)) {
-            for (uint64_t off = shdrs[i].sh_offset;
-                 shdrs[i].sh_entsize > 0 && off + shdrs[i].sh_entsize <= shdrs[i].sh_offset + shdrs[i].sh_size;
-                 off += shdrs[i].sh_entsize) {
-                const uint8_t *p = &data[off];
-                const uint64_t r_offset = readU64Le(p + 0);
-                const uint64_t r_info = readU64Le(p + 8);
-                const int64_t r_addend = readS64Le(p + 16);
-                const uint32_t r_sym = static_cast<uint32_t>(r_info >> 32);
-                const uint32_t r_type = static_cast<uint32_t>(r_info & 0xFFFFFFFFULL);
-                if (r_sym < syms.size()) {
+    for (const auto &r : img.relas) {
+        if (r.target_section == static_cast<uint32_t>(text_idx) && r.sym_index < syms.size()) {
+            const uint64_t r_offset = r.offset;
+            const uint32_t r_type = r.type;
+            const uint32_t r_sym = r.sym_index;
+            const int64_t r_addend = r.addend;
+            if (true) {
+                {
                     relas[r_offset] = {
                         r_type,
                         syms[r_sym].name,
                         syms[r_sym].shndx,
-                        syms[r_sym].val,
+                        syms[r_sym].value,
                         r_addend
                     };
                     if (syms[r_sym].shndx == ro_idx) {
-                        const int64_t target_ro = static_cast<int64_t>(syms[r_sym].val) + r_addend;
+                        const int64_t target_ro = static_cast<int64_t>(syms[r_sym].value) + r_addend;
                         if (target_ro >= 0 && static_cast<uint64_t>(target_ro) <= rodata.size()) {
                             ro_bounds.insert(static_cast<uint64_t>(target_ro));
                         }

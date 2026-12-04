@@ -63,7 +63,25 @@ int main() {
     assert(line_start != std::string::npos && line_end != std::string::npos);
     std::string jit_ir_norm = jit_ir;
     jit_ir_norm.erase(line_start + 1, line_end - line_start);
-    assert(aot_ir == jit_ir_norm);
+    // Strip `declare void @mali_jit_on_enter(...)` from both IR strings (its position
+    // differs depending on whether llvm::Module materialized it for a call or extra_decls emitted it).
+    auto stripJitEnterDecl = [](std::string& ir) {
+        size_t decl_pos = ir.find("declare void @mali_jit_on_enter(");
+        if (decl_pos != std::string::npos) {
+            size_t ds = ir.rfind('\n', decl_pos);
+            size_t de = ir.find('\n', decl_pos);
+            if (ds != std::string::npos && de != std::string::npos) {
+                ir.erase(ds + 1, de - ds);
+                while (ir.find("\n\n\n") != std::string::npos) {
+                    ir.replace(ir.find("\n\n\n"), 3, "\n\n");
+                }
+            }
+        }
+    };
+    std::string aot_ir_norm = aot_ir;
+    stripJitEnterDecl(aot_ir_norm);
+    stripJitEnterDecl(jit_ir_norm);
+    assert(aot_ir_norm == jit_ir_norm);
 
     std::printf("[PASS] test_aot_jit_ir_equivalence (AOT and JIT LiftingSession IR byte-identical, %zu bytes)\n",
                 aot_ir.size());

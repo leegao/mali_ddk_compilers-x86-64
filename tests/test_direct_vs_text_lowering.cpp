@@ -118,11 +118,7 @@ void testDirectVsTextLoweringEquivalence() {
     Module mod("h5_direct_vs_text", "x86_64-pc-linux-gnu");
     auto* fn = mod.create_function("h5test_sub_00000000", 0ULL, code.size() * 4ULL);
     lifter.liftFunction(0ULL, mod, fn);
-    for (auto& bb : fn->blocks) {
-        bb->llvm_bb = nullptr;
-        for (auto& inst : bb->insts) inst.llvm_inst = nullptr;
-    }
-    fn->release_llvm_body();
+    // llvm::Module is the single canonical IR (Wave v58-B).
     lifter.populateModuleHeader(mod, {0ULL}, false);
     AArch64ToLLVMIRLiftingPass::runLifterLoweringPasses(mod);
 
@@ -306,7 +302,46 @@ void testNativeLlvmEmittersKeepCompleteModule() {
     std::printf("[PASS] testNativeLlvmEmittersKeepCompleteModule (FNeg, FCmp, ExtractElementDyn, Switch, CallPtr, Phi -> direct llvm::Module)\n");
 }
 
+
+static void testNativeDebugInfoDirectLowering() {
+    using namespace mali_bionic::lifter;
+    Module mod("v58b_di_test", "x86_64-unknown-linux-gnu");
+    mod.emit_debug_info = true;
+    mod.debug_default_file = "test_guest.c";
+    mod.debug_line_map[0x1000] = {"test_guest.c", 42, 1};
+    mod.debug_line_map[0x1004] = {"test_guest.c", 43, 1};
+
+    auto* fn = mod.create_function("test_di_fn", 0x1000, 0x1008);
+    auto* entry = fn->create_block("entry", 0x1000);
+    IRBuilder b(fn, entry);
+    b.emit_guest_marker(0x1000, 0xD503201FU);
+    auto x0 = b.read_arch_reg(0, TypeKind::Int64);
+    b.emit_guest_marker(0x1004, 0xD65F03C0U);
+    b.write_arch_reg(0, b.CreateAdd(TypeKind::Int64, x0, Value::imm_u64(1)));
+    b.CreateRetVoid();
+
+    H5_CHECK(mod.has_complete_llvm_module());
+    std::string ir = mod.serialize();
+    H5_CHECK(ir.find("!DISubprogram") != std::string::npos);
+    H5_CHECK(ir.find("!DILocation(line: 42") != std::string::npos);
+    H5_CHECK(!llvm::verifyModule(mod.raw_module()));
+
+    const auto tmp = std::filesystem::temp_directory_path() / "bionic2llvm_v58b_di_direct";
+    std::filesystem::create_directories(tmp);
+    const auto out_o = tmp / "di_direct.o";
+    mali_bionic::LifterConfig cfg;
+    cfg.emit_debug_info = true;
+    LiftingSession session(cfg, nullptr, nullDiagnosticSink());
+    const uint64_t before = LiftingSession::directModuleLoweringsCount();
+    H5_CHECK(session.lowerInMemoryModule(mod, out_o.c_str(), false, true, nullptr, true) == 0);
+    H5_CHECK(LiftingSession::directModuleLoweringsCount() == before + 1);
+    H5_CHECK(readFileBytes(out_o).size() > 64);
+    std::filesystem::remove_all(tmp);
+    std::printf("[PASS] testNativeDebugInfoDirectLowering (DIBuilder + in-memory lowering verified)\n");
+}
+
 int main() {
+    testNativeDebugInfoDirectLowering();
     testGuestStackAlignmentNewPM();
     testDirectVsTextLoweringEquivalence();
     testRetainedLlvmModuleZeroParseFastPath();

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <pthread.h>
 #include <unistd.h>
+#include <string>
 
 extern "C" {
 

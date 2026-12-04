@@ -40,7 +40,7 @@ struct AotCliConfig {
     std::string cpu_arch;
     bool emit_llvm = false;
     bool run_o2 = true;
-    bool direct_llvm_lowering = false;
+    bool direct_llvm_lowering = true;
 
     // --compile-ll-dir / --lift-so / --lift-libcpp
     size_t jobs = 0; // 0 => inherit from LifterConfig::fromEnvironment()

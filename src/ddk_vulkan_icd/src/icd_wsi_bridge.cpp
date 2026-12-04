@@ -1,4 +1,6 @@
-#include "icd_internal.hpp"
+#include "icd_wsi_bridge.hpp"
+#include "icd_synthetic_objects.hpp"
+#include "icd_guest_lifecycle.hpp"
 
 #include <atomic>
 
@@ -122,15 +124,15 @@ int32_t mali_vkCreateSwapchainKHR(void *device, const VkSwapchainCreateInfoKHRLo
     if (pCreateInfo && pCreateInfo->imageExtent.width > 0 && pCreateInfo->imageExtent.height > 0) {
         sc->extent = pCreateInfo->imageExtent;
     }
-    if (g_lifted_dispatch && pCreateInfo) {
+    if (icdContext().lifted_dispatch && pCreateInfo) {
         using CreateImageFn = int32_t (*)(void *, const VkImageCreateInfoLocal *, const void *, uint64_t *);
         using GetImgMemReqFn = void (*)(void *, uint64_t, VkMemoryRequirementsLocal *);
         using AllocMemFn = int32_t (*)(void *, const VkMemoryAllocateInfoLocal *, const void *, uint64_t *);
         using BindImgMemFn = int32_t (*)(void *, uint64_t, uint64_t, uint64_t);
-        auto fn_ci = reinterpret_cast<CreateImageFn>(g_lifted_dispatch(device, "vkCreateImage"));
-        auto fn_mr = reinterpret_cast<GetImgMemReqFn>(g_lifted_dispatch(device, "vkGetImageMemoryRequirements"));
-        auto fn_am = reinterpret_cast<AllocMemFn>(g_lifted_dispatch(device, "vkAllocateMemory"));
-        auto fn_bm = reinterpret_cast<BindImgMemFn>(g_lifted_dispatch(device, "vkBindImageMemory"));
+        auto fn_ci = reinterpret_cast<CreateImageFn>(icdContext().lifted_dispatch(device, "vkCreateImage"));
+        auto fn_mr = reinterpret_cast<GetImgMemReqFn>(icdContext().lifted_dispatch(device, "vkGetImageMemoryRequirements"));
+        auto fn_am = reinterpret_cast<AllocMemFn>(icdContext().lifted_dispatch(device, "vkAllocateMemory"));
+        auto fn_bm = reinterpret_cast<BindImgMemFn>(icdContext().lifted_dispatch(device, "vkBindImageMemory"));
         if (fn_ci && fn_mr && fn_am && fn_bm) {
             sc->owns_lifted_images = true;
             for (uint32_t i = 0; i < sc->image_count; ++i) {
@@ -177,12 +179,12 @@ void mali_vkDestroySwapchainKHR(void *device, uint64_t swapchain, const void *pA
     (void)pAllocator;
     auto *sc = reinterpret_cast<MaliVkSwapchain *>(swapchain);
     if (!sc) return;
-    if (sc->owns_lifted_images && g_lifted_dispatch) {
+    if (sc->owns_lifted_images && icdContext().lifted_dispatch) {
         void *dev = device ? device : sc->lifted_device;
         using DestroyImageFn = void (*)(void *, uint64_t, const void *);
         using FreeMemFn = void (*)(void *, uint64_t, const void *);
-        auto fn_di = reinterpret_cast<DestroyImageFn>(g_lifted_dispatch(dev, "vkDestroyImage"));
-        auto fn_fm = reinterpret_cast<FreeMemFn>(g_lifted_dispatch(dev, "vkFreeMemory"));
+        auto fn_di = reinterpret_cast<DestroyImageFn>(icdContext().lifted_dispatch(dev, "vkDestroyImage"));
+        auto fn_fm = reinterpret_cast<FreeMemFn>(icdContext().lifted_dispatch(dev, "vkFreeMemory"));
         for (size_t i = 0; i < sc->images.size(); ++i) {
             if (fn_di && sc->images[i]) fn_di(dev, sc->images[i], nullptr);
             if (fn_fm && i < sc->memories.size() && sc->memories[i]) fn_fm(dev, sc->memories[i], nullptr);
@@ -215,12 +217,12 @@ int32_t mali_vkAcquireNextImageKHR(void *device, uint64_t swapchain, uint64_t ti
     sc->next_image++;
     // Signal guest sync primitives via a zero-op queue submit in lifted mode
     // so conformant applications waiting on the acquire fence/semaphore never deadlock.
-    if (g_lifted_dispatch && (fence != 0 || semaphore != 0)) {
+    if (icdContext().lifted_dispatch && (fence != 0 || semaphore != 0)) {
         void *dev = device ? device : sc->lifted_device;
         using GetQueueFn = void (*)(void *, uint32_t, uint32_t, void **);
         using QueueSubmitFn = int32_t (*)(void *, uint32_t, const VkSubmitInfoLocal *, uint64_t);
-        auto fn_gq = reinterpret_cast<GetQueueFn>(g_lifted_dispatch(dev, "vkGetDeviceQueue"));
-        auto fn_qs = reinterpret_cast<QueueSubmitFn>(g_lifted_dispatch(dev, "vkQueueSubmit"));
+        auto fn_gq = reinterpret_cast<GetQueueFn>(icdContext().lifted_dispatch(dev, "vkGetDeviceQueue"));
+        auto fn_qs = reinterpret_cast<QueueSubmitFn>(icdContext().lifted_dispatch(dev, "vkQueueSubmit"));
         if (fn_gq && fn_qs) {
             void *q = nullptr;
             fn_gq(dev, 0, 0, &q);
@@ -243,7 +245,7 @@ int32_t mali_vkAcquireNextImageKHR(void *device, uint64_t swapchain, uint64_t ti
 
 int32_t mali_vkQueuePresentKHR(void *queue, const VkPresentInfoKHRLocal *pPresentInfo) {
     if (!queue || !pPresentInfo) return VK_ERROR_DEVICE_LOST_LOCAL;
-    if (!g_lifted_dispatch) {
+    if (!icdContext().lifted_dispatch) {
         auto *q = static_cast<MaliVkQueue *>(queue);
         if (!q->device) return VK_ERROR_DEVICE_LOST_LOCAL;
         if (mali_vulkan_icd_exercise_csf_queue(q->device) != 0) {

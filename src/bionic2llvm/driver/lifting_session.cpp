@@ -45,13 +45,7 @@ std::unique_ptr<Module> LiftingSession::liftFunctionsToModule(
         std::string sym = cfg_.prefix + "_sub_" + AArch64ToLLVMIRLiftingPass::hex8(faddr);
         auto* fn = M->create_function(sym, faddr, faddr + 4);
         lifter.liftFunction(faddr, *M, fn);
-        if (!retain_llvm_body) {
-            for (auto& bb : fn->blocks) {
-                bb->llvm_bb = nullptr;
-                for (auto& inst : bb->insts) inst.llvm_inst = nullptr;
-            }
-            fn->release_llvm_body();
-        }
+        (void)retain_llvm_body; // llvm::Module is the single canonical IR (Wave v58-B).
     }
 
     lifter.populateModuleHeader(*M, def_set, false);
@@ -97,6 +91,7 @@ int LiftingSession::lowerInMemoryModule(
     // live llvm::Function bodies and no text-only IR constructs were emitted,
     // verify and lower the live llvm::Module directly without textual `.ll`
     // serialization or LLVMParseIRInContext.
+    lifted_mod.finalize_debug_info();
     if (lifted_mod.has_complete_llvm_module()) {
         ensureLlvmTargetsInitialized();
         llvm::Module& raw_mod = lifted_mod.raw_module();

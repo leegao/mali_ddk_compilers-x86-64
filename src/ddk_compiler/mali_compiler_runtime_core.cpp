@@ -1,5 +1,16 @@
 #include "runtime_config.hpp"
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+#include "mali_aot_runtime.hpp"
+#include "mali_legacy_icd_handles.hpp"
+#include "mali_kbase_uapi.h"
+#include "../mali_kbase_abi/mali_kbase_emu.h"
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <sys/mman.h>
+#include <unistd.h>
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_backend_abi.h"
 #include "bionic_stat_abi.hpp"
@@ -163,6 +174,23 @@ int compilerDefaultDmabufAlloc(uint64_t /*allocator*/, const char* /*heap*/, siz
     return fd;
 }
 
+int compilerDefaultSyncWait(int /*fd*/, int /*timeout_ms*/) { return 0; }
+int compilerDefaultSyncMerge(const char* /*name*/, int fd1, int /*fd2*/) { return fd1; }
+void compilerDefaultGetStats(MaliKbaseBackendStats* out_stats) {
+    if (out_stats) std::memset(out_stats, 0, sizeof(*out_stats));
+}
+void compilerDefaultResetStats(void) {}
+int compilerDefaultIsMaliFd(int fd) { return (fd >= 1000 && fd < 2000) ? 1 : 0; }
+int compilerDefaultFstat(int fd, void* st) {
+    return mali_kbase_emu_fstat_direct(fd, static_cast<struct stat*>(st));
+}
+int compilerDefaultStat(const char* path, void* st) {
+    return mali_kbase_emu_stat_direct(path, static_cast<struct stat*>(st));
+}
+int compilerDefaultAccess(const char* path, int mode) {
+    return mali_kbase_emu_access_direct(path, mode);
+}
+
 const MaliKbaseBackendOps kCompilerDefaultKbaseOps = {
     MALI_KBASE_BACKEND_ABI_VERSION,
     "compiler-kbase-default",
@@ -175,14 +203,14 @@ const MaliKbaseBackendOps kCompilerDefaultKbaseOps = {
     compilerDefaultRead,
     compilerDefaultDmabufCreate,
     compilerDefaultDmabufAlloc,
-    nullptr,
-    nullptr,
-    nullptr,
-    nullptr,
-    nullptr,
-    nullptr,
-    nullptr,
-    nullptr,
+    compilerDefaultSyncWait,
+    compilerDefaultSyncMerge,
+    compilerDefaultGetStats,
+    compilerDefaultResetStats,
+    compilerDefaultIsMaliFd,
+    compilerDefaultFstat,
+    compilerDefaultStat,
+    compilerDefaultAccess,
 };
 
 const MaliKbaseBackendOps* activeCompilerKbaseOps() {
@@ -193,6 +221,10 @@ const MaliKbaseBackendOps* activeCompilerKbaseOps() {
 }
 
 } // namespace
+
+extern "C" const MaliKbaseBackendOps* mali_compiler_active_kbase_ops(void) {
+    return activeCompilerKbaseOps();
+}
 
 extern "C" uint64_t bionic_mali_open_stub(uint64_t path_addr, uint64_t flags) {
     const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
@@ -259,7 +291,7 @@ extern "C" uint64_t bionic_mali_fstat_stub(uint64_t fd, uint64_t buf_addr) {
         return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
     }
     struct stat st{};
-    int rc = mali_kbase_emu_fstat_direct(static_cast<int>(fd), &st);
+    int rc = ops->fstat_mali ? ops->fstat_mali(static_cast<int>(fd), &st) : -1;
     if (rc == 0 && buf_addr) {
         mali_bionic::writeAarch64BionicStat(reinterpret_cast<void*>(buf_addr), st);
     }
@@ -273,7 +305,7 @@ extern "C" uint64_t bionic_mali_stat_stub(uint64_t path_addr, uint64_t buf_addr)
         return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
     }
     struct stat st{};
-    int rc = mali_kbase_emu_stat_direct(reinterpret_cast<const char*>(path_addr), &st);
+    int rc = ops->stat_mali ? ops->stat_mali(reinterpret_cast<const char*>(path_addr), &st) : -1;
     if (rc == 0 && buf_addr) {
         mali_bionic::writeAarch64BionicStat(reinterpret_cast<void*>(buf_addr), st);
     }
@@ -284,7 +316,7 @@ extern "C" uint64_t bionic_mali_access_stub(uint64_t path_addr, uint64_t mode) {
     const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
     int rc = ops->access_mali
         ? ops->access_mali(reinterpret_cast<const char*>(path_addr), static_cast<int>(mode))
-        : mali_kbase_emu_access_direct(reinterpret_cast<const char*>(path_addr), static_cast<int>(mode));
+        : -1;
     return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
 }
 

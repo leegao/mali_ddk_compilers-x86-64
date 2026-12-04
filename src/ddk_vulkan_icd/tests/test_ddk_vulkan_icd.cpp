@@ -39,6 +39,7 @@
 #include "lifted_kbase_cpu.h"
 #include <sys/stat.h>
 #include "mali_vulkan_icd_surface.h"
+#include "elf64_image.hpp"
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_guest_bootstrap.h"
 #include "guest_memory_map.h"
@@ -318,8 +319,13 @@ void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliK
 #ifdef MALI_VULKAN_ICD_DDK_SO_PATH
     MaliVulkanGuestSurfaceInfo info = {};
     if (discover(MALI_VULKAN_ICD_DDK_SO_PATH, &info) == 0) {
-        const bool is_r54p3 = (std::strstr(MALI_VULKAN_ICD_DDK_SO_PATH, "/libGLES_mali.so") != nullptr ||
-                               std::strcmp(MALI_VULKAN_ICD_DDK_SO_PATH, "libGLES_mali.so") == 0);
+        std::string build_id_hex;
+        mali_bionic::elf::Elf64Image ddk_img;
+        std::string elf_err;
+        if (mali_bionic::elf::Elf64Image::loadFromFile(MALI_VULKAN_ICD_DDK_SO_PATH, ddk_img, elf_err)) {
+            build_id_hex = ddk_img.gnuBuildIdHex();
+        }
+        const bool is_r54p3 = (build_id_hex == "6eda07814fe7df7d150afbc006c04e36d2528c21");
         if (is_r54p3) {
             VK_CHECK(info.total_vk_entrypoints == 456);
         } else {
@@ -735,17 +741,16 @@ void exerciseGuestBootstrap() {
     VK_CHECK(res.relative_relocs_applied > 0);
     VK_CHECK(res.glob_dat_relocs_applied > 0);
     VK_CHECK(res.plt_slots_bound > 0);
-    const bool is_r54p3_boot = (std::strstr(MALI_VULKAN_ICD_DDK_SO_PATH, "/libGLES_mali.so") != nullptr ||
-                                std::strcmp(MALI_VULKAN_ICD_DDK_SO_PATH, "libGLES_mali.so") == 0);
+    auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
+    VK_CHECK(get_ddk_rel != nullptr);
+    const char *rel = get_ddk_rel();
+    VK_CHECK(rel != nullptr && rel[0] != '\0');
+    const bool is_r54p3_boot = (std::strncmp(rel, "r54p3-", 6) == 0 || std::strcmp(rel, "r54p3") == 0);
     if (is_r54p3_boot) {
         VK_CHECK(res.vk_entrypoints_discovered == 456);
     } else {
         VK_CHECK(res.vk_entrypoints_discovered >= 200);
     }
-    auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
-    VK_CHECK(get_ddk_rel != nullptr);
-    const char *rel = get_ddk_rel();
-    VK_CHECK(rel != nullptr && std::strncmp(rel, "r54p3-", 6) == 0);
     auto get_unlifted = reinterpret_cast<uint64_t (*)()>(dlsym(h, "mali_vulkan_icd_get_unlifted_guest_hits"));
     auto jit_dispatch = reinterpret_cast<void (*)(AOTCPUState *, uint64_t)>(dlsym(h, "mali_jit_dispatch"));
     VK_CHECK(get_unlifted != nullptr && jit_dispatch != nullptr);
@@ -1490,6 +1495,7 @@ static void test_v37_unified_crash_handler_and_config() {
         setenv("MALI_VK_ICD_JIT_CACHE", "/tmp/fake_legacy_cache", 1);
         setenv("MALI_VK_TRACE_CALLS", "1", 1);
         unsetenv("MALI_AOT_DISABLE_JIT");
+    mali_bionic::RuntimeConfig::reloadForTests();
         unsetenv("MALI_AOT_JIT_LIB");
         unsetenv("MALI_AOT_JIT_CACHE");
         auto cfg = mali_bionic::RuntimeConfig::fromEnvironment();
@@ -1565,8 +1571,10 @@ static void test_v38_jit_fallback_session_unification() {
 
     // With MALI_AOT_DISABLE_JIT=1, an unlifted guest VA returns 0 cleanly.
     setenv("MALI_AOT_DISABLE_JIT", "1", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
     VK_CHECK(dispatch_ind(&cpu, 0x400001234ULL) == 0);
     unsetenv("MALI_AOT_DISABLE_JIT");
+    mali_bionic::RuntimeConfig::reloadForTests();
 
     // Verify mali_jit_on_enter records without crashing.
     cpu.x[30] = 0x400976b10ULL;
@@ -1598,9 +1606,11 @@ static void test_v38_phase_u4_bootstrap_and_plt_registry() {
         MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
     VK_CHECK(err_msg.find("Build-ID mismatch") != std::string::npos);
     setenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH", "1", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
     VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
         MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
     unsetenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
+    mali_bionic::RuntimeConfig::reloadForTests();
 #endif
 
     // 3. Verify GuestImageBootstrap::runGuardedInitArray honors SKIP_INIT_ARRAY and INIT_ARRAY_LIMIT.
@@ -1613,13 +1623,17 @@ static void test_v38_phase_u4_bootstrap_and_plt_registry() {
         cfg.run_driver_entry_fn = [&](AOTCPUState *, uint64_t) { ran_count++; };
 
         setenv("MALI_AOT_SKIP_INIT_ARRAY", "1", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
         auto r_skip = mali_bionic::GuestImageBootstrap::runGuardedInitArray(cpu, cfg);
         unsetenv("MALI_AOT_SKIP_INIT_ARRAY");
+    mali_bionic::RuntimeConfig::reloadForTests();
         VK_CHECK(r_skip.skipped_by_env && ran_count == 0U && r_skip.succeeded == 0U);
 
         setenv("MALI_AOT_INIT_ARRAY_LIMIT", "2", 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
         auto r_lim = mali_bionic::GuestImageBootstrap::runGuardedInitArray(cpu, cfg);
         unsetenv("MALI_AOT_INIT_ARRAY_LIMIT");
+    mali_bionic::RuntimeConfig::reloadForTests();
         VK_CHECK(!r_lim.skipped_by_env && r_lim.total == 2U && r_lim.succeeded == 2U && ran_count == 2U);
     }
 
@@ -1652,6 +1666,7 @@ static void test_v39_phase_u5_unified_kbase_heap_and_trace() {
     std::string trace_dir = "/tmp/mali_vk_u5_trace_test";
     setenv("MALI_SO_DEBUG_FLAGS", "8", 1);
     setenv("MALI_VK_TRACE_OUT", trace_dir.c_str(), 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
     auto cfg = mali_bionic::RuntimeConfig::fromEnvironment();
     VK_CHECK((cfg.so_debug_flags & 8U) == 8U);
     VK_CHECK(cfg.vk_trace_out == trace_dir);
@@ -1691,6 +1706,7 @@ static void test_v39_phase_u5_unified_kbase_heap_and_trace() {
 
     unsetenv("MALI_SO_DEBUG_FLAGS");
     unsetenv("MALI_VK_TRACE_OUT");
+    mali_bionic::RuntimeConfig::reloadForTests();
 
     std::string trace_file = trace_dir + "/trace.perfetto-trace";
     struct stat st{};
@@ -1825,6 +1841,7 @@ static void test_v40_full_lifted_ko_tier2_and_perfetto_bridge() {
     std::string trace_dir = "/tmp/mali_vk_v40_ko_trace";
     setenv("MALI_SO_DEBUG_FLAGS", "8", 1);
     setenv("MALI_VK_TRACE_OUT", trace_dir.c_str(), 1);
+    mali_bionic::RuntimeConfig::reloadForTests();
 
     void *so = dlopen(MALI_VULKAN_ICD_DIRECT_SO_PATH, RTLD_NOW | RTLD_LOCAL);
     VK_CHECK(so != nullptr);
@@ -1895,6 +1912,7 @@ static void test_v40_full_lifted_ko_tier2_and_perfetto_bridge() {
     dlclose(so);
     unsetenv("MALI_SO_DEBUG_FLAGS");
     unsetenv("MALI_VK_TRACE_OUT");
+    mali_bionic::RuntimeConfig::reloadForTests();
 
     std::string trace_file = trace_dir + "/trace.perfetto-trace";
     std::ifstream ifs(trace_file, std::ios::binary);
@@ -2291,7 +2309,10 @@ static void test_v55_multi_ko_profile_layouts() {
 
     for (const KbaseProfileLayout *prof : kRegisteredProfiles) {
         StubDeviceState dev;
-        dev.profile_layout = prof;
+        dev.setProfile(prof);
+        VK_CHECK(dev.ko_vtable != nullptr);
+        VK_CHECK(dev.ko_vtable->profile_name != nullptr &&
+                 std::strcmp(dev.ko_vtable->profile_name, prof->profile_name) == 0);
         VK_CHECK(&dev.activeProfile() == prof);
 
         StubContext &ctx = dev.ctxs[0];
@@ -2543,7 +2564,29 @@ static void test_v56_multi_profile_lifted_ko_dispatch() {
         VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb, false) == 0);
         VK_CHECK(glb.out.glb_version != 0U && glb.out.total_stream_num > 0U);
 
+        // Tier-2: CS_QUEUE_GROUP_CREATE_1_18 validates kbdev_csf_global_iface_off (0xBEF8 vs 0xC0E0).
+        union kbase_ioctl_cs_queue_group_create_1_18 cg{};
+        cg.in.tiler_mask = 1ULL;
+        cg.in.fragment_mask = 1ULL;
+        cg.in.compute_mask = 1ULL;
+        cg.in.cs_min = 1U;
+        cg.in.priority = 1U;
+        cg.in.tiler_max = 1U;
+        cg.in.fragment_max = 1U;
+        cg.in.compute_max = 1U;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, &cg, false) == 0);
+        VK_CHECK(dev.ko_csf_group_create_lifted_ok.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_csf_group_create_fallbacks.load(std::memory_order_relaxed) == 0);
+
         dev.resetAll();
+    }
+    // Verify unregistered profile does NOT silently fall back to husky_r54p1 vtable.
+    {
+        KbaseProfileLayout unknown_prof = mali_bionic::kbase_stub::kHuskyR54p1Layout;
+        unknown_prof.profile_name = "unregistered_test_profile";
+        StubDeviceState unknown_dev;
+        unknown_dev.setProfile(&unknown_prof);
+        VK_CHECK(unknown_dev.ko_vtable == nullptr);
     }
     std::printf("[PASS] test_v56_multi_profile_lifted_ko_dispatch (husky_r54p1, mt6878_r44p1, gs201_r47p0_csf Tier-1 & Tier-2)\n");
 }

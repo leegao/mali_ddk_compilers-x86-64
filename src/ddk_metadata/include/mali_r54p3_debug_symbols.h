@@ -14,6 +14,7 @@ typedef void (*MaliR54p3DebugSymbolVisitorFn)(uint32_t rva, const char *name, vo
 const char *mali_r54p3_lookup_debug_symbol_by_va(uint64_t va);
 void mali_r54p3_visit_debug_symbols(MaliR54p3DebugSymbolVisitorFn visitor, void *user);
 size_t mali_r54p3_debug_symbol_count(void);
+uint64_t mali_r54p3_lookup_rva_by_name(const char *name);
 
 #ifdef __cplusplus
 }

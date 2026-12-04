@@ -14,11 +14,11 @@ void DdkCompilerLifterPlugin::registerForeignSymbols(ForeignFunctionRegistry &re
         return;
     }
     static const char *const kStubbedKbaseSyms[] = {
-        "mali_kbase_emu_open_direct",
-        "mali_kbase_emu_close_direct",
-        "mali_kbase_emu_ioctl_direct",
-        "mali_kbase_emu_mmap_direct",
-        "mali_kbase_emu_munmap_direct",
+        "mali_kbase_backend_open",
+        "mali_kbase_backend_close",
+        "mali_kbase_backend_ioctl",
+        "mali_kbase_backend_mmap",
+        "mali_kbase_backend_munmap",
     };
     for (const char *sym : kStubbedKbaseSyms) {
         reg.registerDirectCallee(sym, sym);

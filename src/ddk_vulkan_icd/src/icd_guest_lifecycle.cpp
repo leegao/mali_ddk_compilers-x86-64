@@ -1,4 +1,5 @@
-#include "icd_internal.hpp"
+#include "icd_guest_lifecycle.hpp"
+#include "icd_synthetic_objects.hpp"
 #include "elf64_image.hpp"
 #include "mali_vulkan_aapcs64_trampolines.h"
 #include "mali_vulkan_guest_bootstrap.h"
@@ -15,8 +16,10 @@
 
 namespace mali_vk_icd {
 
-const MaliKbaseBackendOps *g_registered_ops = nullptr;
-MaliVulkanLiftedDispatchFn g_lifted_dispatch = nullptr;
+VulkanIcdContext &icdContext() {
+    static VulkanIcdContext ctx;
+    return ctx;
+}
 
 namespace {
 
@@ -62,8 +65,8 @@ std::once_flag g_auto_bootstrap_once;
 } // namespace
 
 const MaliKbaseBackendOps *activeBackend() {
-    if (g_registered_ops) {
-        return g_registered_ops;
+    if (icdContext().backend_ops) {
+        return icdContext().backend_ops;
     }
 #if MALI_VK_BACKEND_MODE == MALI_VK_BACKEND_KBASE_EMU_DIRECT
     return mali_kbase_backend_default_ops();
@@ -76,7 +79,7 @@ int32_t mali_vkCreateDevice_lifted_wrapper(void *physicalDevice,
                                            const VkDeviceCreateInfoLocal *pCreateInfo,
                                            const void *pAllocator, void **pDevice) {
     using CreateDevFn = int32_t (*)(void *, const VkDeviceCreateInfoLocal *, const void *, void **);
-    void *raw = g_lifted_dispatch ? g_lifted_dispatch(physicalDevice, "vkCreateDevice") : nullptr;
+    void *raw = icdContext().lifted_dispatch ? icdContext().lifted_dispatch(physicalDevice, "vkCreateDevice") : nullptr;
     if (!raw) {
         return mali_vkCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
     }
@@ -101,7 +104,7 @@ int32_t mali_vkCreateDevice_lifted_wrapper(void *physicalDevice,
 int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pCreateInfo,
                                              const void *pAllocator, void **pInstance) {
     using CreateInstFn = int32_t (*)(const VkInstanceCreateInfoLocal *, const void *, void **);
-    void *raw = g_lifted_dispatch ? g_lifted_dispatch(nullptr, "vkCreateInstance") : nullptr;
+    void *raw = icdContext().lifted_dispatch ? icdContext().lifted_dispatch(nullptr, "vkCreateInstance") : nullptr;
     if (!raw) {
         return mali_vkCreateInstance(pCreateInfo, pAllocator, pInstance);
     }
@@ -134,7 +137,7 @@ void ensureLiftedGuestAutoBootstrapped() {
     }
 #endif
     std::call_once(g_auto_bootstrap_once, [&rcfg_auto]() {
-        if (g_lifted_dispatch != nullptr) return;
+        if (icdContext().lifted_dispatch != nullptr) return;
         const char *ddk_path = rcfg_auto.vulkan_icd_ddk_so.empty() ? nullptr : rcfg_auto.vulkan_icd_ddk_so.c_str();
         if (!ddk_path || !ddk_path[0]) {
 #ifdef MALI_VULKAN_ICD_DDK_SO_DEFAULT
@@ -161,12 +164,12 @@ int mali_vulkan_icd_register_backend(const MaliKbaseBackendOps *ops) {
     if (ops && ops->abi_version != MALI_KBASE_BACKEND_ABI_VERSION) {
         return -1;
     }
-    mali_vk_icd::g_registered_ops = ops;
+    mali_vk_icd::icdContext().backend_ops = ops;
     return 0;
 }
 
 void mali_vulkan_icd_bind_lifted_dispatch(MaliVulkanLiftedDispatchFn fn) {
-    mali_vk_icd::g_lifted_dispatch = fn;
+    mali_vk_icd::icdContext().lifted_dispatch = fn;
 }
 
 const MaliKbaseBackendOps *mali_vulkan_icd_active_backend_ops(void) {

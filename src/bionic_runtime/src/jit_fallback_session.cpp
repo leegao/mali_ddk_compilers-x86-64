@@ -175,7 +175,7 @@ bool JitFallbackSession::ensureLoadedLocked() {
     jit_lib_tried_ = true;
 
     if (cfg_.disable_jit_compile_time) return false;
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     if (rcfg.disable_jit) return false;
 
     ensureSelfGlobalLocked();
@@ -343,7 +343,7 @@ MaliJitFn JitFallbackSession::getOrCompile(AOTCPUState *cpu, uint64_t target_va)
         return nullptr;
     }
 
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     const int batch_max = rcfg.jit_batch_max_explicit ? rcfg.jit_batch_max : cfg_.default_batch_max;
     const int batch_depth = rcfg.jit_depth_explicit
                                 ? rcfg.jit_depth
@@ -415,7 +415,7 @@ void JitFallbackSession::recordEnter(AOTCPUState *cpu, uint64_t rva, const char 
         ent->first_lr.store(lr_rva, std::memory_order_relaxed);
         ent->caller_rva.store(caller_rva, std::memory_order_relaxed);
 
-        if (RuntimeConfig::fromEnvironment().jit_log) {
+        if (RuntimeConfig::cached().jit_log) {
             std::fprintf(stderr,
                          "[MALI_JIT_HIT] rva=0x%08" PRIx64 " name=%s first_lr=0x%08" PRIx64
                          " caller_rva=0x%08" PRIx64 "\n",
@@ -425,7 +425,7 @@ void JitFallbackSession::recordEnter(AOTCPUState *cpu, uint64_t rva, const char 
 }
 
 void JitFallbackSession::dumpSeedsIfRequested() {
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     if (rcfg.dump_seeds_path.empty()) return;
     std::lock_guard<std::mutex> lk(jit_mu_);
     if (compiled_rvas_.empty()) return;
@@ -461,7 +461,7 @@ void JitFallbackSession::dumpProfile(const char *default_profile_path,
         return a->rva < b->rva;
     });
 
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     const char *prof_path = !rcfg.jit_profile_path.empty() ? rcfg.jit_profile_path.c_str() : default_profile_path;
 
     auto write_profile_file = [&](const char *path) {

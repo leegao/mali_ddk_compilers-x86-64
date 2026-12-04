@@ -892,20 +892,52 @@ void stub_hash_memory(AOTCPUState *cpu) {
     }
     cpu->x[0] = h;
 }
+static const char kHidlEmptyStr[] = "";
+
+// Android HIDL hidl_string layout (16 bytes):
+//   offset 0:  const char *mBuffer
+//   offset 8:  uint32_t mSize
+//   offset 12: bool mOwnsBuffer
+static void hidlStringAssignCopy(uint64_t *dst, const char *src, size_t len) {
+    if (!dst) return;
+    if (!src || len == 0) {
+        dst[0] = reinterpret_cast<uint64_t>(kHidlEmptyStr);
+        dst[1] = 0ULL;
+        return;
+    }
+    uint64_t buf_va = __mali_guest_malloc(len + 1U);
+    if (buf_va != 0ULL) {
+        char *buf = reinterpret_cast<char *>(static_cast<uintptr_t>(buf_va));
+        std::memcpy(buf, src, len);
+        buf[len] = '\0';
+        dst[0] = buf_va;
+        dst[1] = static_cast<uint64_t>(static_cast<uint32_t>(len)) | (1ULL << 32);
+    } else {
+        dst[0] = reinterpret_cast<uint64_t>(src);
+        dst[1] = static_cast<uint64_t>(static_cast<uint32_t>(len));
+    }
+}
+
+static void hidlStringRelease(uint64_t *dst) {
+    if (!dst) return;
+    const bool owns = (((dst[1] >> 32) & 0xFFULL) != 0ULL);
+    if (owns && dst[0] != 0ULL && dst[0] != reinterpret_cast<uint64_t>(kHidlEmptyStr)) {
+        __mali_guest_free(dst[0]);
+    }
+    dst[0] = reinterpret_cast<uint64_t>(kHidlEmptyStr);
+    dst[1] = 0ULL;
+}
+
 void stub_hidl_string_ctor(AOTCPUState *cpu) {
     uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
     const char *str = reinterpret_cast<const char *>(cpu->x[1]);
-    if (dst) {
-        dst[0] = reinterpret_cast<uint64_t>(str ? str : "");
-        dst[1] = static_cast<uint64_t>(str ? static_cast<uint32_t>(std::strlen(str)) : 0U);
-    }
+    hidlStringAssignCopy(dst, str, str ? std::strlen(str) : 0U);
 }
 
 void stub_hidl_string_default_ctor(AOTCPUState *cpu) {
     uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
     if (dst) {
-        static const char kEmpty[] = "";
-        dst[0] = reinterpret_cast<uint64_t>(kEmpty);
+        dst[0] = reinterpret_cast<uint64_t>(kHidlEmptyStr);
         dst[1] = 0ULL;
     }
 }
@@ -913,25 +945,44 @@ void stub_hidl_string_default_ctor(AOTCPUState *cpu) {
 void stub_hidl_string_copy_ctor(AOTCPUState *cpu) {
     uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
     const uint64_t *src = reinterpret_cast<const uint64_t *>(cpu->x[1]);
-    if (dst && src) {
-        dst[0] = src[0];
-        dst[1] = src[1] & 0xFFFFFFFFULL;
+    if (!dst) return;
+    if (!src || src[0] == 0ULL) {
+        dst[0] = reinterpret_cast<uint64_t>(kHidlEmptyStr);
+        dst[1] = 0ULL;
+        return;
     }
+    const char *ptr = reinterpret_cast<const char *>(static_cast<uintptr_t>(src[0]));
+    const size_t len = static_cast<size_t>(src[1] & 0xFFFFFFFFULL);
+    hidlStringAssignCopy(dst, ptr, len);
+}
+
+void stub_hidl_string_copy_assign(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    const uint64_t *src = reinterpret_cast<const uint64_t *>(cpu->x[1]);
+    if (dst && dst != src) {
+        const char *ptr = (src && src[0] != 0ULL)
+                              ? reinterpret_cast<const char *>(static_cast<uintptr_t>(src[0]))
+                              : nullptr;
+        const size_t len = src ? static_cast<size_t>(src[1] & 0xFFFFFFFFULL) : 0U;
+        hidlStringRelease(dst);
+        hidlStringAssignCopy(dst, ptr, len);
+    }
+    cpu->x[0] = reinterpret_cast<uint64_t>(dst);
 }
 
 void stub_hidl_string_from_std_string(AOTCPUState *cpu) {
     uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
     const auto *gs = reinterpret_cast<const mali_bionic::GuestLibcxxString *>(cpu->x[1]);
-    if (dst) {
-        if (gs) {
-            dst[0] = reinterpret_cast<uint64_t>(gs->c_str());
-            dst[1] = static_cast<uint64_t>(static_cast<uint32_t>(gs->size()));
-        } else {
-            static const char kEmpty[] = "";
-            dst[0] = reinterpret_cast<uint64_t>(kEmpty);
-            dst[1] = 0ULL;
-        }
+    if (gs) {
+        hidlStringAssignCopy(dst, gs->c_str(), gs->size());
+    } else {
+        hidlStringAssignCopy(dst, nullptr, 0U);
     }
+}
+
+void stub_hidl_string_dtor(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    hidlStringRelease(dst);
 }
 
 void stub_hidl_string_to_std_string(AOTCPUState *cpu) {
@@ -1255,10 +1306,10 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("_ZN7android8hardware11hidl_stringC1EPKc", stub_hidl_string_ctor),
         custom("_ZN7android8hardware11hidl_stringC1Ev", stub_hidl_string_default_ctor),
         custom("_ZN7android8hardware11hidl_stringC1ERKS1_", stub_hidl_string_copy_ctor),
-        custom("_ZN7android8hardware11hidl_stringaSERKS1_", stub_hidl_string_copy_ctor),
+        custom("_ZN7android8hardware11hidl_stringaSERKS1_", stub_hidl_string_copy_assign),
         custom("_ZN7android8hardware11hidl_stringC1ERKNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEE", stub_hidl_string_from_std_string),
         custom("_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv", stub_hidl_string_to_std_string),
-        noop("_ZN7android8hardware11hidl_stringD1Ev"),
+        custom("_ZN7android8hardware11hidl_stringD1Ev", stub_hidl_string_dtor),
     });
 }
 
@@ -1272,6 +1323,10 @@ void registerUnifiedLibcStubsInto(BionicStubRegistry &reg) {
 
 UnifiedStubFn lookupUnifiedLibcStub(std::string_view symbol) {
     return BionicStubRegistry::defaultRegistry().lookupCustomFn(std::string(symbol));
+}
+
+void exportUnifiedLibcStubs(std::unordered_map<std::string, UnifiedStubFn> &out) {
+    BionicStubRegistry::defaultRegistry().exportAllStubs(out);
 }
 } // namespace mali_bionic
 

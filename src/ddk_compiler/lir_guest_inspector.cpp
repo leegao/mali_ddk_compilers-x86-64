@@ -4,7 +4,16 @@
 #endif
 #include "lir_guest_inspector.hpp"
 #include "ddk_profile.hpp"
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include <cstdio>
+#include <cstring>
+#include <iomanip>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
 #include "cmpbe_chunks.h"
 #include "generated/mali_aot_forwarders_autogen.h"
 
@@ -183,8 +192,15 @@ void summarize_mir(const std::string& mir, int& out_mbbs, int& out_mis, std::str
 bool is_plausible_guest_ptr(const void* p) {
     uintptr_t v = reinterpret_cast<uintptr_t>(p);
     if (v < 0x10000000ULL || (v & 0x7ULL) != 0) return false;
-    uintptr_t page = v & ~static_cast<uintptr_t>(4095ULL);
-    return ::msync(reinterpret_cast<void*>(page), 4096, MS_ASYNC) == 0;
+    // Fast O(1) mapped guest-arena bounds check (zero kernel syscalls).
+    if (guest_heap_owns(static_cast<uint64_t>(v))) return true;
+    constexpr uintptr_t kDrvBase = static_cast<uintptr_t>(mali_bionic::mem::kGuestDriverBase);
+    constexpr uintptr_t kLibcppBase = static_cast<uintptr_t>(mali_bionic::mem::kGuestLibcppBase);
+    constexpr uintptr_t kStackBase = static_cast<uintptr_t>(mali_bionic::mem::kGuestStackBase);
+    if (v >= kDrvBase && v < kDrvBase + 0x08000000ULL) return true;
+    if (v >= kLibcppBase && v < kLibcppBase + 0x01000000ULL) return true;
+    if (v >= kStackBase && v < kStackBase + 0x04000000ULL) return true;
+    return false;
 }
 
 void inspect_lir_function(const void* lir_func, int& out_bbs, int& out_nodes, std::map<uint32_t, int>& op_counts) {
@@ -466,7 +482,7 @@ void emit_lir_stats(const PassHookState& st, const PassHookSlot& slot, const voi
     } else {
         std::fprintf(out, "=== [CMPBE LIR PASS #%02d: %s] BBs=%d LIRNodes=%d TopOpcodes={%s} ===\n",
                      st.lir_step, slot.name, bbs, nodes, hss.str().c_str());
-        const auto lir_cfg = mali_bionic::RuntimeConfig::fromEnvironment();
+        const auto lir_cfg = mali_bionic::RuntimeConfig::cached();
         const bool dump_raw = lir_cfg.lir_dump_raw;
         const bool dump_full = (mode == "lir-full") || dump_raw || lir_cfg.lir_dump_full;
         if (dump_full && bbs > 0) {

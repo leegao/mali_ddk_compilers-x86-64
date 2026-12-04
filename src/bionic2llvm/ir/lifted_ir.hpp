@@ -58,7 +58,6 @@ llvm::Type* to_llvm_type(llvm::LLVMContext& ctx, TypeKind t);
 unsigned vec_lane_count(TypeKind vt);
 TypeKind int_type_for_bits(unsigned bits);
 TypeKind vec_int_type(unsigned sz);
-std::string format_llvm_inst(const llvm::Value* v);
 std::string strip_ssa_pct(const std::string& name);
 llvm::Constant* parse_vector_literal(llvm::Type* ty, const std::string& repr, llvm::LLVMContext& ctx);
 
@@ -92,37 +91,12 @@ enum class OpTag : uint8_t {
     GuestMemLoad, GuestMemStore,
 };
 
-struct Instruction {
-    OpTag tag = OpTag::RawIR;
-    std::string text;
-    std::string prefix_ir;
-    std::string dst_reg;
-    TypeKind dst_type = TypeKind::Void;
-    llvm::Instruction* llvm_inst = nullptr;
-
-    uint64_t guest_pc = 0;
-    uint32_t insn_word = 0;
-    int arch_reg = -1;
-    int cond_code = -1;
-    int cmp_kind = 0;
-    unsigned cmp_sf = 1;
-    int align_bytes = 1;
-    bool is_stack_access = false;
-    uint64_t branch_target = 0;
-    std::string target_label;
-    std::string false_label;
-    Value op0{};
-    Value op1{};
-    Value op2{};
-    uint32_t sys_key = 0;
-    bool dead = false;
-};
 
 struct BasicBlock {
     std::string name;
     uint64_t start_pc = 0;
     llvm::BasicBlock* llvm_bb = nullptr;
-    std::vector<Instruction> insts;
+    std::vector<std::pair<uint64_t, uint32_t>> guest_markers;
     std::vector<std::string> preds;
     std::vector<std::string> succs;
 
@@ -171,7 +145,6 @@ struct Function {
     BasicBlock* get_block(const std::string& label) const;
     std::string next_reg(const char* prefix = "t");
     void register_ssa_value(const std::string& reg_name, llvm::Value* val);
-    void release_llvm_body();
 };
 
 struct ChunkMetadata {
@@ -189,6 +162,8 @@ struct Module {
     std::unique_ptr<llvm::LLVMContext> llvm_ctx;
     std::vector<std::unique_ptr<Function>> functions;
     std::unique_ptr<llvm::Module> llvm_mod;
+    struct DebugInfoState;
+    std::unique_ptr<DebugInfoState> di_state;
     std::unordered_map<std::string, Function*> fn_map;
     std::set<std::string> external_guest_fns;
     std::set<std::string> external_hle_fns;
@@ -222,10 +197,14 @@ struct Module {
     llvm::Module& raw_module() const;
     bool has_complete_llvm_module() const {
         return llvm_mod != nullptr && llvm_ir_complete && llvm_body_retained &&
-               !llvm_ir_consumed && !emit_debug_info &&
-               extra_raw_functions.empty() && external_guest_fns.empty() &&
+               !llvm_ir_consumed && extra_raw_functions.empty() &&
                !functions.empty();
     }
+    void finalize_debug_info() const;
+    void define_private_cstring(const std::string& gname, const std::string& value);
+    void attach_cpu_alias_md(llvm::Instruction* inst) const;
+    void attach_guest_alias_md(llvm::Instruction* inst) const;
+    void attach_stack_alias_md(llvm::Instruction* inst) const;
     void init_runtime_declarations();
     bool is_aarch64_target() const;
     bool is_x86_64_target() const;
@@ -270,8 +249,6 @@ public:
     llvm::LLVMContext& context() const;
     llvm::Type* llvm_type(TypeKind t) const;
     llvm::Value* resolve_llvm_value(const Value& v);
-    static std::string format_insts(std::initializer_list<const llvm::Value*> vals);
-    void emit_inst(Instruction inst);
     void emit_guest_marker(uint64_t pc, uint32_t word);
     Value binop(const char* op, TypeKind t, const Value& a, const Value& b, const char* prefix = "t");
     Value CreateAdd(TypeKind t, const Value& a, const Value& b);

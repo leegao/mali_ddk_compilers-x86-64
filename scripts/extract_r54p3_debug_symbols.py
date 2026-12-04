@@ -2,7 +2,7 @@
 """
 Extracts debug symbol names from .gnu_debugdata (LZMA-compressed mini-ELF .symtab)
 and .dynsym of ddk/libGLES_mali.so (r54p3-00eac0-6eda07), demangles C++
-names via c++filt, and emits src/ddk_compiler/generated/r54p3_debug_symbols.h for
+names via c++filt, and emits src/ddk_metadata/generated/r54p3_debug_symbols.h for
 zero-overhead O(log N) lookup in aot_so_profiler.hpp and mali_llvm_passes.cpp.
 """
 import lzma
@@ -41,7 +41,7 @@ def extract_gnu_debugdata(so_path: str) -> bytes:
 def main():
     ap = argparse.ArgumentParser(description="Extract .gnu_debugdata symbols into r54p3_debug_symbols.h")
     ap.add_argument("--so", default="ddk/libGLES_mali.so", help="Path to libGLES_mali.so")
-    ap.add_argument("--out", default="src/ddk_compiler/generated/r54p3_debug_symbols.h", help="Output header path")
+    ap.add_argument("--out", default="src/ddk_metadata/generated/r54p3_debug_symbols.h", help="Output header path")
     args = ap.parse_args()
     so_path = args.so
     out_path = args.out

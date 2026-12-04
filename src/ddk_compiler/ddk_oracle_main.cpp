@@ -25,7 +25,22 @@
 #include "bionic_libcxx_string.hpp"
 #include "cmpbe_chunks.h"
 #include "crash_diagnostics.hpp"
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include "aot_so_profiler.hpp"
+#include "ddk_profile.hpp"
+#include "valhall_spirv_lifter.hpp"
+#include "../mali_kbase_abi/mali_kbase_emu.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
 #include "r54p3_cmpbe_boundary.hpp"
 #include "r54p3_pass_hooks.hpp"
 #include "trace/trace_classifier.hpp"
@@ -79,10 +94,27 @@ __attribute__((weak)) void* mali_kbase_backend_mmap(void* a, size_t l, int p, in
 __attribute__((weak)) int mali_kbase_backend_munmap(void* a, size_t l) { return mali_kbase_emu_munmap_direct(a, l); }
 __attribute__((weak)) int mali_kbase_backend_poll(void* fds, unsigned long nfds, int t) { return mali_kbase_emu_poll_direct(fds, nfds, t); }
 __attribute__((weak)) int64_t mali_kbase_backend_read(int fd, void* b, size_t n) { return mali_kbase_emu_read_direct(fd, b, n); }
-__attribute__((weak)) uint64_t mali_kbase_backend_dmabuf_create(void) { return 0ULL; }
-__attribute__((weak)) int mali_kbase_backend_dmabuf_alloc(uint64_t, const char*, size_t, unsigned int, uint64_t) { return -1; }
+__attribute__((weak)) uint64_t mali_kbase_backend_dmabuf_create(void) { return 0xD1A80F01ULL; }
+__attribute__((weak)) int mali_kbase_backend_dmabuf_alloc(uint64_t, const char* heap, size_t len, unsigned int, uint64_t) {
+    const char* name = (heap && heap[0]) ? heap : "mali_dmabuf";
+    int fd = static_cast<int>(syscall(SYS_memfd_create, name, 0U));
+    if (fd >= 0 && len > 0) {
+        if (ftruncate(fd, static_cast<off_t>(len)) != 0) {
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
 __attribute__((weak)) int mali_kbase_backend_sync_wait(int, int) { return 0; }
 __attribute__((weak)) int mali_kbase_backend_sync_merge(const char*, int fd1, int) { return fd1; }
+__attribute__((weak)) void mali_kbase_backend_get_stats(MaliKbaseBackendStats* out_stats) {
+    if (out_stats) std::memset(out_stats, 0, sizeof(*out_stats));
+}
+__attribute__((weak)) void mali_kbase_backend_reset_stats(void) {}
+__attribute__((weak)) const MaliKbaseBackendOps* mali_kbase_backend_default_ops(void) {
+    return mali_bionic_get_kbase_backend_ops();
+}
 }
 
 std::vector<uint32_t> ValhallISAToSpirvTranslator::translateObjcToSpirv(
@@ -249,7 +281,7 @@ int run_ddk_oracle_main(int argc, char** argv, const OracleArchHooks& hooks) {
     sigaction(SIGALRM, &wa, nullptr);
     sigaction(SIGUSR1, &wa, nullptr);
 
-    const int wd_sec = mali_bionic::RuntimeConfig::fromEnvironment().watchdog_seconds;
+    const int wd_sec = mali_bionic::RuntimeConfig::cached().watchdog_seconds;
     if (wd_sec > 0) {
         g_watchdog_seconds = static_cast<unsigned>(wd_sec);
         alarm(g_watchdog_seconds);

@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <elf.h>
+#include "elf64_image.hpp"
 #include <fstream>
 #include <set>
 #include <string>
@@ -25,11 +25,14 @@ bool ELF64LoaderAndCallGraphPass::loadAndPrepareOnly(const std::string &so_path,
         std::ifstream in(so_path, std::ios::binary);
         if (!in) return false;
         raw.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (raw.size() < 64 || raw[0] != 0x7f || raw[1] != 'E' || raw[2] != 'L' || raw[3] != 'F' || raw[4] != 2) {
+        uint16_t e_type = 0, machine = 0;
+        std::vector<mali_bionic::elf::Elf64SegmentInfo> elf_segs;
+        std::vector<mali_bionic::elf::Elf64FullSectionInfo> elf_secs;
+        std::string elf_err;
+        if (!mali_bionic::elf::parseElf64Headers(raw, &e_type, &machine, &elf_segs, &elf_secs, elf_err) ||
+            machine != 183) {
             return false;
         }
-        uint16_t machine = *reinterpret_cast<const uint16_t *>(&raw[18]);
-        if (machine != 183) return false;
 
         for (size_t i = 0; i + 16 < raw.size(); ++i) {
             if (raw[i] == 'r' && raw[i + 1] >= '0' && raw[i + 1] <= '9') {
@@ -43,48 +46,23 @@ bool ELF64LoaderAndCallGraphPass::loadAndPrepareOnly(const std::string &so_path,
             }
         }
 
-        uint64_t e_phoff = readU64(raw, 32);
-        uint16_t e_phentsize = *reinterpret_cast<const uint16_t *>(&raw[54]);
-        uint16_t e_phnum = *reinterpret_cast<const uint16_t *>(&raw[56]);
         uint64_t max_vaddr = 0;
-        struct PtLoad { uint64_t vaddr, offset, filesz, memsz; uint32_t flags; };
-        std::vector<PtLoad> loads;
-        for (uint16_t i = 0; i < e_phnum; ++i) {
-            uint64_t off = e_phoff + i * e_phentsize;
-            uint32_t p_type = readU32(raw, off);
-            uint32_t p_flags = readU32(raw, off + 4);
-            uint64_t p_offset = readU64(raw, off + 8);
-            uint64_t p_vaddr = readU64(raw, off + 16);
-            uint64_t p_filesz = readU64(raw, off + 32);
-            uint64_t p_memsz = readU64(raw, off + 40);
-            if (p_type == 1) {
-                loads.push_back({p_vaddr, p_offset, p_filesz, p_memsz, p_flags});
-                if (p_vaddr + p_memsz > max_vaddr) max_vaddr = p_vaddr + p_memsz;
+        for (const auto &seg : elf_segs) {
+            if (seg.type == 1 /* PT_LOAD */ && seg.vaddr + seg.memsz > max_vaddr) {
+                max_vaddr = seg.vaddr + seg.memsz;
             }
         }
         uint64_t img_sz = (max_vaddr + 0xFFFFULL) & ~0xFFFFULL;
         elf.assign(img_sz, 0);
-        for (const auto &ld : loads) {
-            if (ld.filesz > 0 && ld.offset + ld.filesz <= raw.size()) {
-                std::memcpy(&elf[ld.vaddr], &raw[ld.offset], ld.filesz);
+        for (const auto &seg : elf_segs) {
+            if (seg.type != 1 /* PT_LOAD */) continue;
+            if (seg.filesz > 0 && seg.offset + seg.filesz <= raw.size()) {
+                std::memcpy(&elf[seg.vaddr], &raw[seg.offset], seg.filesz);
             }
-            if (ld.flags & 1) text_ranges.push_back({ld.vaddr, ld.vaddr + ld.filesz});
+            if (seg.flags & 1) text_ranges.push_back({seg.vaddr, seg.vaddr + seg.filesz});
         }
-
-        uint64_t e_shoff = readU64(raw, 40);
-        uint16_t e_shentsize = *reinterpret_cast<const uint16_t *>(&raw[58]);
-        uint16_t e_shnum = *reinterpret_cast<const uint16_t *>(&raw[60]);
-        uint16_t e_shstrndx = *reinterpret_cast<const uint16_t *>(&raw[62]);
-        uint64_t shstr_off = readU64(raw, e_shoff + e_shstrndx * e_shentsize + 24);
-        for (uint16_t i = 0; i < e_shnum; ++i) {
-            uint64_t off = e_shoff + i * e_shentsize;
-            uint32_t sh_name = readU32(raw, off);
-            uint64_t sh_addr = readU64(raw, off + 16);
-            uint64_t sh_offset = readU64(raw, off + 24);
-            uint64_t sh_size = readU64(raw, off + 32);
-            uint64_t sh_entsize = readU64(raw, off + 56);
-            const char *sname = reinterpret_cast<const char *>(&raw[shstr_off + sh_name]);
-            sections[sname] = {sh_addr, sh_offset, sh_size, sh_entsize};
+        for (const auto &sec : elf_secs) {
+            sections[sec.name] = {sec.addr, sec.offset, sec.size, sec.entsize};
         }
 
         if (sections.count(".note.gnu.build-id")) {
@@ -735,22 +713,10 @@ void ELF64LoaderAndCallGraphPass::loadDwarfDebugLines() {
         dwarf_lines.clear();
         has_dwarf_lines = false;
         if (closure_funcs.empty()) return;
-        if (raw.size() < sizeof(Elf64_Ehdr)) return;
-        const auto *eh = reinterpret_cast<const Elf64_Ehdr *>(raw.data());
-        if (eh->e_shoff == 0 || eh->e_shstrndx >= eh->e_shnum) return;
-        if (eh->e_shoff + static_cast<uint64_t>(eh->e_shnum) * sizeof(Elf64_Shdr) > raw.size()) return;
-        bool found_debug_line = false;
-        const auto *shdrs = reinterpret_cast<const Elf64_Shdr *>(raw.data() + eh->e_shoff);
-        if (shdrs[eh->e_shstrndx].sh_offset + shdrs[eh->e_shstrndx].sh_size > raw.size()) return;
-        const char *shstr = reinterpret_cast<const char *>(raw.data() + shdrs[eh->e_shstrndx].sh_offset);
-        size_t shstr_sz = shdrs[eh->e_shstrndx].sh_size;
-        for (uint16_t i = 0; i < eh->e_shnum; ++i) {
-            if (shdrs[i].sh_name < shstr_sz && std::strcmp(shstr + shdrs[i].sh_name, ".debug_line") == 0) {
-                found_debug_line = true;
-                break;
-            }
+        mali_bionic::elf::Elf64SectionSpan dbg_span{};
+        if (!mali_bionic::elf::findElf64SectionByNameNoAlloc(raw.data(), raw.size(), ".debug_line", dbg_span)) {
+            return;
         }
-        if (!found_debug_line) return;
 
         auto mem = llvm::MemoryBuffer::getMemBuffer(
             llvm::StringRef(reinterpret_cast<const char *>(raw.data()), raw.size()),

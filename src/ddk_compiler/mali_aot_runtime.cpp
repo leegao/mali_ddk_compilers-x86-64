@@ -1,4 +1,19 @@
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "mali_guest_image_mapper.hpp"
+#include "driver_image_locator.hpp"
+#include "embedded_guest_image.hpp"
+#include "guest_heap_allocator.hpp"
+#include "ddk_profile.hpp"
+#include "generated/mali_vk_dispatch_table_autogen.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
 
 #include <algorithm>
 #include <cstdio>
@@ -124,7 +139,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
     const auto self_dirs = mali_bionic::oracle::resolve_self_dirs(
         reinterpret_cast<const void*>(&mali_aot_icd_onload));
 
-    const auto rcfg_libcpp = mali_bionic::RuntimeConfig::fromEnvironment();
+    const auto rcfg_libcpp = mali_bionic::RuntimeConfig::cached();
     const char* env_libcpp = rcfg_libcpp.libcpp_so_path.empty() ? nullptr : rcfg_libcpp.libcpp_so_path.c_str();
     const bool has_env_libcpp = (env_libcpp && env_libcpp[0]);
     bool libcpp_mapped = false;
@@ -158,7 +173,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
     }
 
     const auto& ddk_prof = mali_bionic::oracle::get_ddk_profile();
-    const auto rcfg_drv = mali_bionic::RuntimeConfig::fromEnvironment();
+    const auto rcfg_drv = mali_bionic::RuntimeConfig::cached();
     const bool allow_mismatch = rcfg_drv.allow_build_id_mismatch;
     const char* env_ddk_lib = rcfg_drv.driver_so_path.empty() ? nullptr : rcfg_drv.driver_so_path.c_str();
     const char* env_driver_so = nullptr;
@@ -206,7 +221,7 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         }
     }
     if (!mapped_ok) {
-        const char* allow_synth_env = mali_bionic::RuntimeConfig::fromEnvironment().allow_synth_fallback ? "1" : nullptr;
+        const char* allow_synth_env = mali_bionic::RuntimeConfig::cached().allow_synth_fallback ? "1" : nullptr;
         const bool allow_synth = (allow_synth_env && allow_synth_env[0] && allow_synth_env[0] != '0');
         if (!allow_synth || resolve_res.explicit_env_used || !resolve_res.mismatched_candidates.empty()) {
             std::fprintf(stderr, "%s", resolve_res.error_message.c_str());
@@ -252,11 +267,11 @@ bool MaliAotGlobalRuntime::ensureInitialized() {
         static const MaliKbaseBackendOps kCompilerKbaseOps = []() {
             MaliKbaseBackendOps ops{};
             ops.open_mali = [](const char* p, int flags, mode_t) {
-                return mali_kbase_emu_open_direct(p, flags);
+                const auto* b = mali_compiler_active_kbase_ops(); return (b && b->open_mali) ? b->open_mali(p, flags, 0) : -1;
             };
-            ops.close_mali = [](int fd) { return mali_kbase_emu_close_direct(fd); };
+            ops.close_mali = [](int fd) { const auto* b = mali_compiler_active_kbase_ops(); return (b && b->close_mali) ? b->close_mali(fd) : -1; };
             ops.ioctl_mali = [](int fd, unsigned long req, void* arg) {
-                return mali_kbase_emu_ioctl_direct(fd, req, arg);
+                const auto* b = mali_compiler_active_kbase_ops(); return (b && b->ioctl_mali) ? b->ioctl_mali(fd, req, arg) : -1;
             };
             return ops;
         }();

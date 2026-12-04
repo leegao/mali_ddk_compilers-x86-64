@@ -17,45 +17,12 @@
 //   4. Emulates the Mali hardware layer (/dev/mali0 + /dev/dma_heap + CSF/JM +
 //      Valhall/Bifrost OBJC -> SPIR-V 1.3) via mali0_emu on either Mesa
 //      llvmpipe or the host Vulkan driver.
-#include <cassert>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include "aot_cpu_state.h"
 #include "guest_memory_map.h"
-#include <cstdio>
-#include <csetjmp>
-#include <csignal>
-#include <cstdlib>
-#include <cstring>
-#include <fstream>
-#include <iomanip>
-#include <iostream>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <sstream>
-#include <string>
-#include <unordered_map>
-#include <vector>
-#include <sys/mman.h>
-#include <dlfcn.h>
-
-#include <cstdarg>
-#include <unistd.h>
-#define VK_NO_PROTOTYPES
-#include <vulkan/vulkan.h>
-
-#include "mali_kbase_uapi.h"
-#include "valhall_spirv_lifter.hpp"
-#include "../mali_kbase_abi/mali_kbase_emu.h"
 #include "mali_aapcs64_auto_thunks.hpp"
-#include "aot_so_profiler.hpp"
-#include "ddk_profile.hpp"
-#include "driver_image_locator.hpp"
-#include "embedded_guest_image.hpp"
-#include "guest_heap_allocator.hpp"
-#include "../mali_kbase_abi/lifted_kbase_ko.h"
 #include "generated/mali_bionic_stubs_autogen.h"
-#include "generated/mali_vk_dispatch_table_autogen.h"
 
 bool mali_icd_log_enabled();
 void mali_icd_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));

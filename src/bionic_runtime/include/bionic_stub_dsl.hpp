@@ -100,13 +100,50 @@ public:
         }
     }
 
+    static void stubNoOp(AOTCPUState *) {}
+    static void stubConstZero(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 0; }
+    static void stubConstOne(AOTCPUState *cpu) { if (cpu) cpu->x[0] = 1; }
+    static void stubConstNegOne(AOTCPUState *cpu) { if (cpu) cpu->x[0] = static_cast<uint64_t>(-1LL); }
+    static void stubRetArg0(AOTCPUState *) {}
+    static void stubRetArg1(AOTCPUState *cpu) { if (cpu) cpu->x[0] = cpu->x[1]; }
+
+    static CustomStubFn resolveDispatchFn(const StubSpec &spec) {
+        switch (spec.kind) {
+            case StubKind::Custom:
+                return spec.custom_fn;
+            case StubKind::NoOp:
+                return &stubNoOp;
+            case StubKind::ConstZero:
+                return &stubConstZero;
+            case StubKind::ConstVal:
+                if (spec.const_val == 0) return &stubConstZero;
+                if (spec.const_val == 1) return &stubConstOne;
+                if (spec.const_val == -1) return &stubConstNegOne;
+                return nullptr;
+            case StubKind::ReturnArg:
+                if (spec.arg_index == 0) return &stubRetArg0;
+                if (spec.arg_index == 1) return &stubRetArg1;
+                return nullptr;
+        }
+        return nullptr;
+    }
+
     CustomStubFn lookupCustomFn(const std::string &sym) const {
         std::lock_guard<std::mutex> lk(mu_);
         auto it = entries_.find(sym);
-        if (it == entries_.end() || it->second->spec.kind != StubKind::Custom) {
+        if (it == entries_.end()) {
             return nullptr;
         }
-        return it->second->spec.custom_fn;
+        return resolveDispatchFn(it->second->spec);
+    }
+
+    void exportAllStubs(std::unordered_map<std::string, CustomStubFn> &out) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (const auto &kv : entries_) {
+            if (CustomStubFn fn = resolveDispatchFn(kv.second->spec)) {
+                out[kv.first] = fn;
+            }
+        }
     }
 
     bool dispatch(const std::string &sym, AOTCPUState *cpu) const {
@@ -189,7 +226,7 @@ public:
     }
 
     static bool traceEnabled() {
-        return RuntimeConfig::fromEnvironment().stub_trace;
+        return RuntimeConfig::cached().stub_trace;
     }
 
     /** Returns the process-wide default Bionic stub registry populated by `src/bionic_runtime/`. */

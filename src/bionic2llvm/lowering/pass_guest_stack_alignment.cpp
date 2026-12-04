@@ -1,275 +1,248 @@
-#include <unordered_set>
-// bionic2llvm Pass Implementation: Pass 11 - GuestStackAndAlignmentPass (src/bionic2llvm/lowering/pass_guest_stack_alignment.cpp)
-//
-// Uses LLVM 21 C++ APIs (`llvm::IRBuilder<llvm::NoFolder>`, `llvm::Module`, `llvm::Function`,
-// `llvm::BasicBlock`, `llvm::Instruction`) via `PassLLVMBuilder`.
-
-#include <numeric>
+// bionic2llvm Pass Implementation: Pass 11 - GuestStackAndAlignmentPass
+// Operates natively on llvm::Function / llvm::BasicBlock / llvm::Instruction.
 #include "lowering/passes.hpp"
+
+#include <algorithm>
+#include <numeric>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "llvm/IR/CFG.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/Support/Alignment.h"
 
 namespace mali_bionic::lifter {
 
 namespace {
 
-class GuestStackAndAlignmentPassImpl {
-public:
-    explicit GuestStackAndAlignmentPassImpl(bool enabled = true) : enabled_(enabled) {}
+int constAlign(uint64_t v) {
+    if (v == 0) return 16;
+    uint64_t lsb = v & (~v + 1ULL);
+    return static_cast<int>(std::min<uint64_t>(16, lsb));
+}
 
-    static const char* static_name() { return "guest-stack-alignment-pass"; }
-    const char* pass_name() const { return "guest-stack-alignment-pass"; }
+// Extracts AArch64 GPR index (0..31) if `ptr` is `getelementptr i8, ptr %c, i64 offset`.
+int extractCpuGprIndex(const llvm::Value* ptr, const llvm::Value* cpu_arg) {
+    const auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(ptr);
+    if (!gep || gep->getPointerOperand() != cpu_arg || gep->getNumIndices() != 1) return -1;
+    const auto* ci = llvm::dyn_cast<llvm::ConstantInt>(gep->getOperand(1));
+    if (!ci) return -1;
+    const int64_t off = ci->getSExtValue();
+    if (off >= 0 && off < 31 * 8 && (off % 8) == 0) return static_cast<int>(off / 8);
+    if (off == 256) return 31; // SP
+    return -1;
+}
 
-    bool run(Module& M) {
-        if (!enabled_) return false;
-        bool changed = false;
-        for (auto& fn : M.functions) {
-            if (!fn->hle_symbol.empty() || fn->blocks.empty()) continue;
+bool runOnModule(Module& M, bool enabled) {
+    if (!enabled) return false;
+    bool changed = false;
+    for (auto& fn : M.functions) {
+        if (!fn->hle_symbol.empty() || !fn->llvm_fn || fn->llvm_fn->isDeclaration()) continue;
+        llvm::Function& lf = *fn->llvm_fn;
+        if (lf.empty() || lf.arg_empty()) continue;
+        const llvm::Value* cpu_arg = lf.getArg(0);
 
-            auto const_align = [](uint64_t v) -> int {
-                if (v == 0) return 16;
-                uint64_t lsb = v & (~v + 1ULL);
-                return static_cast<int>(std::min<uint64_t>(16, lsb));
+        std::vector<llvm::BasicBlock*> bbs;
+        std::unordered_map<llvm::BasicBlock*, size_t> bb_idx;
+        for (llvm::BasicBlock& bb : lf) {
+            bb_idx[&bb] = bbs.size();
+            bbs.push_back(&bb);
+        }
+        const size_t n_blocks = bbs.size();
+        std::vector<bool> visited(n_blocks, false);
+        std::vector<std::unordered_map<int, int>> in_align(n_blocks), out_align(n_blocks);
+        std::vector<std::unordered_set<int>> in_stack(n_blocks), out_stack(n_blocks);
+        in_align[0][31] = 16;
+        in_stack[0].insert(31);
+
+        auto simulate = [&](size_t bi,
+                            const std::unordered_map<int, int>& start_align,
+                            const std::unordered_set<int>& start_stack,
+                            std::unordered_map<int, int>& end_align,
+                            std::unordered_set<int>& end_stack,
+                            bool rewrite) {
+            end_align = start_align;
+            end_stack = start_stack;
+            end_align[31] = 16;
+            end_stack.insert(31);
+
+            std::unordered_map<const llvm::Value*, int> val_align;
+            std::unordered_set<const llvm::Value*> val_stack;
+
+            auto getAlign = [&](const llvm::Value* v) -> int {
+                if (const auto* ci = llvm::dyn_cast<llvm::ConstantInt>(v)) {
+                    if (ci->getBitWidth() <= 64) return constAlign(ci->getZExtValue());
+                }
+                auto it = val_align.find(v);
+                return (it != val_align.end()) ? it->second : 1;
             };
 
-            size_t n_blocks = fn->blocks.size();
-            std::unordered_map<std::string, size_t> block_idx;
-            block_idx.reserve(n_blocks * 2);
-            for (size_t i = 0; i < n_blocks; ++i) {
-                block_idx[fn->blocks[i]->name] = i;
+            for (llvm::Instruction& inst : *bbs[bi]) {
+                if (llvm::isa<llvm::CallBase>(&inst)) {
+                    for (auto it = end_align.begin(); it != end_align.end(); ) {
+                        int r = it->first;
+                        if ((r >= 19 && r <= 29) || r == 31) ++it;
+                        else it = end_align.erase(it);
+                    }
+                    for (auto it = end_stack.begin(); it != end_stack.end(); ) {
+                        int r = *it;
+                        if ((r >= 19 && r <= 29) || r == 31) ++it;
+                        else it = end_stack.erase(it);
+                    }
+                    end_align[31] = 16;
+                    end_stack.insert(31);
+                    continue;
+                }
+                if (auto* ld = llvm::dyn_cast<llvm::LoadInst>(&inst)) {
+                    int gpr = extractCpuGprIndex(ld->getPointerOperand(), cpu_arg);
+                    if (gpr >= 0) {
+                        auto it = end_align.find(gpr);
+                        if (it != end_align.end()) val_align[ld] = it->second;
+                        if (end_stack.count(gpr)) val_stack.insert(ld);
+                        continue;
+                    }
+                    if (rewrite) {
+                        if (const auto* i2p = llvm::dyn_cast<llvm::IntToPtrInst>(ld->getPointerOperand())) {
+                            const llvm::Value* addr = i2p->getOperand(0);
+                            unsigned sz = static_cast<unsigned>(M.raw_module().getDataLayout().getTypeStoreSize(ld->getType()));
+                            int nat = (sz <= 1) ? 1 : (sz <= 2) ? 2 : (sz <= 4) ? 4 : (sz <= 8) ? 8 : 16;
+                            int proven = std::min(nat, getAlign(addr));
+                            if (proven > static_cast<int>(ld->getAlign().value())) {
+                                ld->setAlignment(llvm::Align(static_cast<uint64_t>(proven)));
+                                changed = true;
+                            }
+                            if (val_stack.count(addr) && n_blocks <= 32) {
+                                M.attach_stack_alias_md(ld);
+                                changed = true;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (auto* st = llvm::dyn_cast<llvm::StoreInst>(&inst)) {
+                    int gpr = extractCpuGprIndex(st->getPointerOperand(), cpu_arg);
+                    if (gpr >= 0) {
+                        const llvm::Value* sv = st->getValueOperand();
+                        int a = getAlign(sv);
+                        if (gpr == 31) a = std::max(a, 16);
+                        end_align[gpr] = a;
+                        if (val_stack.count(sv) || gpr == 31) end_stack.insert(gpr);
+                        else end_stack.erase(gpr);
+                        continue;
+                    }
+                    if (rewrite) {
+                        if (const auto* i2p = llvm::dyn_cast<llvm::IntToPtrInst>(st->getPointerOperand())) {
+                            const llvm::Value* addr = i2p->getOperand(0);
+                            unsigned sz = static_cast<unsigned>(M.raw_module().getDataLayout().getTypeStoreSize(st->getValueOperand()->getType()));
+                            int nat = (sz <= 1) ? 1 : (sz <= 2) ? 2 : (sz <= 4) ? 4 : (sz <= 8) ? 8 : 16;
+                            int proven = std::min(nat, getAlign(addr));
+                            if (proven > static_cast<int>(st->getAlign().value())) {
+                                st->setAlignment(llvm::Align(static_cast<uint64_t>(proven)));
+                                changed = true;
+                            }
+                            if (val_stack.count(addr) && n_blocks <= 32) {
+                                M.attach_stack_alias_md(st);
+                                changed = true;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (auto* bo = llvm::dyn_cast<llvm::BinaryOperator>(&inst)) {
+                    auto opc = bo->getOpcode();
+                    if (opc == llvm::Instruction::Add || opc == llvm::Instruction::Sub || opc == llvm::Instruction::Or) {
+                        val_align[bo] = std::gcd(getAlign(bo->getOperand(0)), getAlign(bo->getOperand(1)));
+                        if (val_stack.count(bo->getOperand(0)) || val_stack.count(bo->getOperand(1))) {
+                            val_stack.insert(bo);
+                        }
+                    } else if (opc == llvm::Instruction::Shl) {
+                        if (const auto* ci = llvm::dyn_cast<llvm::ConstantInt>(bo->getOperand(1))) {
+                            uint64_t sh = ci->getZExtValue();
+                            if (sh < 64) {
+                                val_align[bo] = std::min(16, getAlign(bo->getOperand(0)) * constAlign(1ULL << sh));
+                            }
+                        }
+                    }
+                }
             }
+        };
 
-            std::vector<std::vector<size_t>> preds(n_blocks);
+        bool df_changed = true;
+        int iter = 0;
+        while (df_changed && iter++ < 16) {
+            df_changed = false;
             for (size_t bi = 0; bi < n_blocks; ++bi) {
-                const BasicBlock& bb = *fn->blocks[bi];
-                for (auto it = bb.insts.rbegin(); it != bb.insts.rend(); ++it) {
-                    if (it->dead || it->tag == OpTag::Comment || it->tag == OpTag::GuestInsnMarker) continue;
-                    auto add_edge = [&](const std::string& lbl) {
-                        auto sit = block_idx.find(lbl);
-                        if (sit != block_idx.end()) {
-                            preds[sit->second].push_back(bi);
-                        }
-                    };
-                    if (it->tag == OpTag::UncondBranch && !it->target_label.empty()) {
-                        add_edge(it->target_label);
-                    } else if (it->tag == OpTag::CondBranch) {
-                        if (!it->target_label.empty()) add_edge(it->target_label);
-                        if (!it->false_label.empty()) add_edge(it->false_label);
-                    } else if (it->text.rfind("switch i64 ", 0) == 0) {
-                        size_t pos = 0;
-                        while ((pos = it->text.find("label %", pos)) != std::string::npos) {
-                            pos += 7;
-                            size_t end = pos;
-                            while (end < it->text.size()) {
-                                char c = it->text[end];
-                                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                                    (c >= '0' && c <= '9') || c == '_' || c == '.') {
-                                    ++end;
-                                } else {
-                                    break;
-                                }
-                            }
-                            add_edge(it->text.substr(pos, end - pos));
-                            pos = end;
-                        }
-                    }
-                    break;
-                }
-            }
-
-            // 1. Forward dataflow propagation of stack provenance (`gpr_stack`) and alignment (`gpr_align`)
-            //    across basic blocks so stack-derived pointers (`x24 = sp`, `x16 = sp`, `x9 = x16 + 120`,
-            //    `x25..x27 = x16 + 144..176`, etc.) are recognized in all dominated blocks.
-            std::vector<bool> visited(n_blocks, false);
-            std::vector<std::unordered_map<int, int>> in_align(n_blocks), out_align(n_blocks);
-            std::vector<std::unordered_set<int>> in_stack(n_blocks), out_stack(n_blocks);
-
-            in_align[0][31] = 16;
-            in_stack[0].insert(31);
-
-            auto simulate_block = [&](size_t bi,
-                                      const std::unordered_map<int, int>& start_align,
-                                      const std::unordered_set<int>& start_stack,
-                                      std::unordered_map<int, int>& end_align,
-                                      std::unordered_set<int>& end_stack,
-                                      bool rewrite_insts) {
-                end_align = start_align;
-                end_stack = start_stack;
-                end_align[31] = 16;
-                end_stack.insert(31);
-
-                std::unordered_map<std::string, int> ssa_align;
-                std::unordered_set<std::string> ssa_stack;
-
-                auto get_align = [&](const Value& v) -> int {
-                    if (v.is_const) return const_align(v.const_u64);
-                    auto it = ssa_align.find(v.repr);
-                    return (it != ssa_align.end()) ? it->second : 1;
-                };
-
-                BasicBlock& bb = *fn->blocks[bi];
-                for (auto& inst : bb.insts) {
-                    if (inst.dead) continue;
-
-                    if (inst.tag == OpTag::DirectCall || inst.tag == OpTag::IndirectCall ||
-                        inst.tag == OpTag::SvcTrap) {
-                        // Calls preserve AAPCS64 callee-saved registers (X19..X29) and SP (31)
-                        for (auto it = end_align.begin(); it != end_align.end(); ) {
-                            int r = it->first;
-                            if ((r >= 19 && r <= 29) || r == 31) ++it;
-                            else it = end_align.erase(it);
-                        }
-                        for (auto it = end_stack.begin(); it != end_stack.end(); ) {
-                            int r = *it;
-                            if ((r >= 19 && r <= 29) || r == 31) ++it;
-                            else it = end_stack.erase(it);
-                        }
-                        end_align[31] = 16;
-                        end_stack.insert(31);
-                        continue;
-                    }
-
-                    if (inst.tag == OpTag::CpuRegRead && inst.arch_reg >= 0 && inst.arch_reg <= 31) {
-                        auto it = end_align.find(inst.arch_reg);
-                        if (it != end_align.end()) ssa_align[inst.dst_reg] = it->second;
-                        if (end_stack.count(inst.arch_reg)) ssa_stack.insert(inst.dst_reg);
-                        continue;
-                    }
-
-                    if (inst.tag == OpTag::CpuRegWrite && inst.arch_reg >= 0 && inst.arch_reg <= 31) {
-                        int a = get_align(inst.op0);
-                        if (inst.arch_reg == 31) a = std::max(a, 16);
-                        end_align[inst.arch_reg] = a;
-                        if (ssa_stack.count(inst.op0.repr) || inst.arch_reg == 31) {
-                            end_stack.insert(inst.arch_reg);
+                std::unordered_map<int, int> merged_align;
+                std::unordered_set<int> merged_stack;
+                if (bi == 0) {
+                    merged_align[31] = 16;
+                    merged_stack.insert(31);
+                } else {
+                    bool first_pred = true;
+                    for (llvm::BasicBlock* pred_bb : llvm::predecessors(bbs[bi])) {
+                        auto pit = bb_idx.find(pred_bb);
+                        if (pit == bb_idx.end() || !visited[pit->second]) continue;
+                        size_t p = pit->second;
+                        if (first_pred) {
+                            merged_align = out_align[p];
+                            merged_stack = out_stack[p];
+                            first_pred = false;
                         } else {
-                            end_stack.erase(inst.arch_reg);
-                        }
-                        continue;
-                    }
-
-                    if (inst.tag == OpTag::RawIR && !inst.dst_reg.empty()) {
-                        if (inst.text.find(" = add ") != std::string::npos ||
-                            inst.text.find(" = sub ") != std::string::npos ||
-                            inst.text.find(" = or ") != std::string::npos) {
-                            int a0 = get_align(inst.op0);
-                            int a1 = get_align(inst.op1);
-                            ssa_align[inst.dst_reg] = std::gcd(a0, a1);
-                            if (ssa_stack.count(inst.op0.repr) || ssa_stack.count(inst.op1.repr)) {
-                                ssa_stack.insert(inst.dst_reg);
-                            }
-                        } else if (inst.text.find(" = shl ") != std::string::npos && inst.op1.is_const && inst.op1.const_u64 < 64) {
-                            int shifted_align = const_align(1ULL << inst.op1.const_u64);
-                            ssa_align[inst.dst_reg] = std::min(16, get_align(inst.op0) * shifted_align);
-                        }
-                        continue;
-                    }
-
-                    if (rewrite_insts && (inst.tag == OpTag::GuestMemLoad || inst.tag == OpTag::GuestMemStore)) {
-                        TypeKind mt = (inst.tag == OpTag::GuestMemLoad) ? inst.dst_type : inst.op1.type;
-                        int natural_align = (mt == TypeKind::Int8)   ? 1
-                                          : (mt == TypeKind::Int16)  ? 2
-                                          : (mt == TypeKind::Int32)  ? 4
-                                          : (mt == TypeKind::Int64)  ? 8
-                                          : (mt == TypeKind::Int128) ? 16 : 1;
-                        int proven = std::min(natural_align, get_align(inst.op0));
-                        bool on_stack = ssa_stack.count(inst.op0.repr) > 0;
-                        inst.is_stack_access = on_stack;
-
-                        if (proven > 1) {
-                            inst.align_bytes = proven;
-                            auto pos = inst.text.find(", align 1");
-                            if (pos != std::string::npos) {
-                                inst.text.replace(pos, 9, ", align " + std::to_string(proven));
-                                changed = true;
-                            }
-                        }
-                        if (on_stack && n_blocks <= 32) {
-                            auto scope_pos = inst.text.find("!alias.scope !4");
-                            if (scope_pos != std::string::npos) {
-                                inst.text.replace(scope_pos, 15, "!alias.scope !6");
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-            };
-
-            bool df_changed = true;
-            int iter = 0;
-                        while (df_changed && iter++ < 16) {
-                df_changed = false;
-                for (size_t bi = 0; bi < n_blocks; ++bi) {
-                    std::unordered_map<int, int> merged_align;
-                    std::unordered_set<int> merged_stack;
-                    if (bi == 0) {
-                        merged_align[31] = 16;
-                        merged_stack.insert(31);
-                    } else {
-                        bool first_pred = true;
-                        for (size_t p : preds[bi]) {
-                            if (!visited[p]) continue;
-                            if (first_pred) {
-                                merged_align = out_align[p];
-                                merged_stack = out_stack[p];
-                                first_pred = false;
-                            } else {
-                                for (auto it = merged_align.begin(); it != merged_align.end(); ) {
-                                    auto pit = out_align[p].find(it->first);
-                                    if (pit == out_align[p].end()) {
-                                        it = merged_align.erase(it);
-                                    } else {
-                                        it->second = std::gcd(it->second, pit->second);
-                                        if (it->second <= 1) it = merged_align.erase(it);
-                                        else ++it;
-                                    }
-                                }
-                                for (auto it = merged_stack.begin(); it != merged_stack.end(); ) {
-                                    if (!out_stack[p].count(*it)) it = merged_stack.erase(it);
+                            for (auto it = merged_align.begin(); it != merged_align.end(); ) {
+                                auto oit = out_align[p].find(it->first);
+                                if (oit == out_align[p].end()) {
+                                    it = merged_align.erase(it);
+                                } else {
+                                    it->second = std::gcd(it->second, oit->second);
+                                    if (it->second <= 1) it = merged_align.erase(it);
                                     else ++it;
                                 }
                             }
-                        }
-                        if (first_pred) {
-                            merged_align[31] = 16;
-                            merged_stack.insert(31);
+                            for (auto it = merged_stack.begin(); it != merged_stack.end(); ) {
+                                if (!out_stack[p].count(*it)) it = merged_stack.erase(it);
+                                else ++it;
+                            }
                         }
                     }
-
-                    std::unordered_map<int, int> new_out_align;
-                    std::unordered_set<int> new_out_stack;
-                    simulate_block(bi, merged_align, merged_stack, new_out_align, new_out_stack, false);
-
-                    if (!visited[bi] || in_align[bi] != merged_align || in_stack[bi] != merged_stack ||
-                        out_align[bi] != new_out_align || out_stack[bi] != new_out_stack) {
-                        visited[bi] = true;
-                        in_align[bi] = std::move(merged_align);
-                        in_stack[bi] = std::move(merged_stack);
-                        out_align[bi] = std::move(new_out_align);
-                        out_stack[bi] = std::move(new_out_stack);
-                        df_changed = true;
+                    if (first_pred) {
+                        merged_align[31] = 16;
+                        merged_stack.insert(31);
                     }
                 }
-            }
 
-            // 2. Apply proven alignment & stack alias scope to each basic block
-            for (size_t bi = 0; bi < n_blocks; ++bi) {
-                std::unordered_map<int, int> dummy_align;
-                std::unordered_set<int> dummy_stack;
-                simulate_block(bi, in_align[bi], in_stack[bi], dummy_align, dummy_stack, true);
+                std::unordered_map<int, int> new_out_align;
+                std::unordered_set<int> new_out_stack;
+                simulate(bi, merged_align, merged_stack, new_out_align, new_out_stack, false);
+
+                if (!visited[bi] || in_align[bi] != merged_align || in_stack[bi] != merged_stack ||
+                    out_align[bi] != new_out_align || out_stack[bi] != new_out_stack) {
+                    visited[bi] = true;
+                    in_align[bi] = std::move(merged_align);
+                    in_stack[bi] = std::move(merged_stack);
+                    out_align[bi] = std::move(new_out_align);
+                    out_stack[bi] = std::move(new_out_stack);
+                    df_changed = true;
+                }
             }
         }
-        return changed;
+
+        for (size_t bi = 0; bi < n_blocks; ++bi) {
+            std::unordered_map<int, int> dummy_align;
+            std::unordered_set<int> dummy_stack;
+            simulate(bi, in_align[bi], in_stack[bi], dummy_align, dummy_stack, true);
+        }
     }
-
-private:
-    bool enabled_;
-};
-
+    return changed;
+}
 
 } // namespace
 
 bool GuestStackAndAlignmentPass::run(Module& M) {
-    GuestStackAndAlignmentPassImpl impl(enabled_);
-    return impl.run(M);
+    return runOnModule(M, enabled_);
 }
 
 } // namespace mali_bionic::lifter

@@ -142,7 +142,7 @@ enable_testing()
 
 if(LLVM21_LINK_LIBS)
     add_subdirectory(src/common)
-add_subdirectory(src/ddk_metadata)
+    add_subdirectory(src/ddk_metadata)
     add_subdirectory(src/bionic2llvm)
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -228,7 +228,7 @@ add_subdirectory(src/ddk_metadata)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mali_kbase_abi"
         "${LLVM21_INC_DIR}"
     )
-    target_link_libraries(mali_ko_loader_lib PUBLIC bionic2llvm_core ${_ext_libs})
+    target_link_libraries(mali_ko_loader_lib PUBLIC mali_elf_image bionic2llvm_core ${_ext_libs})
 
     add_executable(bionic2llvm_ko
         src/mali_kbase_plugins/ko_main.cpp
@@ -327,7 +327,11 @@ add_subdirectory(src/ddk_metadata)
         add_custom_target(r54p3_lift_cmpbe)
     else()
         if(NOT DEFINED MALI_DDK_SO)
-            if(DEFINED ENV{MALI_DDK_LIB} AND EXISTS "$ENV{MALI_DDK_LIB}")
+            if(DEFINED MALI_GOOGLE_R54P3_SO AND EXISTS "${MALI_GOOGLE_R54P3_SO}")
+                set(MALI_DDK_SO "${MALI_GOOGLE_R54P3_SO}")
+            elseif(DEFINED ENV{MALI_GOOGLE_R54P3_SO} AND EXISTS "$ENV{MALI_GOOGLE_R54P3_SO}")
+                set(MALI_DDK_SO "$ENV{MALI_GOOGLE_R54P3_SO}")
+            elseif(DEFINED ENV{MALI_DDK_LIB} AND EXISTS "$ENV{MALI_DDK_LIB}")
                 set(MALI_DDK_SO "$ENV{MALI_DDK_LIB}")
             elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libGLES_mali.so")
                 set(MALI_DDK_SO "${CMAKE_CURRENT_SOURCE_DIR}/libGLES_mali.so")
@@ -508,15 +512,22 @@ add_subdirectory(src/ddk_metadata)
             set(_DISASM_LIB valhall_disasm_r54p3)
             set(_MAIN_SRC "src/ddk_compiler/panthor_r54p3_oracle.cpp")
         else()
+            string(TOUPPER "${DDK_TAG}" _CANON_TAG)
+            string(REGEX REPLACE "[^A-Z0-9_]" "_" _CANON_TAG "${_CANON_TAG}")
+            set(_CANON_SO_VAR "MALI_${_CANON_TAG}_SO")
             set(_SO_VAR "MALI_${DDK_TAG}_SO")
-            if(NOT DEFINED ${_SO_VAR} AND DEFINED ${SO_ENV_VAR} AND EXISTS "${${SO_ENV_VAR}}")
+            if(DEFINED ${_CANON_SO_VAR} AND EXISTS "${${_CANON_SO_VAR}}")
+                set(${_SO_VAR} "${${_CANON_SO_VAR}}")
+            elseif(NOT DEFINED ${_SO_VAR} AND DEFINED ${SO_ENV_VAR} AND EXISTS "${${SO_ENV_VAR}}")
                 message(WARNING
                     "Detected -D${SO_ENV_VAR}=${${SO_ENV_VAR}}; accepting it for ${DDK_TAG}, "
-                    "prefer -D${_SO_VAR}=... or ENV{${SO_ENV_VAR}}.")
+                    "prefer -D${_CANON_SO_VAR}=... or ENV{${_CANON_SO_VAR}} / ENV{${SO_ENV_VAR}}.")
                 set(${_SO_VAR} "${${SO_ENV_VAR}}")
             endif()
             if(NOT DEFINED ${_SO_VAR})
-                if(DEFINED ENV{${SO_ENV_VAR}} AND EXISTS "$ENV{${SO_ENV_VAR}}")
+                if(DEFINED ENV{${_CANON_SO_VAR}} AND EXISTS "$ENV{${_CANON_SO_VAR}}")
+                    set(${_SO_VAR} "$ENV{${_CANON_SO_VAR}}")
+                elseif(DEFINED ENV{${SO_ENV_VAR}} AND EXISTS "$ENV{${SO_ENV_VAR}}")
                     set(${_SO_VAR} "$ENV{${SO_ENV_VAR}}")
                 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SO_DEFAULT_REL}")
                     set(${_SO_VAR} "${CMAKE_CURRENT_SOURCE_DIR}/${SO_DEFAULT_REL}")
@@ -760,6 +771,22 @@ install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
 add_subdirectory(src)
 
 # Hygiene gate (Wave v58-A): assert tracked generated files match scripts/regenerate_all.sh.
-add_test(NAME test_hygiene_generated_no_drift
+
+    if(TARGET ddk_google_r54p3_compiler)
+        add_test(NAME test_valhall_isa_smoke_google_r54p3
+            COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_valhall_isa_smoke.py"
+                    --compiler $<TARGET_FILE:ddk_google_r54p3_compiler>
+                    --variant google_r54p3
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+    if(TARGET ddk_mtk_r44p1-nice_compiler)
+        add_test(NAME test_valhall_isa_smoke_mtk_r44p1_nice
+            COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_valhall_isa_smoke.py"
+                    --compiler $<TARGET_FILE:ddk_mtk_r44p1-nice_compiler>
+                    --variant mtk_r44p1-nice
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+
+    add_test(NAME test_hygiene_generated_no_drift
     COMMAND env -u BASH_ENV bash "${CMAKE_SOURCE_DIR}/scripts/regenerate_all.sh" --check
 )

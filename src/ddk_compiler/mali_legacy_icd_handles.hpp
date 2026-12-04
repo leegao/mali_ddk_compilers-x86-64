@@ -1,4 +1,9 @@
 #pragma once
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 enum MaliGpuProfileId : uint32_t {
     MALI_PROFILE_G76_JM   = 0x7212U,
     MALI_PROFILE_G78_JM   = 0x9091U,

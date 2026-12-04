@@ -7,7 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <ostream>
 #include <sstream>
+#include <unordered_set>
 
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -15,6 +18,9 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/IR/DIBuilder.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
@@ -28,6 +34,7 @@
 #include "llvm/IR/Type.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 
 namespace mali_bionic::lifter {
@@ -222,21 +229,8 @@ Value Value::global_sym(std::string sym) {
 }
 
 bool BasicBlock::has_terminator() const {
-        for (auto it = insts.rbegin(); it != insts.rend(); ++it) {
-            if (it->dead || it->tag == OpTag::Comment || it->tag == OpTag::GuestInsnMarker) continue;
-            if (it->tag == OpTag::UncondBranch || it->tag == OpTag::CondBranch ||
-                it->tag == OpTag::Return || it->tag == OpTag::IndirectJump ||
-                it->tag == OpTag::BrkTrap || it->tag == OpTag::UdfTrap) {
-                return true;
-            }
-            if (it->text.rfind("ret ", 0) == 0 || it->text.rfind("br ", 0) == 0 ||
-                it->text.rfind("switch ", 0) == 0 || it->text.rfind("unreachable", 0) == 0) {
-                return true;
-            }
-            break;
-        }
-        return false;
-    }
+    return llvm_bb != nullptr && llvm_bb->getTerminator() != nullptr;
+}
 
 
 Function::Function() = default;
@@ -273,18 +267,91 @@ void Function::register_ssa_value(const std::string& reg_name, llvm::Value* val)
     }
 }
 
-void Function::release_llvm_body() {
-    if (parent_mod) parent_mod->llvm_body_retained = false;
-    if (llvm_fn) llvm_fn->deleteBody();
-    synthetic_ssa_vals.clear();
-    ssa_values.clear();
-}
+struct Module::DebugInfoState {
+    std::unique_ptr<llvm::DIBuilder> dib;
+    llvm::DICompileUnit* cu = nullptr;
+    llvm::DISubroutineType* subr_ty = nullptr;
+    std::unordered_map<std::string, llvm::DIFile*> files;
+    std::unordered_map<llvm::Function*, llvm::DISubprogram*> subprograms;
+    std::unordered_map<uint64_t, llvm::MDNode*> lex_blocks;
+    bool finalized = false;
+
+    // Native LLVM alias-scope metadata nodes (!cpu, !guest, !stack).
+    llvm::MDNode* cpu_scope_list = nullptr;
+    llvm::MDNode* guest_scope_list = nullptr;
+    llvm::MDNode* stack_scope_list = nullptr;
+    bool alias_inited = false;
+
+    llvm::DIFile* getOrCreateFile(const std::string& fname) {
+        auto it = files.find(fname);
+        if (it != files.end()) return it->second;
+        llvm::DIFile* f = dib->createFile(fname, "");
+        files[fname] = f;
+        return f;
+    }
+
+    void ensureAliasScopes(llvm::LLVMContext& ctx) {
+        if (alias_inited) return;
+        alias_inited = true;
+        llvm::MDBuilder mdb(ctx);
+        llvm::MDNode* domain = mdb.createAnonymousAliasScopeDomain("mali_bionic_domain");
+        llvm::MDNode* cpu_scope = mdb.createAnonymousAliasScope(domain, "cpu_state");
+        llvm::MDNode* guest_scope = mdb.createAnonymousAliasScope(domain, "guest_mem");
+        llvm::MDNode* stack_scope = mdb.createAnonymousAliasScope(domain, "guest_stack");
+        cpu_scope_list = llvm::MDNode::get(ctx, {cpu_scope});
+        guest_scope_list = llvm::MDNode::get(ctx, {guest_scope});
+        stack_scope_list = llvm::MDNode::get(ctx, {stack_scope});
+    }
+
+    void ensureDebugInfo(Module& mod) {
+        if (dib || !mod.emit_debug_info || !mod.llvm_mod) return;
+        if (!mod.llvm_mod->getModuleFlag("Dwarf Version")) {
+            mod.llvm_mod->addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
+        }
+        if (!mod.llvm_mod->getModuleFlag("Debug Info Version")) {
+            mod.llvm_mod->addModuleFlag(llvm::Module::Warning, "Debug Info Version",
+                                        llvm::DEBUG_METADATA_VERSION);
+        }
+        dib = std::make_unique<llvm::DIBuilder>(*mod.llvm_mod);
+        llvm::DIFile* cu_file = getOrCreateFile(mod.debug_default_file);
+        cu = dib->createCompileUnit(
+            llvm::dwarf::DW_LANG_C, cu_file, "bionic2llvm",
+            /*isOptimized=*/true, /*Flags=*/"", /*RV=*/0,
+            /*SplitName=*/"", llvm::DICompileUnit::LineTablesOnly);
+        subr_ty = dib->createSubroutineType(dib->getOrCreateTypeArray({}));
+    }
+
+    llvm::DISubprogram* ensureSubprogram(Module& mod, Function* fn) {
+        if (!fn || !fn->llvm_fn || !mod.emit_debug_info) return nullptr;
+        ensureDebugInfo(mod);
+        if (!dib) return nullptr;
+        auto it = subprograms.find(fn->llvm_fn);
+        if (it != subprograms.end()) return it->second;
+        std::string sp_file = mod.debug_default_file;
+        uint32_t sp_line = static_cast<uint32_t>(fn->entry_pc & 0xFFFFFFFFULL);
+        auto dit = mod.debug_line_map.find(fn->entry_pc);
+        if (dit != mod.debug_line_map.end() && !dit->second.file.empty() && dit->second.line > 0) {
+            sp_file = dit->second.file;
+            sp_line = dit->second.line;
+        }
+        if (sp_line == 0) sp_line = 1;
+        llvm::DIFile* dif = getOrCreateFile(sp_file);
+        llvm::DISubprogram* sp = dib->createFunction(
+            dif, fn->name, fn->name, dif, sp_line, subr_ty, sp_line,
+            llvm::DINode::FlagPrototyped,
+            llvm::DISubprogram::SPFlagDefinition | llvm::DISubprogram::SPFlagOptimized);
+        fn->llvm_fn->setSubprogram(sp);
+        subprograms[fn->llvm_fn] = sp;
+        return sp;
+    }
+};
 
 Module::Module(std::string mod_name, std::string triple)
     : name(std::move(mod_name)),
       target_triple(std::move(triple)),
       llvm_ctx(std::make_unique<llvm::LLVMContext>()),
-      llvm_mod(std::make_unique<llvm::Module>(name, *llvm_ctx)) {
+      llvm_mod(std::make_unique<llvm::Module>(name, *llvm_ctx)),
+      di_state(std::make_unique<DebugInfoState>()) {
         if (target_triple.find("aarch64") != std::string::npos || target_triple.find("arm64") != std::string::npos) {
             data_layout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128";
         } else if (target_triple.find("windows") != std::string::npos || target_triple.find("win32") != std::string::npos) {
@@ -385,12 +452,195 @@ Function* Module::create_function(const std::string& fname, uint64_t entry, uint
             }
         }
 
+        if (emit_debug_info && di_state && fn->llvm_fn) {
+            di_state->ensureSubprogram(*this, fn.get());
+        }
         Function* ptr = fn.get();
         fn_map[fname] = ptr;
         functions.push_back(std::move(fn));
         return ptr;
     }
 
+
+
+void Module::define_private_cstring(const std::string& gname, const std::string& value) {
+    if (!llvm_mod || !llvm_ctx) return;
+    llvm::Constant* init = llvm::ConstantDataArray::getString(*llvm_ctx, value, /*AddNull=*/true);
+    auto* gv = new llvm::GlobalVariable(
+        *llvm_mod, init->getType(), /*isConstant=*/true,
+        llvm::GlobalValue::PrivateLinkage, init, "");
+    gv->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+    gv->setAlignment(llvm::Align(1));
+    if (llvm::GlobalVariable* existing = llvm_mod->getNamedGlobal(gname)) {
+        gv->takeName(existing);
+        existing->replaceAllUsesWith(gv);
+        existing->eraseFromParent();
+    } else {
+        gv->setName(gname);
+    }
+}
+
+void Module::finalize_debug_info() const {
+    if (di_state && di_state->dib && !di_state->finalized) {
+        di_state->dib->finalize();
+        di_state->finalized = true;
+    }
+}
+
+void Module::attach_cpu_alias_md(llvm::Instruction* inst) const {
+    if (!needs_noalias_md || !inst || !di_state || !llvm_ctx) return;
+    di_state->ensureAliasScopes(*llvm_ctx);
+    inst->setMetadata(llvm::LLVMContext::MD_alias_scope, di_state->cpu_scope_list);
+    inst->setMetadata(llvm::LLVMContext::MD_noalias, di_state->guest_scope_list);
+}
+
+void Module::attach_guest_alias_md(llvm::Instruction* inst) const {
+    if (!needs_noalias_md || !inst || !di_state || !llvm_ctx) return;
+    di_state->ensureAliasScopes(*llvm_ctx);
+    inst->setMetadata(llvm::LLVMContext::MD_alias_scope, di_state->guest_scope_list);
+    inst->setMetadata(llvm::LLVMContext::MD_noalias, di_state->cpu_scope_list);
+}
+
+void Module::attach_stack_alias_md(llvm::Instruction* inst) const {
+    if (!needs_noalias_md || !inst || !di_state || !llvm_ctx) return;
+    di_state->ensureAliasScopes(*llvm_ctx);
+    inst->setMetadata(llvm::LLVMContext::MD_alias_scope, di_state->stack_scope_list);
+    inst->setMetadata(llvm::LLVMContext::MD_noalias, di_state->cpu_scope_list);
+}
+
+void Module::serialize_to(std::ostream& os) const {
+    finalize_debug_info();
+    std::unordered_set<std::string> raw_defined_globals;
+    std::unordered_set<std::string> raw_defined_funcs;
+    if (llvm_mod && llvm_ctx) {
+        if (uses_excl_monitor) {
+            auto ensure_tls = [&](const char* gname, llvm::Type* ty) {
+                if (!llvm_mod->getNamedGlobal(gname)) {
+                    auto* gv = new llvm::GlobalVariable(
+                        *llvm_mod, ty, false, llvm::GlobalValue::LinkOnceODRLinkage,
+                        llvm::Constant::getNullValue(ty), gname, nullptr,
+                        llvm::GlobalValue::GeneralDynamicTLSModel);
+                    gv->setAlignment(llvm::Align(ty->isIntegerTy(8) ? 1 : 8));
+                }
+            };
+            ensure_tls("__aot_excl_valid", llvm::Type::getInt8Ty(*llvm_ctx));
+            ensure_tls("__aot_excl_addr", llvm::Type::getInt64Ty(*llvm_ctx));
+            ensure_tls("__aot_excl_val", llvm::Type::getInt64Ty(*llvm_ctx));
+        }
+        auto* ptr_ty = llvm::PointerType::getUnqual(*llvm_ctx);
+        auto* void_fn_ty = llvm::FunctionType::get(llvm::Type::getVoidTy(*llvm_ctx), {ptr_ty}, false);
+        for (const auto& ext : external_guest_fns) {
+            if (!llvm_mod->getFunction(ext)) {
+                auto* f = llvm::Function::Create(void_fn_ty, llvm::Function::ExternalLinkage, ext, llvm_mod.get());
+                f->setDSOLocal(true);
+            }
+        }
+        for (const auto& hle : external_hle_fns) {
+            if (!llvm_mod->getFunction(hle)) {
+                auto* f = llvm::Function::Create(void_fn_ty, llvm::Function::ExternalLinkage, hle, llvm_mod.get());
+                f->setDSOLocal(true);
+            }
+        }
+        for (const auto& g : global_defs) {
+            if (!g.empty() && g[0] == '@') {
+                size_t sp = g.find_first_of(" \t=");
+                if (sp != std::string::npos) raw_defined_globals.insert(g.substr(0, sp));
+            }
+        }
+        for (const auto& rf : extra_raw_functions) {
+            size_t pos = 0;
+            while ((pos = rf.find("define ", pos)) != std::string::npos) {
+                size_t at = rf.find('@', pos);
+                if (at != std::string::npos) {
+                    size_t lp = rf.find('(', at);
+                    if (lp != std::string::npos) raw_defined_funcs.insert(rf.substr(at, lp - at));
+                }
+                pos += 7;
+            }
+        }
+        std::string ir_buf;
+        llvm::raw_string_ostream ros(ir_buf);
+        llvm_mod->print(ros, nullptr);
+        ros.flush();
+        if (raw_defined_globals.empty() && raw_defined_funcs.empty()) {
+            os << ir_buf;
+        } else {
+            std::istringstream iss(ir_buf);
+            std::string line;
+            while (std::getline(iss, line)) {
+                bool skip = false;
+                if (!raw_defined_globals.empty() && !line.empty() && line[0] == '@' &&
+                    line.find(" = external ") != std::string::npos) {
+                    size_t sp = line.find_first_of(" \t=");
+                    if (sp != std::string::npos && raw_defined_globals.count(line.substr(0, sp))) {
+                        skip = true;
+                    }
+                } else if (!raw_defined_funcs.empty() && line.rfind("declare ", 0) == 0) {
+                    size_t at = line.find('@');
+                    size_t lp = (at != std::string::npos) ? line.find('(', at) : std::string::npos;
+                    if (at != std::string::npos && lp != std::string::npos &&
+                        raw_defined_funcs.count(line.substr(at, lp - at))) {
+                        skip = true;
+                    }
+                }
+                if (!skip) os << line << "\n";
+            }
+        }
+    }
+    if (!extra_decls.empty()) {
+        os << "\n";
+        std::unordered_set<std::string> seen_extra_decls;
+        for (const auto& decl : extra_decls) {
+            if (!decl.empty() && decl[0] == '@') {
+                size_t sp = decl.find_first_of(" \t=");
+                if (sp != std::string::npos) {
+                    std::string sym_at = decl.substr(0, sp);
+                    std::string sym_bare = decl.substr(1, sp - 1);
+                    if (raw_defined_globals.count(sym_at)) continue;
+                    if (llvm_mod && llvm_mod->getNamedGlobal(sym_bare)) continue;
+                    if (!seen_extra_decls.insert(sym_at).second) continue;
+                }
+            } else {
+                size_t at = decl.find('@');
+                size_t lp = (at != std::string::npos) ? decl.find('(', at) : std::string::npos;
+                if (at != std::string::npos && lp != std::string::npos) {
+                    std::string sym_at = decl.substr(at, lp - at);
+                    std::string sym_bare = decl.substr(at + 1, lp - at - 1);
+                    if (raw_defined_funcs.count(sym_at)) continue;
+                    if (llvm_mod && llvm_mod->getFunction(sym_bare)) continue;
+                    if (!seen_extra_decls.insert(sym_at).second) continue;
+                }
+            }
+            os << decl << "\n";
+        }
+    }
+    if (!global_defs.empty()) {
+        os << "\n";
+        for (const auto& g : global_defs) os << g << "\n";
+    }
+    if (!extra_raw_functions.empty()) {
+        os << "\n";
+        for (const auto& raw_fn : extra_raw_functions) os << raw_fn << "\n\n";
+    }
+    if (!extra_attrs.empty()) {
+        os << "\n";
+        for (const auto& attr : extra_attrs) os << attr << "\n";
+    }
+}
+
+std::string Module::serialize() const {
+    std::ostringstream oss;
+    serialize_to(oss);
+    return oss.str();
+}
+
+size_t Module::serialize_to_file(const std::string& path) const {
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs) return 0;
+    serialize_to(ofs);
+    ofs.flush();
+    return static_cast<size_t>(ofs.tellp());
+}
 
 void ModulePassManager::addPass(std::unique_ptr<ModulePass> pass) {
     passes_.push_back(std::move(pass));
@@ -454,6 +704,7 @@ IRBuilder::IRBuilder(Function* fn, BasicBlock* bb)
       impl_(std::make_unique<Impl>(fn->parent_mod ? fn->parent_mod->context() : get_fallback_context())) {
     if (bb_ && bb_->llvm_bb) {
         impl_->builder.SetInsertPoint(bb_->llvm_bb);
+        impl_->builder.SetCurrentDebugLocation(llvm::DebugLoc());
     }
 }
 
@@ -546,32 +797,40 @@ llvm::Value* IRBuilder::resolve_llvm_value(const Value& v) {
         return llvm::UndefValue::get(ty);
     }
 
-std::string IRBuilder::format_insts(std::initializer_list<const llvm::Value*> vals) {
-        std::ostringstream os;
-        bool first = true;
-        for (const llvm::Value* v : vals) {
-            if (!v) continue;
-            if (!first) os << "\n  ";
-            os << format_llvm_inst(v);
-            first = false;
-        }
-        return os.str();
-    }
-
-void IRBuilder::emit_inst(Instruction inst) {
-        bb_->insts.push_back(std::move(inst));
-    }
-
 void IRBuilder::emit_guest_marker(uint64_t pc, uint32_t word) {
-        Instruction inst;
-        inst.tag = OpTag::GuestInsnMarker;
-        inst.guest_pc = pc;
-        inst.insn_word = word;
-        char buf[80];
-        std::snprintf(buf, sizeof(buf), "; @pc 0x%" PRIx64 " word 0x%08x", pc, word);
-        inst.text = buf;
-        bb_->insts.push_back(std::move(inst));
+    if (!bb_ || !fn_ || !fn_->parent_mod) return;
+    Module* mod = fn_->parent_mod;
+    if (mod->emit_guest_markers) {
+        bb_->guest_markers.emplace_back(pc, word);
     }
+    if (mod->emit_debug_info && mod->di_state) {
+        llvm::DISubprogram* sp = mod->di_state->ensureSubprogram(*mod, fn_);
+        if (sp) {
+            uint32_t line = static_cast<uint32_t>(pc & 0xFFFFFFFFULL);
+            uint32_t col = 0;
+            llvm::DIScope* scope = sp;
+            auto dit = mod->debug_line_map.find(pc);
+            if (dit != mod->debug_line_map.end() && dit->second.line > 0) {
+                line = dit->second.line;
+                col = dit->second.col;
+                if (!dit->second.file.empty() && dit->second.file != sp->getFile()->getFilename().str()) {
+                    llvm::DIFile* loc_file = mod->di_state->getOrCreateFile(dit->second.file);
+                    uint64_t key = (reinterpret_cast<uintptr_t>(sp) ^ (reinterpret_cast<uintptr_t>(loc_file) << 1));
+                    auto lit = mod->di_state->lex_blocks.find(key);
+                    if (lit != mod->di_state->lex_blocks.end()) {
+                        scope = llvm::cast<llvm::DIScope>(lit->second);
+                    } else {
+                        auto* lbf = mod->di_state->dib->createLexicalBlockFile(sp, loc_file);
+                        mod->di_state->lex_blocks[key] = lbf;
+                        scope = lbf;
+                    }
+                }
+            }
+            if (line == 0) line = 1;
+            impl_->builder.SetCurrentDebugLocation(llvm::DILocation::get(mod->context(), line, col, scope));
+        }
+    }
+}
 
 Value IRBuilder::binop(const char* op, TypeKind t, const Value& a, const Value& b, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
@@ -599,15 +858,6 @@ Value IRBuilder::binop(const char* op, TypeKind t, const Value& a, const Value& 
         llvm::Value* res = impl_->builder.CreateBinOp(opc, lhs, rhs, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.op0 = a;
-        inst.op1 = b;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, res);
     }
 
@@ -640,15 +890,6 @@ Value IRBuilder::icmp(const char* pred, TypeKind t, const Value& a, const Value&
         llvm::Value* res = impl_->builder.CreateICmp(parse_icmp_pred(pred), lhs, rhs, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Int1;
-        inst.op0 = a;
-        inst.op1 = b;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int1, r, res);
     }
 
@@ -670,20 +911,7 @@ Value IRBuilder::CreateVecICmpSExt(const char* pred, TypeKind vt, const Value& a
         fn_->register_ssa_value(cmp_r, cmp_v);
         fn_->register_ssa_value(sx_r, sx_v);
 
-        Instruction inst1;
-        inst1.tag = OpTag::RawIR;
-        inst1.dst_reg = cmp_r;
-        inst1.llvm_inst = llvm::dyn_cast<llvm::Instruction>(cmp_v);
-        inst1.text = format_llvm_inst(cmp_v);
-        bb_->insts.push_back(std::move(inst1));
 
-        Instruction inst2;
-        inst2.tag = OpTag::RawIR;
-        inst2.dst_reg = sx_r;
-        inst2.dst_type = vt;
-        inst2.llvm_inst = llvm::dyn_cast<llvm::Instruction>(sx_v);
-        inst2.text = format_llvm_inst(sx_v);
-        bb_->insts.push_back(std::move(inst2));
         return Value::reg(vt, sx_r, sx_v);
     }
 
@@ -698,20 +926,7 @@ Value IRBuilder::CreateVecAbs(TypeKind vt, const Value& a, const Value& neg) {
         fn_->register_ssa_value(cmp_r, cmp_v);
         fn_->register_ssa_value(sel_r, sel_v);
 
-        Instruction inst1;
-        inst1.tag = OpTag::RawIR;
-        inst1.dst_reg = cmp_r;
-        inst1.llvm_inst = llvm::dyn_cast<llvm::Instruction>(cmp_v);
-        inst1.text = format_llvm_inst(cmp_v);
-        bb_->insts.push_back(std::move(inst1));
 
-        Instruction inst2;
-        inst2.tag = OpTag::RawIR;
-        inst2.dst_reg = sel_r;
-        inst2.dst_type = vt;
-        inst2.llvm_inst = llvm::dyn_cast<llvm::Instruction>(sel_v);
-        inst2.text = format_llvm_inst(sel_v);
-        bb_->insts.push_back(std::move(inst2));
         return Value::reg(vt, sel_r, sel_v);
     }
 
@@ -723,16 +938,6 @@ Value IRBuilder::select(TypeKind t, const Value& cond, const Value& tv, const Va
         llvm::Value* res = impl_->builder.CreateSelect(cv, tv_v, fv_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.op0 = cond;
-        inst.op1 = tv;
-        inst.op2 = fv;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, res);
     }
 
@@ -757,14 +962,6 @@ Value IRBuilder::cast(const char* op, const Value& v, TypeKind dst_t, const char
         llvm::Value* res = impl_->builder.CreateCast(opc, src, llvm_type(dst_t), strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = dst_t;
-        inst.op0 = v;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(dst_t, r, res);
     }
 
@@ -798,16 +995,6 @@ Value IRBuilder::CreateExtractElementDyn(TypeKind vt, TypeKind et, const Value& 
         llvm::Value* idx_v = resolve_llvm_value(idx);
         llvm::Value* res = impl_->builder.CreateExtractElement(vec_v, idx_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = et;
-        inst.op0 = vec;
-        inst.op1 = idx;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = r + " = extractelement " + std::string(type_str(vt)) + " " + vec.repr + ", " +
-                    std::string(type_str(idx.type)) + " " + idx.repr;
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(et, r, res);
     }
 
@@ -819,14 +1006,6 @@ Value IRBuilder::CreateExtractElement(TypeKind vt, TypeKind et, const Value& vec
         llvm::Value* res = impl_->builder.CreateExtractElement(vec_v, idx_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = et;
-        inst.op0 = vec;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(et, r, res);
     }
 
@@ -838,15 +1017,6 @@ Value IRBuilder::CreateInsertElement(TypeKind vt, const Value& vec, const Value&
         llvm::Value* res = impl_->builder.CreateInsertElement(vec_v, elt_v, idx_v, strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = vt;
-        inst.op0 = vec;
-        inst.op1 = elt;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(vt, r, res);
     }
 
@@ -856,20 +1026,8 @@ Value IRBuilder::CreateShuffleVector(TypeKind vt, const Value& a, const Value& b
         llvm::Value* av = resolve_llvm_value(a);
         llvm::Value* bv = resolve_llvm_value(b);
         llvm::Value* res = impl_->builder.CreateShuffleVector(av, bv, mask, strip_ssa_pct(r));
-        if (res_vt == vt) {
-            fn_->register_ssa_value(r, res);
-        }
-
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = res_vt;
-        inst.op0 = a;
-        inst.op1 = b;
-        inst.llvm_inst = (res_vt == vt) ? llvm::dyn_cast<llvm::Instruction>(res) : nullptr;
-        inst.text = format_llvm_inst(res);
-        bb_->insts.push_back(std::move(inst));
-        return Value::reg(res_vt, r, (res_vt == vt) ? res : nullptr);
+        fn_->register_ssa_value(r, res);
+        return Value::reg(res_vt, r, res);
     }
 
 Value IRBuilder::CreateVolatileLoadGlobalI32(const std::string& global_name, unsigned align, const char* prefix) {
@@ -878,13 +1036,6 @@ Value IRBuilder::CreateVolatileLoadGlobalI32(const std::string& global_name, uns
         llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(impl_->builder.getInt32Ty(), gvar, llvm::Align(align), true, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Int32;
-        inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(ld);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int32, r, ld);
     }
 
@@ -895,14 +1046,6 @@ Value IRBuilder::CreateAtomicLoad(TypeKind mt, const Value& ptr_val, unsigned al
         ld->setAtomic(to_llvm_atomic_ordering(ordering));
         fn_->register_ssa_value(r, ld);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = mt;
-        inst.op0 = ptr_val;
-        inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(ld) + ((guest_noalias_md && fn_->parent_mod->needs_noalias_md) ? ", !alias.scope !4, !noalias !3" : "");
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(mt, r, ld);
     }
 
@@ -913,13 +1056,6 @@ void IRBuilder::CreateAtomicStore(TypeKind mt, const Value& val, const Value& pt
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(vv, pv, llvm::Align(align));
         st->setAtomic(to_llvm_atomic_ordering(ordering));
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.op0 = ptr_val;
-        inst.op1 = val;
-        inst.llvm_inst = st;
-        inst.text = format_llvm_inst(st) + ((guest_noalias_md && fn_->parent_mod->needs_noalias_md) ? ", !alias.scope !4, !noalias !3" : "");
-        bb_->insts.push_back(std::move(inst));
     }
 
 llvm::GlobalVariable* IRBuilder::get_or_create_tls_global(const char* sym, TypeKind ty, unsigned align) {
@@ -941,13 +1077,6 @@ Value IRBuilder::CreateTlsLoad(TypeKind ty, const char* sym, unsigned align, con
         auto* gv = get_or_create_tls_global(sym, ty, align);
         llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(llvm_type(ty), gv, llvm::Align(align), strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = ty;
-        inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(ld);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(ty, r, ld);
     }
 
@@ -956,11 +1085,6 @@ void IRBuilder::CreateTlsStore(TypeKind ty, const Value& val, const char* sym, u
         auto* gv = get_or_create_tls_global(sym, ty, align);
         llvm::Value* vv = resolve_llvm_value(val);
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(vv, gv, llvm::Align(align));
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.llvm_inst = st;
-        inst.text = format_llvm_inst(st);
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::CreateAtomicCmpXchgOk(TypeKind mt, const Value& ptr_val, const Value& exp_val, const Value& new_val, unsigned align) {
@@ -978,20 +1102,7 @@ Value IRBuilder::CreateAtomicCmpXchgOk(TypeKind mt, const Value& ptr_val, const 
         fn_->register_ssa_value(cx_r, cx);
         fn_->register_ssa_value(ok_r, ok);
 
-        Instruction inst1;
-        inst1.tag = OpTag::RawIR;
-        inst1.dst_reg = cx_r;
-        inst1.llvm_inst = cx;
-        inst1.text = format_llvm_inst(cx);
-        bb_->insts.push_back(std::move(inst1));
 
-        Instruction inst2;
-        inst2.tag = OpTag::RawIR;
-        inst2.dst_reg = ok_r;
-        inst2.dst_type = TypeKind::Int1;
-        inst2.llvm_inst = llvm::dyn_cast<llvm::Instruction>(ok);
-        inst2.text = format_llvm_inst(ok);
-        bb_->insts.push_back(std::move(inst2));
         return Value::reg(TypeKind::Int1, ok_r, ok);
     }
 
@@ -1010,20 +1121,7 @@ Value IRBuilder::CreateAtomicCmpXchgVal(TypeKind mt, const Value& ptr_val, const
         fn_->register_ssa_value(cx_r, cx);
         fn_->register_ssa_value(old_r, old_v);
 
-        Instruction inst1;
-        inst1.tag = OpTag::RawIR;
-        inst1.dst_reg = cx_r;
-        inst1.llvm_inst = cx;
-        inst1.text = format_llvm_inst(cx);
-        bb_->insts.push_back(std::move(inst1));
 
-        Instruction inst2;
-        inst2.tag = OpTag::RawIR;
-        inst2.dst_reg = old_r;
-        inst2.dst_type = mt;
-        inst2.llvm_inst = llvm::dyn_cast<llvm::Instruction>(old_v);
-        inst2.text = format_llvm_inst(old_v);
-        bb_->insts.push_back(std::move(inst2));
         return Value::reg(mt, old_r, old_v);
     }
 
@@ -1047,15 +1145,6 @@ Value IRBuilder::CreateAtomicRMW(const char* rmw_op, TypeKind mt, const Value& p
         raw_i->setName(strip_ssa_pct(r));
         fn_->register_ssa_value(r, raw_i);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = mt;
-        inst.op0 = ptr_val;
-        inst.op1 = val;
-        inst.llvm_inst = raw_i;
-        inst.text = format_llvm_inst(raw_i);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(mt, r, raw_i);
     }
 
@@ -1079,13 +1168,6 @@ Value IRBuilder::CreateCall(TypeKind ret_t, const std::string& callee_name, cons
             fn_->register_ssa_value(r, call);
         }
 
-        Instruction inst;
-        inst.tag = tag;
-        inst.dst_reg = r;
-        inst.dst_type = ret_t;
-        inst.llvm_inst = call;
-        inst.text = format_llvm_inst(call);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(ret_t, r, call);
     }
 
@@ -1097,13 +1179,6 @@ Value IRBuilder::CreateAlloca(TypeKind t, unsigned align, const char* prefix) {
                                         t == TypeKind::Vec2xF64) ? 16 : (t == TypeKind::Int1 ? 1 : 8));
         llvm::AllocaInst* ai = impl_->builder.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ai);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Pointer;
-        inst.llvm_inst = ai;
-        inst.text = r + " = alloca " + std::string(type_str(t)) + ", align " + std::to_string(al);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Pointer, r, ai);
     }
 
@@ -1112,13 +1187,6 @@ Value IRBuilder::CreateNamedAlloca(TypeKind t, const std::string& exact_name, un
         unsigned al = align ? align : ((t == TypeKind::Int128) ? 16 : (t == TypeKind::Int1 ? 1 : 8));
         llvm::AllocaInst* ai = impl_->builder.CreateAlloca(llvm_type(t), nullptr, strip_ssa_pct(r));
         fn_->register_ssa_value(r, ai);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Pointer;
-        inst.llvm_inst = ai;
-        inst.text = r + " = alloca " + std::string(type_str(t)) + ", align " + std::to_string(al);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Pointer, r, ai);
     }
 
@@ -1128,17 +1196,6 @@ Value IRBuilder::CreateLoad(TypeKind t, const Value& ptr, unsigned align, OpTag 
         llvm::LoadInst* ld = impl_->builder.CreateAlignedLoad(llvm_type(t), resolve_llvm_value(ptr),
                                                         llvm::Align(al), strip_ssa_pct(r));
         fn_->register_ssa_value(r, ld);
-        Instruction inst;
-        inst.tag = tag;
-        inst.arch_reg = arch_reg;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.op0 = (tag == OpTag::GuestMemLoad && !guest_addr.repr.empty()) ? guest_addr : ptr;
-        inst.guest_pc = pc;
-        inst.align_bytes = static_cast<int>(al);
-        inst.llvm_inst = ld;
-        inst.text = r + " = load " + std::string(type_str(t)) + ", ptr " + ptr.repr + ", align " + std::to_string(al);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, ld);
     }
 
@@ -1146,21 +1203,6 @@ void IRBuilder::CreateStore(const Value& val, const Value& ptr, unsigned align, 
         unsigned al = align ? align : 1;
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(resolve_llvm_value(val), resolve_llvm_value(ptr),
                                                           llvm::Align(al));
-        Instruction inst;
-        inst.tag = tag;
-        inst.arch_reg = arch_reg;
-        inst.guest_pc = pc;
-        inst.align_bytes = static_cast<int>(al);
-        if (tag == OpTag::GuestMemStore) {
-            inst.op0 = !guest_addr.repr.empty() ? guest_addr : ptr;
-            inst.op1 = val;
-        } else {
-            inst.op0 = val;
-            inst.op1 = ptr;
-        }
-        inst.llvm_inst = st;
-        inst.text = "store " + std::string(type_str(val.type)) + " " + val.repr + ", ptr " + ptr.repr + ", align " + std::to_string(al);
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::CreateGEP_i8(const Value& base, const Value& byte_off, const char* prefix) {
@@ -1169,15 +1211,6 @@ Value IRBuilder::CreateGEP_i8(const Value& base, const Value& byte_off, const ch
                                                     resolve_llvm_value(base),
                                                     resolve_llvm_value(byte_off), strip_ssa_pct(r));
         fn_->register_ssa_value(r, g);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Pointer;
-        inst.op0 = base;
-        inst.op1 = byte_off;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(g);
-        inst.text = r + " = getelementptr inbounds i8, ptr " + base.repr + ", i64 " + byte_off.repr;
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Pointer, r, g);
     }
 
@@ -1191,15 +1224,6 @@ Value IRBuilder::CreateGEP_ptr(const Value& base, const Value& idx, const char* 
                                                     resolve_llvm_value(base),
                                                     resolve_llvm_value(idx), strip_ssa_pct(r));
         fn_->register_ssa_value(r, g);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Pointer;
-        inst.op0 = base;
-        inst.op1 = idx;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(g);
-        inst.text = r + " = getelementptr inbounds ptr, ptr " + base.repr + ", i64 " + idx.repr;
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Pointer, r, g);
     }
 
@@ -1207,14 +1231,6 @@ Value IRBuilder::CreateFNeg(TypeKind t, const Value& v, const char* prefix) {
         std::string r = fn_->next_reg(prefix);
         llvm::Value* res = impl_->builder.CreateFNeg(resolve_llvm_value(v), strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.op0 = v;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = r + " = fneg " + std::string(type_str(t)) + " " + v.repr;
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, res);
     }
 
@@ -1243,15 +1259,6 @@ Value IRBuilder::fcmp(const char* pred, TypeKind t, const Value& a, const Value&
         llvm::Value* res = impl_->builder.CreateFCmp(
             parseFCmpPred(pred), resolve_llvm_value(a), resolve_llvm_value(b), strip_ssa_pct(r));
         fn_->register_ssa_value(r, res);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Int1;
-        inst.op0 = a;
-        inst.op1 = b;
-        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
-        inst.text = r + " = fcmp " + std::string(pred) + " " + std::string(type_str(t)) + " " + a.repr + ", " + b.repr;
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int1, r, res);
     }
 
@@ -1268,13 +1275,6 @@ Value IRBuilder::CreatePhi(TypeKind t, const std::vector<std::pair<Value, std::s
             phi->addIncoming(resolve_llvm_value(incoming[i].first), pred_bb->llvm_bb);
         }
         fn_->register_ssa_value(r, phi);
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.llvm_inst = phi;
-        inst.text = os.str();
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, phi);
     }
 
@@ -1291,13 +1291,6 @@ void IRBuilder::CreateSwitch(const Value& cond, const std::string& def_label, co
             sw->addCase(llvm::ConstantInt::get(int_ty, kv.first), case_bb->llvm_bb);
         }
         os << "]";
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.op0 = cond;
-        inst.target_label = def_label;
-        inst.llvm_inst = sw;
-        inst.text = os.str();
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::vector<Value>& args, OpTag tag, const char* prefix) {
@@ -1326,14 +1319,6 @@ Value IRBuilder::CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::v
         if (ret_t != TypeKind::Void) {
             fn_->register_ssa_value(r, call);
         }
-        Instruction inst;
-        inst.tag = tag;
-        inst.dst_reg = r;
-        inst.dst_type = ret_t;
-        inst.op0 = fn_ptr;
-        inst.llvm_inst = call;
-        inst.text = os.str();
-        bb_->insts.push_back(std::move(inst));
         return (ret_t == TypeKind::Void) ? Value{} : Value::reg(ret_t, r, call);
     }
 
@@ -1348,25 +1333,9 @@ void IRBuilder::CreateVoidCall(const std::string& callee_name, const std::vector
 void IRBuilder::CreateBr(const std::string& target_label, uint64_t target_pc, OpTag tag) {
         BasicBlock* target_bb = fn_->create_block(target_label, target_pc);
         llvm::BranchInst* br = impl_->builder.CreateBr(target_bb->llvm_bb);
-        Instruction inst;
-        inst.tag = tag;
-        inst.target_label = target_label;
-        inst.branch_target = target_pc;
-        inst.llvm_inst = br;
-        inst.text = format_llvm_inst(br);
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::CreateCondEval(int cond_code, const std::string& out_reg, const Value& nzcv, std::string rendered_ir, llvm::Instruction* llvm_i) {
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.cond_code = cond_code;
-        inst.dst_reg = out_reg;
-        inst.dst_type = TypeKind::Int1;
-        inst.op0 = nzcv;
-        inst.llvm_inst = llvm_i;
-        inst.text = std::move(rendered_ir);
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int1, out_reg, llvm_i);
     }
 
@@ -1375,17 +1344,6 @@ void IRBuilder::CreateGuestCondBr(const Value& cond_i1, const std::string& true_
         BasicBlock* f_bb = fn_->create_block(false_label, pc + 4);
         llvm::Value* cv = resolve_llvm_value(cond_i1);
         llvm::BranchInst* br = impl_->builder.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
-        Instruction inst;
-        inst.tag = OpTag::CondBranch;
-        inst.guest_pc = pc;
-        inst.cond_code = cond_code;
-        inst.op0 = cond_i1;
-        inst.branch_target = branch_target_pc;
-        inst.target_label = true_label;
-        inst.false_label = false_label;
-        inst.llvm_inst = br;
-        inst.text = format_llvm_inst(br);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateCondBr(const Value& cond_i1, const std::string& true_label, const std::string& false_label, int cond_code, uint64_t pc, OpTag tag) {
@@ -1393,46 +1351,18 @@ void IRBuilder::CreateCondBr(const Value& cond_i1, const std::string& true_label
         BasicBlock* f_bb = fn_->create_block(false_label);
         llvm::Value* cv = resolve_llvm_value(cond_i1);
         llvm::BranchInst* br = impl_->builder.CreateCondBr(cv, t_bb->llvm_bb, f_bb->llvm_bb);
-        Instruction inst;
-        inst.tag = tag;
-        inst.guest_pc = pc;
-        inst.cond_code = cond_code;
-        inst.op0 = cond_i1;
-        inst.target_label = true_label;
-        inst.false_label = false_label;
-        inst.llvm_inst = br;
-        inst.text = format_llvm_inst(br);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateRetVoid(uint64_t pc) {
         llvm::ReturnInst* ret = impl_->builder.CreateRetVoid();
-        Instruction inst;
-        inst.tag = OpTag::Return;
-        inst.guest_pc = pc;
-        inst.llvm_inst = ret;
-        inst.text = format_llvm_inst(ret);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateRet(const Value& val, uint64_t pc) {
         llvm::ReturnInst* ret = impl_->builder.CreateRet(resolve_llvm_value(val));
-        Instruction inst;
-        inst.tag = OpTag::Return;
-        inst.guest_pc = pc;
-        inst.op0 = val;
-        inst.llvm_inst = ret;
-        inst.text = format_llvm_inst(ret);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateFence(AtomicOrdering ord) {
         llvm::FenceInst* fence = impl_->builder.CreateFence(to_llvm_atomic_ordering(ord));
-        Instruction inst;
-        inst.tag = OpTag::MemBarrier;
-        inst.llvm_inst = fence;
-        inst.text = format_llvm_inst(fence);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateTailCallRet(const std::string& callee_name, TailCallKind tck, OpTag tag, uint64_t target_pc) {
@@ -1446,12 +1376,6 @@ void IRBuilder::CreateTailCallRet(const std::string& callee_name, TailCallKind t
         call->setTailCallKind(to_llvm_tail_call_kind(tck));
         llvm::ReturnInst* ret = impl_->builder.CreateRetVoid();
 
-        Instruction inst;
-        inst.tag = tag;
-        inst.branch_target = target_pc;
-        inst.llvm_inst = call;
-        inst.text = format_insts({call, ret});
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateDirectCall(const std::string& callee_name, uint64_t pc, uint64_t target_pc) {
@@ -1463,13 +1387,6 @@ void IRBuilder::CreateDirectCall(const std::string& callee_name, uint64_t pc, ui
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction(clean_name, fty);
         llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
 
-        Instruction inst;
-        inst.tag = OpTag::DirectCall;
-        inst.guest_pc = pc;
-        inst.branch_target = target_pc;
-        inst.llvm_inst = call;
-        inst.text = format_llvm_inst(call);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateIndirectCall(const Value& target, uint64_t pc) {
@@ -1478,13 +1395,6 @@ void IRBuilder::CreateIndirectCall(const Value& target, uint64_t pc) {
         llvm::FunctionCallee callee = fn_->parent_mod->llvm_mod->getOrInsertFunction("rt_dispatch", fty);
         llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr())});
 
-        Instruction inst;
-        inst.tag = OpTag::IndirectCall;
-        inst.guest_pc = pc;
-        inst.op0 = target;
-        inst.llvm_inst = call;
-        inst.text = format_llvm_inst(call);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::CreateUdfTrap(uint64_t pc) {
@@ -1495,12 +1405,6 @@ void IRBuilder::CreateUdfTrap(uint64_t pc) {
         llvm::CallInst* call = impl_->builder.CreateCall(callee, {resolve_llvm_value(Value::cpu_ptr()), impl_->builder.getInt64(pc)});
         llvm::UnreachableInst* unr = impl_->builder.CreateUnreachable();
 
-        Instruction inst;
-        inst.tag = OpTag::UdfTrap;
-        inst.guest_pc = pc;
-        inst.llvm_inst = call;
-        inst.text = format_insts({call, unr});
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::read_arch_reg(int reg, TypeKind t) {
@@ -1520,16 +1424,8 @@ Value IRBuilder::read_arch_reg(int reg, TypeKind t) {
             llvm_type(storage_t), gep, llvm::Align(align), strip_ssa_pct(r));
         fn_->register_ssa_value(ptr_reg, gep);
         fn_->register_ssa_value(r, ld);
+        fn_->parent_mod->attach_cpu_alias_md(ld);
 
-        Instruction inst;
-        inst.tag = OpTag::CpuRegRead;
-        inst.arch_reg = reg;
-        inst.dst_reg = r;
-        inst.dst_type = storage_t;
-        inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(ld) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
-        bb_->insts.push_back(std::move(inst));
 
         Value val = Value::reg(storage_t, r, ld);
         if (t != storage_t) {
@@ -1572,22 +1468,8 @@ void IRBuilder::write_arch_reg(int reg, const Value& v, OpTag tag, std::string p
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(store_val), gep, llvm::Align(align));
         fn_->register_ssa_value(ptr_reg, gep);
+        fn_->parent_mod->attach_cpu_alias_md(st);
 
-        Instruction inst;
-        inst.tag = tag;
-        inst.arch_reg = reg;
-        inst.op0 = store_val;
-        inst.op1 = cmp_lhs;
-        inst.op2 = cmp_rhs;
-        inst.cmp_kind = cmp_kind;
-        inst.cmp_sf = cmp_sf;
-        inst.dst_reg = std::move(cmp_res);
-        inst.prefix_ir = std::move(prefix);
-        inst.llvm_inst = st;
-        std::string store_ir = format_llvm_inst(gep) + "\n  " +
-                               format_llvm_inst(st) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
-        inst.text = inst.prefix_ir.empty() ? store_ir : (inst.prefix_ir + "\n  " + store_ir);
-        bb_->insts.push_back(std::move(inst));
     }
 
 void IRBuilder::write_cpu_field_i64(int byte_offset, const Value& v) {
@@ -1599,13 +1481,8 @@ void IRBuilder::write_cpu_field_i64(int byte_offset, const Value& v) {
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(v64), gep, llvm::Align(8));
         fn_->register_ssa_value(ptr_reg, gep);
+        fn_->parent_mod->attach_cpu_alias_md(st);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.llvm_inst = st;
-        inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(st) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
-        bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::read_cpu_field_i64(int byte_offset) {
@@ -1618,15 +1495,8 @@ Value IRBuilder::read_cpu_field_i64(int byte_offset) {
             impl_->builder.getInt64Ty(), gep, llvm::Align(8), strip_ssa_pct(r));
         fn_->register_ssa_value(ptr_reg, gep);
         fn_->register_ssa_value(r, ld);
+        fn_->parent_mod->attach_cpu_alias_md(ld);
 
-        Instruction inst;
-        inst.tag = OpTag::RawIR;
-        inst.dst_reg = r;
-        inst.dst_type = TypeKind::Int64;
-        inst.llvm_inst = ld;
-        inst.text = format_llvm_inst(gep) + "\n  " +
-                    format_llvm_inst(ld) + (fn_->parent_mod->needs_noalias_md ? ", !alias.scope !3, !noalias !4" : "");
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(TypeKind::Int64, r, ld);
     }
 
@@ -1639,17 +1509,8 @@ Value IRBuilder::guest_load(TypeKind t, const Value& addr_i64, uint64_t pc) {
             llvm_type(t), pv, llvm::Align(1), strip_ssa_pct(r));
         fn_->register_ssa_value(p, pv);
         fn_->register_ssa_value(r, ld);
+        fn_->parent_mod->attach_guest_alias_md(ld);
 
-        Instruction inst;
-        inst.tag = OpTag::GuestMemLoad;
-        inst.guest_pc = pc;
-        inst.dst_reg = r;
-        inst.dst_type = t;
-        inst.op0 = addr_i64;
-        inst.align_bytes = 1;
-        inst.llvm_inst = ld;
-        inst.text = format_insts({pv, ld});
-        bb_->insts.push_back(std::move(inst));
         return Value::reg(t, r, ld);
     }
 
@@ -1661,16 +1522,8 @@ void IRBuilder::guest_store(TypeKind t, const Value& addr_i64, const Value& val,
         llvm::StoreInst* st = impl_->builder.CreateAlignedStore(
             resolve_llvm_value(val), pv, llvm::Align(1));
         fn_->register_ssa_value(p, pv);
+        fn_->parent_mod->attach_guest_alias_md(st);
 
-        Instruction inst;
-        inst.tag = OpTag::GuestMemStore;
-        inst.guest_pc = pc;
-        inst.op0 = addr_i64;
-        inst.op1 = val;
-        inst.align_bytes = 1;
-        inst.llvm_inst = st;
-        inst.text = format_insts({pv, st});
-        bb_->insts.push_back(std::move(inst));
     }
 
 } // namespace mali_bionic::lifter

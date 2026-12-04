@@ -1,7 +1,7 @@
 #include "mali_r54p3_debug_symbols.h"
 
-#if __has_include("../../ddk_compiler/generated/r54p3_debug_symbols.h")
-#include "../../ddk_compiler/generated/r54p3_debug_symbols.h"
+#if __has_include("../generated/r54p3_debug_symbols.h")
+#include "../generated/r54p3_debug_symbols.h"
 #define MALI_DDK_METADATA_HAS_R54P3_SYMS 1
 #endif
 
@@ -36,4 +36,15 @@ size_t mali_r54p3_debug_symbol_count(void) {
 #endif
 }
 
+
+uint64_t mali_r54p3_lookup_rva_by_name(const char *name) {
+#if defined(MALI_DDK_METADATA_HAS_R54P3_SYMS)
+    return name ? r54p3_rva_by_name(name) : 0ULL;
+#else
+    (void)name;
+    return 0ULL;
+#endif
+}
+
 } // extern "C"
+

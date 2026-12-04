@@ -1,7 +1,27 @@
-#include "mali_icd_internal.hpp"
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "mali_legacy_icd_handles.hpp"
+#include "mali_kbase_uapi.h"
+#include "valhall_spirv_lifter.hpp"
+#include <cstdio>
+#include <cstring>
+#include <cstddef>
+
+static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
+              "Host VkPhysicalDeviceProperties::limits offset must match ARM64 ABI (296)");
+static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
+              "Host VkPhysicalDeviceProperties size must match ARM64 ABI (824)");
 
 #include <cstdio>
 #include <cstring>
+#include <cstddef>
+
+static_assert(offsetof(VkPhysicalDeviceProperties, limits) == 296,
+              "Host VkPhysicalDeviceProperties::limits offset must match ARM64 ABI (296)");
+static_assert(sizeof(VkPhysicalDeviceProperties) == 824,
+              "Host VkPhysicalDeviceProperties size must match ARM64 ABI (824)");
 
 void* MaliIcdPhysicalDevice::getAotHandle() {
     if (native_phys_dev) return native_phys_dev;
@@ -16,11 +36,12 @@ void MaliIcdPhysicalDevice::initAotInternalLayout() {
 
     uint32_t gpu_product_id = MALI_PROFILE_G615_CSF;
     {
-        int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
+        const auto* kb_ops = mali_compiler_active_kbase_ops();
+        int mfd = (kb_ops && kb_ops->open_mali) ? kb_ops->open_mali("/dev/mali0", 2 /* O_RDWR */, 0) : -1;
         if (mfd >= 0) {
             uint8_t tlv[2048]{};
             struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
-            int sz = mali_kbase_emu_ioctl_direct(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
+            int sz = (kb_ops && kb_ops->ioctl_mali) ? kb_ops->ioctl_mali(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp) : -1;
             if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
                 size_t off = 0;
                 while (off + 4 <= static_cast<size_t>(sz)) {
@@ -37,7 +58,7 @@ void MaliIcdPhysicalDevice::initAotInternalLayout() {
                     off += vlen;
                 }
             }
-            mali_kbase_emu_close_direct(mfd);
+            if (kb_ops && kb_ops->close_mali) kb_ops->close_mali(mfd);
         }
     }
     uint64_t raw_gpu_id = (static_cast<uint64_t>(gpu_product_id) << 16) | 1ULL;

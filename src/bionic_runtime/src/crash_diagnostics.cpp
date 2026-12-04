@@ -161,7 +161,7 @@ void mali_bionic_set_crash_context(const MaliBionicCrashContext* ctx) {
 }
 
 int mali_bionic_install_crash_handler(void) {
-    if (mali_bionic::RuntimeConfig::fromEnvironment().no_crash_handler) {
+    if (mali_bionic::RuntimeConfig::cached().no_crash_handler) {
         return 0;
     }
     struct sigaction sa{};

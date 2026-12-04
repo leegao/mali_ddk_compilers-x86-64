@@ -95,6 +95,8 @@ struct BuiltinKoVtableRegistrar {
 };
 static BuiltinKoVtableRegistrar g_builtin_ko_vtable_registrar;
 
+static constexpr LiftedKbaseKoVtable kNullKoVtable{};
+
 const LiftedKbaseKoVtable &resolveKoOps(const mali_bionic::kbase_stub::StubDeviceState &dev) {
     if (dev.ko_vtable && dev.ko_vtable->kbase_check_alloc_flags != nullptr) {
         return *dev.ko_vtable;
@@ -104,7 +106,7 @@ const LiftedKbaseKoVtable &resolveKoOps(const mali_bionic::kbase_stub::StubDevic
             return *vt;
         }
     }
-    return kHuskyR54p1Vtable;
+    return kNullKoVtable;
 }
 
 } // namespace
@@ -278,7 +280,7 @@ bool stubStrictModeEnabled() {
 }
 
 bool stubHasLiftedKo() {
-    return lifted_husky_r54p1_kbase_check_alloc_flags != nullptr;
+    return resolveKoOps(StubDeviceState::global()).kbase_check_alloc_flags != nullptr;
 }
 
 void stubKbaseShimHook(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee) {

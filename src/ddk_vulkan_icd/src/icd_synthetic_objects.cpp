@@ -1,4 +1,5 @@
-#include "icd_internal.hpp"
+#include "icd_synthetic_objects.hpp"
+#include "icd_guest_lifecycle.hpp"
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_uapi.h"
 

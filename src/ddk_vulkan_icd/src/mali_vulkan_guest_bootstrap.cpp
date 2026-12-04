@@ -151,7 +151,7 @@ void configureVkJitSession(const char *ddk_so_path) {
     if (ddk_so_path && ddk_so_path[0]) {
         cfg.so_path = ddk_so_path;
     } else {
-        cfg.so_path = mali_bionic::RuntimeConfig::fromEnvironment().driver_so_path;
+        cfg.so_path = mali_bionic::RuntimeConfig::cached().driver_so_path;
 #ifdef MALI_VULKAN_ICD_DDK_SO_DEFAULT
         if (cfg.so_path.empty()) cfg.so_path = MALI_VULKAN_ICD_DDK_SO_DEFAULT;
 #endif
@@ -225,7 +225,7 @@ uint32_t populateLibcppExportTables() {
 }
 
 std::string resolveLibcppPath(const char *ddk_so_path) {
-    const std::string env_path = mali_bionic::RuntimeConfig::fromEnvironment().libcpp_so_path;
+    const std::string env_path = mali_bionic::RuntimeConfig::cached().libcpp_so_path;
     if (!env_path.empty() && ::access(env_path.c_str(), R_OK) == 0) {
         return env_path;
     }
@@ -332,7 +332,7 @@ void vkTraceFlushOnExit() {
 }
 
 void maybeInitVkPerfettoTrace() {
-    const auto rcfg = mali_bionic::RuntimeConfig::fromEnvironment();
+    const auto rcfg = mali_bionic::RuntimeConfig::cached();
     const bool want_trace = ((rcfg.so_debug_flags & AOT_SO_DEBUG_COMPILER_TRACE) != 0U) ||
                             !rcfg.vk_trace_out.empty();
     if (!want_trace) return;
@@ -475,7 +475,7 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     // Verify GNU Build-ID if MALI_AOT_EXPECTED_BUILD_ID is requested.
     std::string actual_bid;
     std::string bid_err;
-    const std::string expected_bid_str = mali_bionic::RuntimeConfig::fromEnvironment().expected_build_id;
+    const std::string expected_bid_str = mali_bionic::RuntimeConfig::cached().expected_build_id;
     const char *expected_bid = expected_bid_str.empty() ? nullptr : expected_bid_str.c_str();
     if (!mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
             ddk_so_path, expected_bid, false, &actual_bid, &bid_err)) {

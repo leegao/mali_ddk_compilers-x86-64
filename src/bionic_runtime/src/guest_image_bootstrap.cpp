@@ -179,7 +179,7 @@ bool GuestImageBootstrap::verifyGuestBuildId(const char *so_path,
     }
     if (out_actual_bid) *out_actual_bid = actual;
     if (!expected_prefix || !expected_prefix[0]) return true;
-    const bool env_allow = RuntimeConfig::fromEnvironment().allow_build_id_mismatch;
+    const bool env_allow = RuntimeConfig::cached().allow_build_id_mismatch;
     if (allow_mismatch || env_allow) return true;
     if (mali_bionic::oracle::build_id_matches(actual, expected_prefix)) return true;
     if (out_err) {
@@ -325,7 +325,7 @@ void GuestImageBootstrap::seedR54p3FormatTable(uint8_t *img_base,
 
 InitArrayRunResult GuestImageBootstrap::runGuardedInitArray(AOTCPUState &cpu, const InitArrayRunConfig &cfg) {
     InitArrayRunResult res{};
-    const RuntimeConfig rcfg = RuntimeConfig::fromEnvironment();
+    const RuntimeConfig rcfg = RuntimeConfig::cached();
     if (rcfg.skip_init_array) {
         res.total = static_cast<uint32_t>(cfg.driver_entry_count);
         res.skipped_by_env = true;

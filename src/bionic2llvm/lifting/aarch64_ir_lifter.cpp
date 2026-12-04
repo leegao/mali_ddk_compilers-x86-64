@@ -770,7 +770,7 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
         }
         M.needs_noalias_md = true;
         M.target_triple = "x86_64-pc-linux-gnu";
-        M.data_layout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128";
+        M.data_layout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
         static const char *const kFixedDecls[] = {
             "declare void @llvm.mali.arm64.hint(i32)",
@@ -964,8 +964,7 @@ void AArch64ToLLVMIRLiftingPass::populateModuleHeader(IRModule &M, const std::se
             for (uint64_t faddr : defined_funcs) {
                 auto fname_sz = (so_loader && so_loader->func_by_addr.count(faddr)) ? so_loader->func_by_addr.at(faddr) : std::make_pair("sub_" + hex8(faddr), uint64_t(4));
                 std::string fn_label = fname_sz.first.empty() ? ("sub_" + hex8(faddr)) : fname_sz.first;
-                M.global_defs.push_back("@." + cfg.prefix + "_fn_str_" + hex8(faddr) + " = private unnamed_addr constant [" +
-                                        std::to_string(fn_label.size() + 1) + " x i8] c\"" + escapeIrString(fn_label) + "\\00\", align 1");
+                M.define_private_cstring("." + cfg.prefix + "_fn_str_" + hex8(faddr), fn_label);
             }
         }
     }
@@ -1015,19 +1014,12 @@ void AArch64ToLLVMIRLiftingPass::generateChunkedModulesRange(const std::vector<u
         for (uint64_t faddr : funcs) {
             IRFunction *fn = cur_mod->create_function(cfg.prefix + "_sub_" + hex8(faddr), faddr, faddr + 4);
             liftFunction(faddr, *cur_mod, fn);
-            // The lowering passes and serialize() only read the textual
-            // Instruction/Value representation, so the per-function SSA name ->
-            // llvm::Value* map and synthetic SSA/literal values are dead weight
-            // once lifting finishes.
+            // Release per-function SSA name lookup maps once lifting finishes,
+            // while retaining the native llvm::Function and llvm::BasicBlock IR.
             fn->ssa_values.clear();
-            for (auto &bb : fn->blocks) {
-                bb->llvm_bb = nullptr;
-                for (auto &inst : bb->insts) inst.llvm_inst = nullptr;
-            }
-            if (fn->llvm_fn) fn->llvm_fn->deleteBody();
             fn->synthetic_ssa_vals.clear();
             size_t fn_est = 0;
-            for (const auto &bb : fn->blocks) fn_est += bb->insts.size() * 64;
+            for (const auto &bb : fn->blocks) fn_est += (bb->llvm_bb ? bb->llvm_bb->size() * 64 : 64);
             approx_ir_bytes += fn_est;
             chunk_funcs.insert(faddr);
             funcs_done++;

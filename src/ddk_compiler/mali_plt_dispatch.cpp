@@ -1,5 +1,18 @@
 #include "runtime_config.hpp"
-#include "mali_icd_internal.hpp"
+#include "compiler_runtime_state.hpp"
+#include "mali_aot_runtime.hpp"
+#include "guest_heap_allocator.hpp"
+#include "aot_so_profiler.hpp"
+#include "ddk_profile.hpp"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dlfcn.h>
+#include <string>
+#include <sys/mman.h>
+#include <unordered_map>
+#include <vector>
 #include "guest_memory_map.h"
 #include "mali_bionic_runtime_abi.h"
 #include "bionic_host_callbacks.hpp"
@@ -151,7 +164,7 @@ void __mali_report_unhandled_plt(AOTCPUState* cpu, const char* tbl, int idx, con
         std::lock_guard<std::mutex> lk(s_log_mtx);
         first = s_logged.insert(key).second;
     }
-    const bool do_trap = ::mali_bionic::RuntimeConfig::fromEnvironment().trap_unhandled_plt;
+    const bool do_trap = ::mali_bionic::RuntimeConfig::cached().trap_unhandled_plt;
     if (first || do_trap) {
         std::fprintf(stderr,
                      "[UNHANDLED_PLT] table=%s idx=%d sym='%s' lr=0x%016llx x0=0x%llx x1=0x%llx x2=0x%llx\n",
@@ -380,28 +393,7 @@ void mali_init_plt_tables() {
     std::call_once(g_plt_init_once, []() {
         mali_bionic_set_guest_dispatcher(&aot_indirect_dispatch);
 
-        static const MaliKbaseBackendOps kCompilerKbaseOps = []() {
-            MaliKbaseBackendOps ops{};
-            ops.open_mali = [](const char* p, int flags, mode_t) { return mali_kbase_emu_open_direct(p, flags); };
-            ops.close_mali = [](int fd) { return mali_kbase_emu_close_direct(fd); };
-            ops.ioctl_mali = [](int fd, unsigned long req, void* arg) { return mali_kbase_emu_ioctl_direct(fd, req, arg); };
-            ops.mmap_mali = [](void* addr, size_t len, int prot, int flags, int fd, off_t off) {
-                return mali_kbase_emu_mmap_direct(addr, len, prot, flags, fd, off);
-            };
-            ops.munmap_mali = [](void* addr, size_t len) { return mali_kbase_emu_munmap_direct(addr, len); };
-            ops.read_mali = [](int fd, void* buf, size_t cnt) { return mali_kbase_emu_read_direct(fd, buf, cnt); };
-            ops.poll_mali = [](void* fds, unsigned long nfds, int timeout) {
-                return mali_kbase_emu_poll_direct(static_cast<struct pollfd*>(fds), nfds, timeout);
-            };
-            ops.stat_mali = [](const char* p, void* st) {
-                return mali_kbase_emu_stat_direct(p, static_cast<struct stat*>(st));
-            };
-            ops.fstat_mali = [](int fd, void* st) {
-                return mali_kbase_emu_fstat_direct(fd, static_cast<struct stat*>(st));
-            };
-            ops.access_mali = [](const char* p, int mode) { return mali_kbase_emu_access_direct(p, mode); };
-            return ops;
-        }();
+
 
         {
             ::mali_bionic::BionicRuntimeBindings bindings{};
@@ -413,7 +405,7 @@ void mali_init_plt_tables() {
             };
             bindings.allocator.free = [](uint64_t ptr) { guest_heap_free(ptr); };
             bindings.allocator.owns = [](uint64_t ptr) -> bool { return guest_heap_owns(ptr); };
-            bindings.kbase_ops = &kCompilerKbaseOps;
+            bindings.kbase_ops = mali_compiler_active_kbase_ops();
             bindings.invoke_guest_va = [](AOTCPUState* cpu, uint64_t target_va) -> bool {
                 aot_indirect_dispatch(cpu, target_va);
                 return true;
@@ -432,48 +424,7 @@ void mali_init_plt_tables() {
 
         // Unified Bionic libc, POSIX, pthread, semaphore, errno, logcat & C++ stubs
         // owned by bionic_libc_plt_dispatch.cpp + bionic_pthread_futex.cpp.
-        static constexpr const char* kUnifiedRuntimeSyms[] = {
-            "malloc", "free", "calloc", "realloc", "posix_memalign",
-            "strcpy", "__strcpy_chk", "strncpy", "__strncpy_chk", "__strncpy_chk2",
-            "memchr", "__memchr_chk", "memcmp", "wmemchr",
-            "strchr", "__strchr_chk", "strncat", "__strncat_chk",
-            "strcmp", "strncmp", "strnlen", "strstr", "strtod", "strtof", "strtok_r",
-            "strtol", "strtoll", "strtoul", "strtoull",
-            "snprintf", "__snprintf_chk", "vsnprintf", "__vsnprintf_chk",
-            "sprintf", "fprintf", "printf", "vfprintf", "sscanf",
-            "write", "__write_chk", "openat", "ppoll", "__ppoll_chk", "fcntl",
-            "fopen", "fclose", "fflush", "lseek", "lseek64",
-            "opendir", "readdir", "closedir", "readlink", "eventfd",
-            "getenv", "getpid", "setpriority", "usleep",
-            "newlocale", "uselocale", "freelocale", "mbtowc",
-            "localtime", "localtime_r", "strftime",
-            "getpwuid", "getpwnam", "prctl", "syscall",
-            "pthread_setname_np", "pthread_setschedparam", "DmabufHeapAlloc2",
-            "div", "sincosf", "__gnu_strerror_r", "qsort", "__errno",
-            "pthread_mutex_init", "pthread_mutex_destroy", "pthread_mutex_lock",
-            "pthread_mutex_trylock", "pthread_mutex_unlock",
-            "pthread_mutexattr_init", "pthread_mutexattr_destroy", "pthread_mutexattr_settype",
-            "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_wait",
-            "pthread_cond_timedwait", "pthread_cond_signal", "pthread_cond_broadcast",
-            "pthread_rwlock_init", "pthread_rwlock_destroy", "pthread_rwlock_rdlock",
-            "pthread_rwlock_wrlock", "pthread_rwlock_unlock",
-            "pthread_create", "pthread_join", "pthread_detach", "pthread_once", "pthread_key_create",
-            "sem_init", "sem_destroy", "sem_wait", "sem_trywait", "sem_timedwait", "sem_post", "sem_getvalue",
-            "__system_property_read_callback", "__android_log_print", "__android_log_write",
-            "_ZNSt3__113__hash_memoryEPKvm",
-            "_ZN7android8hardware11hidl_stringC1EPKc",
-            "_ZN7android8hardware11hidl_stringC1Ev",
-            "_ZN7android8hardware11hidl_stringC1ERKS1_",
-            "_ZN7android8hardware11hidl_stringaSERKS1_",
-            "_ZN7android8hardware11hidl_stringC1ERKNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEE",
-            "_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv",
-        };
-        for (const char* sym : kUnifiedRuntimeSyms) {
-            if (auto fn = ::mali_bionic::lookupUnifiedLibcStub(sym)) {
-                reg[sym] = fn;
-            }
-        }
-        reg["_ZN7android8hardware11hidl_stringD1Ev"] = &thunk_noop0;
+        ::mali_bionic::exportUnifiedLibcStubs(reg);
 
         // Lifted libc++_shared.so exported functions & data (St6__ndk1 + St3__1)
         for (const auto& e : kLibcppFuncExports) {
@@ -497,7 +448,7 @@ void mali_init_plt_tables() {
                 g_libcpp_plt_table[i] = it->second;
             }
         }
-        if (::mali_bionic::RuntimeConfig::fromEnvironment().plt_profile) {
+        if (::mali_bionic::RuntimeConfig::cached().plt_profile) {
             for (size_t i = 0; i < kAotSlots; ++i) g_aot_plt_real[i] = g_aot_plt_table[i];
             for (size_t i = 0; i < kLibcppSlots; ++i) g_libcpp_plt_real[i] = g_libcpp_plt_table[i];
             install_aot_plt_profilers(std::make_index_sequence<kAotSlots>{}, g_aot_plt_table);

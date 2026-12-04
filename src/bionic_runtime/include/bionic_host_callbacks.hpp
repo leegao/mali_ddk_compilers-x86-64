@@ -11,7 +11,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 
 extern "C" void mali_bionic_set_kbase_backend_ops(const MaliKbaseBackendOps *hooks);
 
@@ -52,5 +54,8 @@ inline const BionicRuntimeBindings& currentRuntimeBindings() {
 
 // Looks up a canonical Bionic libc PLT stub owned by bionic_libc_plt_dispatch.cpp.
 UnifiedStubFn lookupUnifiedLibcStub(std::string_view symbol);
+
+/** Exports every registered unified Bionic stub (libc, pthread, futex, hidl_string, etc.) into `out`. */
+void exportUnifiedLibcStubs(std::unordered_map<std::string, UnifiedStubFn> &out);
 
 } // namespace mali_bionic
