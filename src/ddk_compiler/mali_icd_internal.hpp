@@ -61,15 +61,15 @@ void mali_icd_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void mali_aot_icd_onload();
 // Section 1: AOT ARM64 Runtime State & Imported Symbols from mali_mbs2_aot.o
 static constexpr uint64_t IMAGE_BASE = mali_bionic::mem::kGuestDriverBase;
-static constexpr uint64_t HLE_MALLOC_MAGIC   = 0xF000FFF0ULL;
-static constexpr uint64_t HLE_TLSDESC_MAGIC  = 0xF000FFF4ULL;
-static constexpr uint64_t HLE_VK_FREE_MAGIC  = 0xF000FFF6ULL;
-static constexpr uint64_t HLE_FREE_MAGIC     = 0xF000FFF8ULL;
-static constexpr uint64_t HLE_VK_ALLOC_MAGIC = 0xF000FFFCULL;
+static constexpr uint64_t HLE_MALLOC_MAGIC   = mali_bionic::mem::kHleMallocMagic;
+static constexpr uint64_t HLE_TLSDESC_MAGIC  = mali_bionic::mem::kHleTlsdescMagic;
+static constexpr uint64_t HLE_VK_FREE_MAGIC  = mali_bionic::mem::kHleVkFreeMagic;
+static constexpr uint64_t HLE_FREE_MAGIC     = mali_bionic::mem::kHleFreeMagic;
+static constexpr uint64_t HLE_VK_ALLOC_MAGIC = mali_bionic::mem::kHleVkAllocMagic;
 static constexpr uint64_t BIONIC_STACK_GUARD_CANARY = 0xDEADBEEFCAFEBABEULL;
 static constexpr uintptr_t ICD_LOADER_MAGIC = 0x01CDC0DEULL;
 
-#include "../mali_kbase_abi/aot_cpu_state.h"
+#include "aot_cpu_state.h"
 
 extern "C" {
     __attribute__((weak)) uint64_t aot_get_ctx_malloc_offset() { return 0x78; }

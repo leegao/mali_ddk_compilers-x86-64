@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "lifting/lifter_config.hpp"
-#include "../../mali_kbase_abi/aot_cpu_state.h"
+#include "aot_cpu_state.h"
 
 namespace mali_bionic {
 namespace {

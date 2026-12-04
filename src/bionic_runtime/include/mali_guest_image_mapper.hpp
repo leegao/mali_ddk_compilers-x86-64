@@ -11,7 +11,7 @@
 #include <vector>
 
 static constexpr uint64_t kMaliGuestDefaultImageBase = mali_bionic::mem::kGuestDriverBase;
-static constexpr uint64_t kMaliGuestHleTlsDescMagic  = 0xF000FFF4ULL;
+static constexpr uint64_t kMaliGuestHleTlsDescMagic  = mali_bionic::mem::kHleTlsdescMagic;
 
 extern "C" uint64_t mali_resolve_glob_dat_symbol(const char *sym_name, int64_t addend) __attribute__((weak));
 

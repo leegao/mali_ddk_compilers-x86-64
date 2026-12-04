@@ -20,6 +20,7 @@
 #include "bionic_host_callbacks.hpp"
 #include "bionic_stub_dsl.hpp"
 #include "elf64_image.hpp"
+#include "mali_ddk_r54p3_bss_seed.hpp"
 #include "guest_image_bootstrap.hpp"
 #include "leb128.hpp"
 #include "mali_bionic_runtime_abi.h"
@@ -727,6 +728,68 @@ static void test_v53_elf_noalloc_and_unified_plt_lookup() {
                 sizeof(kExpectedUnified) / sizeof(kExpectedUnified[0]));
 }
 
+
+static void test_v56c_bss_seed_build_id_guard() {
+    // Build a minimal valid ELF64 image with a PT_NOTE containing NT_GNU_BUILD_ID.
+    // Verify seedR54p3StaticBss accepts a matching Build-ID and refuses a mismatched one.
+    constexpr size_t kImgSize = 0x40000U;
+    std::vector<uint8_t> img(kImgSize, 0U);
+
+    // ELF64 file header at offset 0
+    img[0] = 0x7f; img[1] = 'E'; img[2] = 'L'; img[3] = 'F';
+    img[4] = 2;    // ELFCLASS64
+    img[5] = 1;    // ELFDATA2LSB
+    img[6] = 1;    // EV_CURRENT
+    uint16_t e_type = 3, e_machine = 183, e_phentsize = 56, e_phnum = 1;
+    uint64_t e_phoff = 64;
+    std::memcpy(img.data() + 16, &e_type, 2);
+    std::memcpy(img.data() + 18, &e_machine, 2);
+    std::memcpy(img.data() + 32, &e_phoff, 8);
+    std::memcpy(img.data() + 54, &e_phentsize, 2);
+    std::memcpy(img.data() + 56, &e_phnum, 2);
+
+    // Single PT_NOTE program header at offset 64 pointing to note at offset 128
+    uint32_t p_type = 4; // PT_NOTE
+    uint64_t p_offset = 128, p_vaddr = 128, p_filesz = 24, p_memsz = 24;
+    std::memcpy(img.data() + 64 + 0, &p_type, 4);
+    std::memcpy(img.data() + 64 + 8, &p_offset, 8);
+    std::memcpy(img.data() + 64 + 16, &p_vaddr, 8);
+    std::memcpy(img.data() + 64 + 32, &p_filesz, 8);
+    std::memcpy(img.data() + 64 + 40, &p_memsz, 8);
+
+    // NT_GNU_BUILD_ID note at offset 128: namesz=4 ("GNU\0"), descsz=8, type=3
+    uint32_t namesz = 4, descsz = 8, ntype = 3;
+    std::memcpy(img.data() + 128 + 0, &namesz, 4);
+    std::memcpy(img.data() + 128 + 4, &descsz, 4);
+    std::memcpy(img.data() + 128 + 8, &ntype, 4);
+    std::memcpy(img.data() + 128 + 12, "GNU\0", 4);
+    const uint8_t fake_id[8] = {0x71, 0x36, 0x70, 0x30, 0x59, 0x3a, 0x5e, 0x8c};
+    std::memcpy(img.data() + 128 + 16, fake_id, 8);
+
+    mali_bionic::MaliGpuDeviceProfile prof{};
+    mali_bionic::MaliR54p3BssOffsets off{};
+    off.min_image_size = kImgSize;
+    off.bss_refcount_off = 0x20000U;
+    off.bss_gpu_count_off = 0x20008U;
+    off.bss_gpu_tbl_off = 0x20010U;
+    off.bss_kver_major_off = 0x20018U;
+    off.bss_gpu_entry_a_off = 0x20020U;
+    off.bss_ddebug_a_off = 0x20028U;
+    off.bss_ddebug_b_off = 0x20030U;
+    off.bss_gpu_entry_b_off = 0x20038U;
+
+    // Default expected_gnu_build_id is Google r54p3 -> must REFUSE r44p1 Build-ID
+    assert(!mali_bionic::seedR54p3StaticBss(img.data(), img.size(), prof, off));
+    assert(*reinterpret_cast<uint32_t*>(img.data() + off.bss_gpu_count_off) == 0U);
+
+    // Matching Build-ID -> must SUCCEED and populate gpu_count == 1
+    off.expected_gnu_build_id = "71367030593a5e8c";
+    assert(mali_bionic::seedR54p3StaticBss(img.data(), img.size(), prof, off));
+    assert(*reinterpret_cast<uint64_t*>(img.data() + off.bss_gpu_count_off) == 8ULL);
+
+    std::printf("[PASS] test_v56c_bss_seed_build_id_guard (mismatch rejected, matching ELF Build-ID seeded)\n");
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -796,5 +859,6 @@ int main() {
     test_v51_runtime_bindings_and_unified_libc_stubs();
     test_v52_leb128_and_elf_build_id();
     test_v53_elf_noalloc_and_unified_plt_lookup();
+    test_v56c_bss_seed_build_id_guard();
     return 0;
 }

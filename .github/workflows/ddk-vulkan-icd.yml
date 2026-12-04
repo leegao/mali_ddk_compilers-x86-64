@@ -1,0 +1,288 @@
+name: Mali DDK Vulkan ICD Builds (Parameterized Matrix)
+
+# Unified parameterized workflow for lifted Mali Vulkan 1.3 ICD shared libraries.
+# Replaces ddk-google-r54p3-vulkan-icd-bookworm.yml and ddk-multi-vulkan-icd-bookworm-optimized.yml.
+#
+# Defaults:
+#   * Distro:     debian:bookworm (debian:trixie selectable via workflow_dispatch)
+#   * DDKs:       google_r54p3 + mtk_r44p1-nice (6 additional Valhall DDKs selectable)
+#   * Build mode: debug-mode (MALI_VULKAN_ICD_AOT_SEED=ON + JIT + tracing, ~20 min)
+#                 release-mode (MALI_VULKAN_ICD_AOT_FULL=ON, no-JIT, ~1 hr)
+#                 or both.
+
+on:
+  push:
+    paths:
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_vulkan_icd/**'
+      - 'src/ddk_vulkan_icd_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'ddk/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ddk-vulkan-icd.yml'
+  pull_request:
+    paths:
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_vulkan_icd/**'
+      - 'src/ddk_vulkan_icd_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'ddk/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ddk-vulkan-icd.yml'
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: 'Target Debian container image'
+        type: choice
+        default: 'debian:bookworm'
+        options:
+          - 'debian:bookworm'
+          - 'debian:trixie'
+      build_mode:
+        description: 'Build variant (debug-mode: seeded+JIT+tracing ~20m; release-mode: full-closure no-JIT ~1h)'
+        type: choice
+        default: 'debug-mode'
+        options:
+          - 'debug-mode'
+          - 'release-mode'
+          - 'both'
+      google_r54p3:
+        description: 'Build Vulkan ICD for google_r54p3 (libGLES_mali.so)'
+        type: boolean
+        default: true
+      mtk_r44p1-nice:
+        description: 'Build Vulkan ICD for mtk_r44p1-nice (libGLES_mali.r44p1.so)'
+        type: boolean
+        default: true
+      mtk-r54p1-X6871:
+        description: 'Build Vulkan ICD for mtk-r54p1-X6871 (libGLES_mali-X6871-mtk-r54p1.so)'
+        type: boolean
+        default: false
+      mtk_r49p1-dash:
+        description: 'Build Vulkan ICD for mtk_r49p1-dash (libGLES_mali-dash-mtk-r49p1.so)'
+        type: boolean
+        default: false
+      mtk_r49p1-op5aa5l1:
+        description: 'Build Vulkan ICD for mtk_r49p1-op5aa5l1 (libGLES_mali-OP5AA5L1-mtk-r49p1.so)'
+        type: boolean
+        default: false
+      mtk_r44p1-lava:
+        description: 'Build Vulkan ICD for mtk_r44p1-lava (libGLES_mali-lava-mtk-r44p1.so)'
+        type: boolean
+        default: false
+      mtk_r44p1-rothko:
+        description: 'Build Vulkan ICD for mtk_r44p1-rothko (libGLES_mali-rothko-mtk-r44p1.so)'
+        type: boolean
+        default: false
+      mtk_r38p1-corat:
+        description: 'Build Vulkan ICD for mtk_r38p1-corat (libGLES_mali-corat-mtk-r38p1.so)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
+
+jobs:
+  select:
+    name: Resolve Vulkan ICD build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+    - name: Build variant matrix
+      id: plan
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        IN_DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
+        IN_MODE: ${{ inputs.build_mode || 'debug-mode' }}
+        SEL_google_r54p3: ${{ inputs.google_r54p3 }}
+        SEL_mtk_r44p1-nice: ${{ inputs.mtk_r44p1-nice }}
+        SEL_mtk-r54p1-X6871: ${{ inputs.mtk-r54p1-X6871 }}
+        SEL_mtk_r49p1-dash: ${{ inputs.mtk_r49p1-dash }}
+        SEL_mtk_r49p1-op5aa5l1: ${{ inputs.mtk_r49p1-op5aa5l1 }}
+        SEL_mtk_r44p1-lava: ${{ inputs.mtk_r44p1-lava }}
+        SEL_mtk_r44p1-rothko: ${{ inputs.mtk_r44p1-rothko }}
+        SEL_mtk_r38p1-corat: ${{ inputs.mtk_r38p1-corat }}
+      run: |
+        python3 - << 'PY'
+        import json, os, sys
+
+        catalog = [
+            ("google_r54p3", "libGLES_mali.so"),
+            ("mtk_r44p1-nice", "libGLES_mali.r44p1.so"),
+            ("mtk-r54p1-X6871", "libGLES_mali-X6871-mtk-r54p1.so"),
+            ("mtk_r49p1-dash", "libGLES_mali-dash-mtk-r49p1.so"),
+            ("mtk_r49p1-op5aa5l1", "libGLES_mali-OP5AA5L1-mtk-r49p1.so"),
+            ("mtk_r44p1-lava", "libGLES_mali-lava-mtk-r44p1.so"),
+            ("mtk_r44p1-rothko", "libGLES_mali-rothko-mtk-r44p1.so"),
+            ("mtk_r38p1-corat", "libGLES_mali-corat-mtk-r38p1.so"),
+        ]
+        event = os.environ.get("EVENT_NAME", "push")
+        distro = os.environ.get("IN_DISTRO") or "debian:bookworm"
+        codename = distro.split(":")[-1]
+        in_mode = os.environ.get("IN_MODE") or "debug-mode"
+        modes = ["debug-mode", "release-mode"] if in_mode == "both" else [in_mode]
+
+        if event != "workflow_dispatch":
+            ddks = [("google_r54p3", "libGLES_mali.so"), ("mtk_r44p1-nice", "libGLES_mali.r44p1.so")]
+        else:
+            ddks = [
+                (tag, so) for tag, so in catalog
+                if os.environ.get(f"SEL_{tag}", "").lower() == "true"
+            ]
+        if not ddks:
+            print("No DDK ICD variants selected; enable at least one variant.", file=sys.stderr)
+            sys.exit(1)
+
+        include = []
+        for mode in modes:
+            for tag, so in ddks:
+                include.append({
+                    "distro": distro,
+                    "codename": codename,
+                    "mode": mode,
+                    "tag": tag,
+                    "so": so,
+                })
+        payload = json.dumps({"include": include})
+        print(f"Matrix ({len(include)} jobs): {[(x['tag'], x['mode'], x['codename']) for x in include]}")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            out.write(f"matrix={payload}\n")
+        PY
+
+  build:
+    name: Vulkan ICD ${{ matrix.tag }} [${{ matrix.mode }}, ${{ matrix.codename }}]
+    needs: select
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.distro }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.select.outputs.matrix) }}
+    steps:
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg git
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install build dependencies (LLVM 21 + Vulkan Loader)
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential cmake ninja-build pkg-config python3 \
+          zlib1g-dev libzstd-dev libvulkan-dev libvulkan1 \
+          xz-utils binutils
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/${{ matrix.codename }}/ llvm-toolchain-${{ matrix.codename }}-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev
+        llvm-config-21 --version
+
+    - name: Fetch DDK library
+      run: |
+        mkdir -p ddk
+        if [ ! -f "ddk/${{ matrix.so }}" ]; then
+          curl -fsSL -L -o "ddk/${{ matrix.so }}" "$DDK_BASE_URL/${{ matrix.so }}"
+        fi
+        if [ ! -f "ddk/libc++_shared.so" ]; then
+          curl -fsSL -L -o "ddk/libc++_shared.so" "$DDK_BASE_URL/libc++_shared.so"
+        fi
+        ls -lh ddk/
+
+    - name: Configure (${{ matrix.mode }})
+      env:
+        LLVM_CONFIG: /usr/bin/llvm-config-21
+      run: |
+        if [ "${{ matrix.mode }}" = "release-mode" ]; then
+          MODE_FLAGS="-DMALI_VULKAN_ICD_AOT_FULL=ON -DMALI_VULKAN_ICD_AOT_SEED=OFF -DMALI_VULKAN_ICD_LIFT_JOBS=16 -DMALI_VULKAN_ICD_COMPILE_JOBS=16"
+        else
+          MODE_FLAGS="-DMALI_VULKAN_ICD_AOT_SEED=ON -DMALI_VULKAN_ICD_AOT_FULL=OFF -DMALI_VULKAN_ICD_LIFT_JOBS=8 -DMALI_VULKAN_ICD_COMPILE_JOBS=16"
+        fi
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          $MODE_FLAGS \
+          -DMALI_VULKAN_ICD_DDK_SO="${PWD}/ddk/${{ matrix.so }}"
+
+    - name: Build Vulkan ICD & test suite
+      run: |
+        TARGETS="mali_r54p3_vulkan_icd_kbase_direct mali_kbase_emu_stub test_ddk_vulkan_icd test_bionic_runtime_mt"
+        if [ "${{ matrix.mode }}" = "debug-mode" ]; then
+          TARGETS="$TARGETS mali_jit"
+        else
+          TARGETS="mali_vulkan_icd_full_aot $TARGETS"
+        fi
+        cmake --build build --target $TARGETS -j "$(nproc)"
+        test -f build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
+        test -f build/src/ddk_vulkan_icd/vk_aot_direct/r54p3_vk_direct.o
+
+    - name: Verify symbol hygiene & run ICD/Bionic tests
+      run: |
+        ldd -r build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so
+        if readelf -d build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so | grep -i llvm; then
+          echo "ERROR: Vulkan ICD unexpectedly links LLVM!" >&2
+          exit 1
+        fi
+        ./build/src/bionic_runtime/test_bionic_runtime_mt
+        ./build/src/ddk_vulkan_icd/test_ddk_vulkan_icd
+
+    - name: Package Vulkan ICD bundle
+      if: always()
+      run: |
+        set -e
+        TAG="${{ matrix.tag }}"
+        SO_NAME="${{ matrix.so }}"
+        MODE="${{ matrix.mode }}"
+        CODENAME="${{ matrix.codename }}"
+        STAGE="stage/vulkan_icd_${TAG}_${MODE}"
+        OUT=out
+        rm -rf stage "$OUT"
+        mkdir -p "$STAGE" "$OUT"
+
+        cp build/src/ddk_vulkan_icd/libmali_r54p3_vulkan_icd_kbase_direct.so "$STAGE/libmali_${TAG}_vulkan_icd_kbase_direct.so"
+        cp build/src/ddk_vulkan_icd/libmali_kbase_emu_stub.so "$STAGE/"
+        cp "ddk/$SO_NAME" "$STAGE/"
+        cp ddk/libc++_shared.so "$STAGE/"
+
+        if [ "$MODE" = "debug-mode" ] && [ -f build/libmali_jit.so ]; then
+          cp build/libmali_jit.so "$STAGE/"
+          LLVM_SO="$(ldd build/libmali_jit.so | awk '/libLLVM/ {print $3; exit}')"
+          if [ -z "$LLVM_SO" ] || [ ! -f "$LLVM_SO" ]; then
+            LLVM_SO="$(find /usr/lib /lib \( -name 'libLLVM-21.so.1' -o -name 'libLLVM.so.21.1' \) 2>/dev/null | head -n1)"
+          fi
+          if [ -n "$LLVM_SO" ] && [ -f "$LLVM_SO" ]; then
+            cp "$LLVM_SO" "$STAGE/"
+          fi
+        fi
+
+        cat > "$STAGE/mali_${TAG}_icd_kbase_direct.x86_64.json" <<EOF
+        {
+          "file_format_version": "1.0.0",
+          "ICD": {
+            "library_path": "./libmali_${TAG}_vulkan_icd_kbase_direct.so",
+            "api_version": "1.3.250"
+          }
+        }
+        EOF
+
+        tar -cJf "$OUT/mali_${TAG}_vulkan_icd-${CODENAME}-${MODE}.tar.xz" -C "$STAGE" .
+        ls -lh "$OUT"
+
+    - name: Upload Vulkan ICD bundle (${{ matrix.tag }}, ${{ matrix.mode }})
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mali_${{ matrix.tag }}_vulkan_icd-${{ matrix.codename }}-${{ matrix.mode }}
+        path: out/*.tar.xz
+        retention-days: 5

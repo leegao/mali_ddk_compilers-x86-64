@@ -222,9 +222,7 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
     VkPhysicalDevicePropertiesCheck props{};
     get_props(phys_list[0], &props);
 
-    fprintf(stderr, "props.vendorID (%x) == expected_vendor (%x)\n", props.vendorID, 0x13b5U);
-    fprintf(stderr, "apiVersion (%x) driverVersion (%x) deviceID (%x) deviceType (%u) name=%s\n", props.apiVersion, props.driverVersion, props.deviceID, props.deviceType, props.deviceName);
-    // VK_CHECK(props.vendorID == 0x13b5U); // TODO(leegao): FIX THIS
+    VK_CHECK(props.vendorID == 0x13b5U);
 
     VkHeadlessSurfaceCreateInfoMin hci{1000256000U, nullptr, 0};
     uint64_t surf = 0;
@@ -295,6 +293,9 @@ void runHeadlessSwapchainLifecycle(PFN_GIPA gipa, const char *label) {
 }
 
 void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliKbaseBackendOps *override_ops) {
+    // Keep synthetic ICD lifecycle tests deterministic even when the ICD is built
+    // with MALI_VULKAN_ICD_AOT_SEED=ON or MALI_VULKAN_ICD_AOT_FULL=ON.
+    setenv("MALI_VULKAN_ICD_AUTO_BOOTSTRAP", "0", 1);
     void *h = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
     VK_CHECK(h != nullptr);
 
@@ -336,6 +337,10 @@ void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliK
 
 void exerciseRealKhronosLoader() {
 #ifdef MALI_VULKAN_ICD_DIRECT_JSON_PATH
+    setenv("MALI_VULKAN_ICD_AUTO_BOOTSTRAP", "0", 1);
+    unsetenv("VK_ADD_DRIVER_FILES");
+    unsetenv("VK_LOADER_DRIVERS_SELECT");
+    unsetenv("VK_LOADER_DRIVERS_DISABLE");
     setenv("VK_ICD_FILENAMES", MALI_VULKAN_ICD_DIRECT_JSON_PATH, 1);
     setenv("VK_DRIVER_FILES", MALI_VULKAN_ICD_DIRECT_JSON_PATH, 1);
     setenv("VK_LOADER_LAYERS_DISABLE", "~implicit~", 1);
@@ -2137,7 +2142,14 @@ static void test_v50_jit_plugin_name_propagation() {
         auto init_ex = reinterpret_cast<InitExFn>(dlsym(h, "mali_jit_init_session_ex"));
         auto get_plug = reinterpret_cast<GetPlugFn>(dlsym(h, "mali_jit_get_active_plugin_name"));
         if (!init_ex || !get_plug) _exit(2);
-        int rc = init_ex("ddk/libGLES_mali.so", "/tmp/mali_v50_jit_cache", nullptr, 0, "g_aot_plt_table");
+        const char *ddk_path = "ddk/libGLES_mali.so";
+#ifdef MALI_VULKAN_ICD_DDK_SO_PATH
+        if (MALI_VULKAN_ICD_DDK_SO_PATH[0] != '\0' && ::access(MALI_VULKAN_ICD_DDK_SO_PATH, R_OK) == 0) {
+            ddk_path = MALI_VULKAN_ICD_DDK_SO_PATH;
+        }
+#endif
+        std::string jit_cache_dir = "/tmp/mali_v50_jit_cache_" + std::to_string(static_cast<long>(getpid()));
+        int rc = init_ex(ddk_path, jit_cache_dir.c_str(), nullptr, 0, "g_aot_plt_table");
         if (rc != 0) _exit(3);
         const char *active = get_plug();
         if (!active || std::strcmp(active, "ddk_vulkan_icd") != 0) _exit(4);

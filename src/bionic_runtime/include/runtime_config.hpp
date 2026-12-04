@@ -51,6 +51,7 @@ struct RuntimeConfig {
     std::string vk_trace_out;
     std::string expected_build_id;
     bool vulkan_icd_auto_bootstrap = false;
+    int vulkan_icd_auto_bootstrap_override = -1;
     std::string vulkan_icd_ddk_so;
     bool lir_dump_raw = false;
     bool lir_dump_full = false;
@@ -169,7 +170,15 @@ struct RuntimeConfig {
         if (const char *v = firstNonEmptyEnv("MALI_AOT_EXPECTED_BUILD_ID")) {
             cfg.expected_build_id = v;
         }
-        cfg.vulkan_icd_auto_bootstrap = envFlagOn("MALI_VULKAN_ICD_AUTO_BOOTSTRAP");
+        if (const char *v = std::getenv("MALI_VULKAN_ICD_AUTO_BOOTSTRAP"); v && v[0]) {
+            if (std::strcmp(v, "0") == 0 || std::strcmp(v, "false") == 0) {
+                cfg.vulkan_icd_auto_bootstrap = false;
+                cfg.vulkan_icd_auto_bootstrap_override = 0;
+            } else {
+                cfg.vulkan_icd_auto_bootstrap = true;
+                cfg.vulkan_icd_auto_bootstrap_override = 1;
+            }
+        }
         if (const char *v = firstNonEmptyEnv("MALI_VULKAN_ICD_DDK_SO")) {
             cfg.vulkan_icd_ddk_so = v;
         }

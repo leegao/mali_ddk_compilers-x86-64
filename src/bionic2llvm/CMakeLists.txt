@@ -50,7 +50,6 @@ target_compile_options(bionic2llvm_core PRIVATE -O2 -fPIC)
 target_include_directories(bionic2llvm_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
-    "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
 )
 target_link_libraries(bionic2llvm_core PUBLIC
     bionic2llvm_decoder

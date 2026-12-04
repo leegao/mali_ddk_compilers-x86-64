@@ -1,0 +1,346 @@
+name: Mali DDK Compiler Builds (Parameterized Matrix)
+
+# Unified parameterized workflow for lifted Mali DDK shader compilers.
+# Replaces the 5 legacy compiler workflows (bookworm/trixie x default/optimized + multi).
+#
+# Defaults:
+#   * Distro:     debian:bookworm (debian:trixie selectable via workflow_dispatch)
+#   * DDKs:       google_r54p3 + mtk_r44p1-nice (9 additional DDKs selectable)
+#   * Build mode: debug-mode (seeded + JIT + tracing, ~20 min on CI)
+#                 release-mode (full-closure + no-JIT + --optimized, ~1 hr on CI)
+#                 or both.
+
+on:
+  push:
+    paths:
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_compiler/**'
+      - 'src/ddk_compiler_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'src/mali_kbase_plugins/**'
+      - 'bifrost_oracle_runtime/**'
+      - 'scripts/**'
+      - 'ddk/**'
+      - 'kernel/**'
+      - 'CMakeLists.txt'
+      - 'aot_seeds*.txt'
+      - 'disassemble.*'
+      - 'cmpbe_chunks.h'
+      - '.github/workflows/ddk-compiler.yml'
+  pull_request:
+    paths:
+      - 'src/bionic2llvm/**'
+      - 'src/bionic_runtime/**'
+      - 'src/ddk_compiler/**'
+      - 'src/ddk_compiler_plugins/**'
+      - 'src/mali_kbase_abi/**'
+      - 'src/mali_kbase_plugins/**'
+      - 'bifrost_oracle_runtime/**'
+      - 'scripts/**'
+      - 'ddk/**'
+      - 'kernel/**'
+      - 'CMakeLists.txt'
+      - 'aot_seeds*.txt'
+      - 'disassemble.*'
+      - 'cmpbe_chunks.h'
+      - '.github/workflows/ddk-compiler.yml'
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: 'Target Debian container image'
+        type: choice
+        default: 'debian:bookworm'
+        options:
+          - 'debian:bookworm'
+          - 'debian:trixie'
+      build_mode:
+        description: 'Build variant (debug-mode: seeded+JIT+tracing ~20m; release-mode: full-closure no-JIT ~1h)'
+        type: choice
+        default: 'debug-mode'
+        options:
+          - 'debug-mode'
+          - 'release-mode'
+          - 'both'
+      google_r54p3:
+        description: 'Build ddk_google_r54p3_compiler (libGLES_mali.so)'
+        type: boolean
+        default: true
+      mtk_r44p1-nice:
+        description: 'Build ddk_mtk_r44p1-nice_compiler (libGLES_mali.r44p1.so)'
+        type: boolean
+        default: true
+      mtk-r54p1-X6871:
+        description: 'Build ddk_mtk-r54p1-X6871_compiler (libGLES_mali-X6871-mtk-r54p1.so)'
+        type: boolean
+        default: false
+      mtk_r49p1-dash:
+        description: 'Build ddk_mtk_r49p1-dash_compiler (libGLES_mali-dash-mtk-r49p1.so)'
+        type: boolean
+        default: false
+      mtk_r49p1-op5aa5l1:
+        description: 'Build ddk_mtk_r49p1-op5aa5l1_compiler (libGLES_mali-OP5AA5L1-mtk-r49p1.so)'
+        type: boolean
+        default: false
+      mtk_r44p1-lava:
+        description: 'Build ddk_mtk_r44p1-lava_compiler (libGLES_mali-lava-mtk-r44p1.so)'
+        type: boolean
+        default: false
+      mtk_r44p1-rothko:
+        description: 'Build ddk_mtk_r44p1-rothko_compiler (libGLES_mali-rothko-mtk-r44p1.so)'
+        type: boolean
+        default: false
+      mtk_r38p1-corat:
+        description: 'Build ddk_mtk_r38p1-corat_compiler (libGLES_mali-corat-mtk-r38p1.so)'
+        type: boolean
+        default: false
+      mtk_r32p1_jm-ares:
+        description: 'Build ddk_mtk_r32p1_jm-ares_compiler (libGLES_mali-ares-mtk-r32p1-jm.so)'
+        type: boolean
+        default: false
+      mtk_r32p1_bifrost-flare:
+        description: 'Build ddk_mtk_r32p1_bifrost-flare_compiler (libGLES_mali-flare-mtk-r32p1-bifrost.so)'
+        type: boolean
+        default: false
+      exynos_r38p1_bifrost-starlte:
+        description: 'Build ddk_exynos_r38p1_bifrost-starlte_compiler (libGLES_mali-exynos9810-exynose-r38p1-bifrost.so)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
+
+jobs:
+  select:
+    name: Resolve compiler build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+    - name: Build variant matrix
+      id: plan
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        IN_DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
+        IN_MODE: ${{ inputs.build_mode || 'debug-mode' }}
+        SEL_google_r54p3: ${{ inputs.google_r54p3 }}
+        SEL_mtk_r44p1-nice: ${{ inputs.mtk_r44p1-nice }}
+        SEL_mtk-r54p1-X6871: ${{ inputs.mtk-r54p1-X6871 }}
+        SEL_mtk_r49p1-dash: ${{ inputs.mtk_r49p1-dash }}
+        SEL_mtk_r49p1-op5aa5l1: ${{ inputs.mtk_r49p1-op5aa5l1 }}
+        SEL_mtk_r44p1-lava: ${{ inputs.mtk_r44p1-lava }}
+        SEL_mtk_r44p1-rothko: ${{ inputs.mtk_r44p1-rothko }}
+        SEL_mtk_r38p1-corat: ${{ inputs.mtk_r38p1-corat }}
+        SEL_mtk_r32p1_jm-ares: ${{ inputs.mtk_r32p1_jm-ares }}
+        SEL_mtk_r32p1_bifrost-flare: ${{ inputs.mtk_r32p1_bifrost-flare }}
+        SEL_exynos_r38p1_bifrost-starlte: ${{ inputs.exynos_r38p1_bifrost-starlte }}
+      run: |
+        python3 - << 'PY'
+        import json, os, sys
+
+        catalog = [
+            ("google_r54p3", "libGLES_mali.so"),
+            ("mtk_r44p1-nice", "libGLES_mali.r44p1.so"),
+            ("mtk-r54p1-X6871", "libGLES_mali-X6871-mtk-r54p1.so"),
+            ("mtk_r49p1-dash", "libGLES_mali-dash-mtk-r49p1.so"),
+            ("mtk_r49p1-op5aa5l1", "libGLES_mali-OP5AA5L1-mtk-r49p1.so"),
+            ("mtk_r44p1-lava", "libGLES_mali-lava-mtk-r44p1.so"),
+            ("mtk_r44p1-rothko", "libGLES_mali-rothko-mtk-r44p1.so"),
+            ("mtk_r38p1-corat", "libGLES_mali-corat-mtk-r38p1.so"),
+            ("mtk_r32p1_jm-ares", "libGLES_mali-ares-mtk-r32p1-jm.so"),
+            ("mtk_r32p1_bifrost-flare", "libGLES_mali-flare-mtk-r32p1-bifrost.so"),
+            ("exynos_r38p1_bifrost-starlte", "libGLES_mali-exynos9810-exynose-r38p1-bifrost.so"),
+        ]
+        event = os.environ.get("EVENT_NAME", "push")
+        distro = os.environ.get("IN_DISTRO") or "debian:bookworm"
+        codename = distro.split(":")[-1]
+        in_mode = os.environ.get("IN_MODE") or "debug-mode"
+        modes = ["debug-mode", "release-mode"] if in_mode == "both" else [in_mode]
+
+        if event != "workflow_dispatch":
+            ddks = [("google_r54p3", "libGLES_mali.so"), ("mtk_r44p1-nice", "libGLES_mali.r44p1.so")]
+        else:
+            ddks = [
+                (tag, so) for tag, so in catalog
+                if os.environ.get(f"SEL_{tag}", "").lower() == "true"
+            ]
+        if not ddks:
+            print("No DDK variants selected; enable at least one variant.", file=sys.stderr)
+            sys.exit(1)
+
+        include = []
+        for mode in modes:
+            for tag, so in ddks:
+                include.append({
+                    "distro": distro,
+                    "codename": codename,
+                    "mode": mode,
+                    "tag": tag,
+                    "target": f"ddk_{tag}_compiler",
+                    "so": so,
+                })
+        payload = json.dumps({"include": include})
+        print(f"Matrix ({len(include)} jobs): {[(x['tag'], x['mode'], x['codename']) for x in include]}")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            out.write(f"matrix={payload}\n")
+        PY
+
+  build:
+    name: Compiler ${{ matrix.tag }} [${{ matrix.mode }}, ${{ matrix.codename }}]
+    needs: select
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.distro }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.select.outputs.matrix) }}
+    steps:
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg git
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install build dependencies (LLVM 21)
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential cmake ninja-build pkg-config python3 \
+          zlib1g-dev libzstd-dev libvulkan-dev \
+          xz-utils binutils
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/${{ matrix.codename }}/ llvm-toolchain-${{ matrix.codename }}-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev
+        llvm-config-21 --version
+
+    - name: Fetch DDK libraries
+      run: |
+        mkdir -p ddk
+        if [ ! -f "ddk/${{ matrix.so }}" ]; then
+          curl -fsSL -L -o "ddk/${{ matrix.so }}" "$DDK_BASE_URL/${{ matrix.so }}"
+        fi
+        if [ ! -f "ddk/libc++_shared.so" ]; then
+          curl -fsSL -L -o "ddk/libc++_shared.so" "$DDK_BASE_URL/libc++_shared.so"
+        fi
+        test -f "ddk/${{ matrix.so }}"
+        test -f "ddk/libc++_shared.so"
+        ls -lh ddk/
+
+    - name: Configure (${{ matrix.mode }})
+      env:
+        LLVM_CONFIG: /usr/bin/llvm-config-21
+      run: |
+        EXTRA_FLAGS=""
+        if [ "${{ matrix.mode }}" = "release-mode" ]; then
+          EXTRA_FLAGS="-DMALI_ORACLE_OPTIMIZED=ON -DMALI_ORACLE_FULL_CLOSURE=ON"
+        else
+          EXTRA_FLAGS="-DMALI_ORACLE_OPTIMIZED=OFF -DMALI_ORACLE_FULL_CLOSURE=OFF"
+        fi
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          $EXTRA_FLAGS \
+          -DMALI_AOT_LIFT_JOBS=16 \
+          -DMALI_AOT_COMPILE_JOBS=16
+
+    - name: Build ${{ matrix.target }} & core unit tests
+      run: |
+        TARGETS="${{ matrix.target }} test_cli_options test_chunk_cache test_bionic_runtime_mt"
+        if [ "${{ matrix.tag }}" = "google_r54p3" ]; then
+          TARGETS="$TARGETS lifted_ko_kernels"
+        fi
+        cmake --build build --target $TARGETS -j "$(nproc)"
+        test -x "build/${{ matrix.target }}"
+
+    - name: Run unit tests & Valhall ISA smoke test
+      run: |
+        ./build/src/bionic2llvm/test_cli_options
+        ./build/src/bionic2llvm/test_chunk_cache
+        ./build/src/bionic_runtime/test_bionic_runtime_mt
+        BIN="build/${{ matrix.target }}"
+        if "$BIN"; then
+          echo "expected ${{ matrix.target }} to fail without arguments" >&2
+          exit 1
+        fi
+        case "${{ matrix.tag }}" in
+          google_r54p3)
+            python3 scripts/run_valhall_isa_smoke.py \
+              --compiler "$BIN" \
+              --variant "${{ matrix.tag }}"
+            ;;
+          *bifrost*)
+            timeout 180 "$BIN" --spirv nop.spv \
+              && echo "${{ matrix.target }} compiled nop.spv OK" \
+              || echo "note: ${{ matrix.target }} run on nop.spv returned non-zero"
+            ;;
+          *)
+            python3 scripts/run_valhall_isa_smoke.py \
+              --compiler "$BIN" \
+              --variant "${{ matrix.tag }}" \
+              --skip-if-missing
+            ;;
+        esac
+
+    - name: Stage bundles + static library
+      if: always()
+      run: |
+        set -e
+        TAG="${{ matrix.tag }}"
+        TARGET="${{ matrix.target }}"
+        SO_NAME="${{ matrix.so }}"
+        MODE="${{ matrix.mode }}"
+        CODENAME="${{ matrix.codename }}"
+        STAGE=stage
+        OUT=out
+        rm -rf "$STAGE" "$OUT"
+        mkdir -p "$STAGE/nojit" "$OUT"
+
+        cp "build/$TARGET" "$STAGE/nojit/"
+        cp "ddk/$SO_NAME" "$STAGE/nojit/"
+        cp ddk/libc++_shared.so "$STAGE/nojit/"
+        cat > "$STAGE/nojit/run.sh" <<EOF
+        #!/bin/sh
+        DIR=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
+        LD_LIBRARY_PATH="\$DIR\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "\$DIR/$TARGET" "\$@"
+        EOF
+        chmod +x "$STAGE/nojit/run.sh"
+        tar -cJf "$OUT/${TARGET}-${CODENAME}-${MODE}-nojit.tar.xz" -C "$STAGE/nojit" .
+
+        if [ "$MODE" = "debug-mode" ] && [ -f build/libmali_jit.so ]; then
+          mkdir -p "$STAGE/jit"
+          cp -a "$STAGE/nojit/." "$STAGE/jit/"
+          cp build/libmali_jit.so "$STAGE/jit/"
+          LLVM_SO="$(ldd build/libmali_jit.so | awk '/libLLVM/ {print $3; exit}')"
+          if [ -z "$LLVM_SO" ] || [ ! -f "$LLVM_SO" ]; then
+            LLVM_SO="$(find /usr/lib /lib \( -name 'libLLVM-21.so.1' -o -name 'libLLVM.so.21.1' \) 2>/dev/null | head -n1)"
+          fi
+          if [ -n "$LLVM_SO" ] && [ -f "$LLVM_SO" ]; then
+            cp "$LLVM_SO" "$STAGE/jit/"
+          fi
+          tar -cJf "$OUT/${TARGET}-${CODENAME}-${MODE}-jit.tar.xz" -C "$STAGE/jit" .
+        fi
+
+        if [ "$TAG" = "google_r54p3" ] && [ -d build/lifted_ko ]; then
+          mkdir -p "$STAGE/lifted_ko"
+          cp build/lifted_ko/*.a "$STAGE/lifted_ko/"
+          tar -cJf "$OUT/lifted_ko_kernels-${CODENAME}.tar.xz" -C "$STAGE/lifted_ko" .
+        fi
+
+        ls -lh "$OUT"
+
+    - name: Upload compiler artifacts (${{ matrix.tag }}, ${{ matrix.mode }})
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.target }}-${{ matrix.codename }}-${{ matrix.mode }}
+        path: out/*.tar.xz
+        retention-days: 5

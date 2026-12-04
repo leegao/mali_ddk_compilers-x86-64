@@ -1,16 +1,20 @@
 #include "driver/chunk_cache.hpp"
 #include "elf64_image.hpp"
+#include "llvm_backend.hpp"
+#include "lowering/lowering_pipeline.hpp"
 
 #include <array>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
+#include <link.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/SHA256.h"
 
 namespace mali_bionic::lifter {
@@ -54,14 +58,49 @@ std::string readElfGnuBuildId(const std::string& path) {
     return {};
 }
 
-std::string computeSelfBinaryFingerprintImpl() {
-    std::string build_id = readElfGnuBuildId("/proc/self/exe");
-    if (!build_id.empty()) return build_id;
-    llvm::SHA256 hasher;
-    if (hashFileInto(hasher, "/proc/self/exe")) {
-        return "exe:" + bytesToHex(hasher.final());
+// Walks loaded shared objects via dl_iterate_phdr to fingerprint any dynamically
+// linked libLLVM*.so* so upgrading libLLVM without relinking bionic2llvm never
+// serves stale cached object files.
+std::string computeLoadedLlvmFingerprint() {
+    struct LlvmSearch {
+        std::string path;
+    } search;
+    dl_iterate_phdr(
+        [](struct dl_phdr_info* info, size_t /*size*/, void* data) -> int {
+            auto* out = static_cast<LlvmSearch*>(data);
+            if (!info || !info->dlpi_name || !info->dlpi_name[0]) return 0;
+            if (std::strstr(info->dlpi_name, "libLLVM") != nullptr) {
+                out->path = info->dlpi_name;
+                return 1;
+            }
+            return 0;
+        },
+        &search);
+    if (search.path.empty()) {
+        return std::string("llvm:static-") + LLVM_VERSION_STRING;
     }
-    return "exe:unknown";
+    std::string build_id = readElfGnuBuildId(search.path);
+    if (!build_id.empty()) {
+        return "llvm:" + build_id;
+    }
+    llvm::SHA256 hasher;
+    if (hashFileInto(hasher, search.path)) {
+        return "llvm:sha256:" + bytesToHex(hasher.final());
+    }
+    return std::string("llvm:path:") + search.path;
+}
+
+std::string computeSelfBinaryFingerprintImpl() {
+    std::string exe_id = readElfGnuBuildId("/proc/self/exe");
+    if (exe_id.empty()) {
+        llvm::SHA256 hasher;
+        if (hashFileInto(hasher, "/proc/self/exe")) {
+            exe_id = "exe:" + bytesToHex(hasher.final());
+        } else {
+            exe_id = "exe:unknown";
+        }
+    }
+    return exe_id + "+" + computeLoadedLlvmFingerprint();
 }
 
 } // namespace
@@ -78,12 +117,23 @@ const std::string& ChunkCache::selfBinaryFingerprint() {
     return kFingerprint;
 }
 
+std::string ChunkCache::defaultTargetArchId() {
+    const LoweringOptions defaults{};
+    const std::string triple = default_host_triple();
+    std::string arch = defaults.cpu_arch;
+    if (triple.find("aarch64") != std::string::npos || triple.find("arm64") != std::string::npos) {
+        if (arch == "x86-64-v3") arch = "generic";
+    }
+    return triple + "/" + arch;
+}
+
 std::string ChunkCache::computeKey(const std::string& ll_path,
                                    uint64_t codegen_fingerprint,
                                    const std::string& leaf_safe_hash,
                                    const std::string& plugin_name,
                                    const std::string& cpu_arch,
-                                   const std::string& binary_id) {
+                                   const std::string& binary_id,
+                                   const std::string& backend_mode) {
     llvm::SHA256 hasher;
     auto feedStr = [&](const std::string& s) {
         hasher.update(llvm::StringRef(s));
@@ -93,6 +143,7 @@ std::string ChunkCache::computeKey(const std::string& ll_path,
     feedStr(kVersionTag);
     feedStr(binary_id);
     feedStr(plugin_name);
+    feedStr(backend_mode);
     feedStr(cpu_arch);
     hasher.update(llvm::ArrayRef<uint8_t>(
         reinterpret_cast<const uint8_t*>(&codegen_fingerprint), sizeof(codegen_fingerprint)));
@@ -158,12 +209,9 @@ bool ChunkCache::ensureDirExists(const std::string& dir) {
     if (dir.empty()) return false;
     struct stat st{};
     if (stat(dir.c_str(), &st) == 0) return S_ISDIR(st.st_mode);
-    std::string cur;
-    for (size_t i = 0; i < dir.size(); ++i) {
-        cur.push_back(dir[i]);
-        if (dir[i] == '/' && cur.size() > 1) {
-            mkdir(cur.c_str(), 0755);
-        }
+    std::string parent = parentDirOf(dir);
+    if (parent != "." && parent != dir && !ensureDirExists(parent)) {
+        return false;
     }
     return mkdir(dir.c_str(), 0755) == 0 || (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode));
 }

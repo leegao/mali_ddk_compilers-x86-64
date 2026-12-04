@@ -114,7 +114,7 @@ namespace {
 
 constexpr uint64_t kGuestImageBase = mali_bionic::mem::kGuestDriverBase;
 constexpr uint64_t kLibcppImageBase = mali_bionic::mem::kGuestLibcppBase;
-constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
+constexpr uint64_t kHleTlsdescMagic = mali_bionic::mem::kHleTlsdescMagic;
 constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
 using mali_bionic::manifest::kAotPltCount;

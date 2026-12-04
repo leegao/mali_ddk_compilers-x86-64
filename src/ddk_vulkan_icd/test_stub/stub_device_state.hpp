@@ -6,6 +6,7 @@
 #include "ko_profile_layout.hpp"
 #include "lifted_csffw.h"
 #include "lifted_kbase_cpu.h"
+#include "lifted_kbase_vtable.h"
 
 #include <atomic>
 #include <cstddef>
@@ -77,9 +78,15 @@ struct StubDeviceState {
     StubContext ctxs[kStubMaxFds]{};
     std::mutex mu;
     const KbaseProfileLayout *profile_layout = &kHuskyR54p1Layout;
+    const LiftedKbaseKoVtable *ko_vtable = nullptr;
 
     const KbaseProfileLayout &activeProfile() const {
         return profile_layout ? *profile_layout : kHuskyR54p1Layout;
+    }
+
+    void setProfile(const KbaseProfileLayout *prof) {
+        profile_layout = prof ? prof : &kHuskyR54p1Layout;
+        ko_vtable = lifted_kbase_find_ko_vtable(profile_layout->profile_name);
     }
 
     std::atomic<uint64_t> open_calls{0};

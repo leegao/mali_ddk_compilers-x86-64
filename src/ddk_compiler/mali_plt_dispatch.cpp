@@ -131,7 +131,7 @@ static bool oracle_try_libcpp_plt(AOTCPUState* cpu, const char* sym) {
             *flag = ~0ULL;
             AOTCPUState sub = *cpu;
             sub.x[0] = arg;
-            sub.x[30] = 0xF000FFF0ULL;
+            sub.x[30] = mali_bionic::mem::kHleMallocMagic;
             mali_jit_dispatch(&sub, fn);
         }
         return true;

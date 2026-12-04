@@ -128,7 +128,8 @@ if((MALI_VULKAN_ICD_AOT_FULL OR MALI_VULKAN_ICD_AOT_SEED) AND EXISTS "${MALI_VUL
                 --plugin=ddk_vulkan_icd --backend-mode=kbase_direct
                 ${_vk_closure_args} --emit-ll-only
         COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir
-                "${VK_AOT_DIRECT_DIR}/aot_ll_manifest.txt" "${VK_AOT_DIRECT_OBJ}" -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
+                "${VK_AOT_DIRECT_DIR}/aot_ll_manifest.txt" "${VK_AOT_DIRECT_OBJ}"
+                --plugin=ddk_vulkan_icd --backend-mode=kbase_direct -j ${MALI_VULKAN_ICD_COMPILE_JOBS}
         DEPENDS bionic2llvm "${MALI_VULKAN_ICD_DDK_SO}"
         COMMENT "Lifting Vulkan ICD [${_vk_mode_label}, KBASE_EMU_DIRECT] -> ${VK_AOT_DIRECT_OBJ}"
     )

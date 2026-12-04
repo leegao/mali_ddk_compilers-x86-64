@@ -15,7 +15,7 @@ namespace mali_bionic {
 
 namespace {
 
-constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
+constexpr uint64_t kHleTlsdescMagic = mali_bionic::mem::kHleTlsdescMagic;
 
 constexpr MaliDdkBssLayout kKnownDdkBssLayouts[] = {
     {

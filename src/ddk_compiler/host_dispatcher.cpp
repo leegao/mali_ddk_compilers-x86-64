@@ -155,7 +155,7 @@ int host_dispatch_compile_and_deserialize_ex(
     cpu->x[5] = reinterpret_cast<uint64_t>(&stage_val);
     cpu->x[6] = 7; // compile_flags_0: 0x1 | 0x2 | 0x4 (full compile)
     cpu->x[7] = 0;
-    cpu->x[30] = 0xF000FFF0ULL;
+    cpu->x[30] = mali_bionic::mem::kHleMallocMagic;
 
     sigjmp_buf stop_env;
     if (sigsetjmp(stop_env, 1) != 0) {

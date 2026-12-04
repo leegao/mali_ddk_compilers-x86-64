@@ -34,9 +34,10 @@ struct AotCliConfig {
     bool ir_only = false;
     bool run_opt = false;
 
-    // --compile-ir / LowerSingleFile
+    // --compile-ir / --compile-ll-dir / LowerSingleFile
     std::string opt_pipeline = "default<O2>";
     std::string target_triple;
+    std::string cpu_arch;
     bool emit_llvm = false;
     bool run_o2 = true;
     bool direct_llvm_lowering = false;
@@ -49,6 +50,14 @@ struct AotCliConfig {
     bool emit_ll_only = false;
     bool emit_bc_only = false;
     bool verify_jtables = false;
+
+    // Codegen / release-mode CLI overrides (-1 = inherit from environment/default, 0 = off, 1 = on)
+    bool optimized = false;
+    bool hook_vulkan_calls = false;
+    int instrument_calls_override = -1;
+    int emit_debug_info_override = -1;
+    std::string prefix_override;
+    size_t chunk_size_mb = 0;
 
     // LifterConfig overrides parsed from CLI flags
     std::string closure_mode;

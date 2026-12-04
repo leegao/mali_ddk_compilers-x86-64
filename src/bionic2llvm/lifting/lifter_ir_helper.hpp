@@ -11,7 +11,7 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Module.h>
 
-#include "../../mali_kbase_abi/aot_cpu_state.h"
+#include "aot_cpu_state.h"
 
 namespace mali_bionic {
 

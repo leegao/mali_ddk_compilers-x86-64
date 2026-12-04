@@ -314,71 +314,24 @@ MaliThreadGuestContext& maliGetThreadGuestContext() {
     return tctx;
 }
 
-struct MaliBionicPthreadLaunchArg {
-    uint64_t guest_fn_va;
-    uint64_t guest_arg;
-};
-
-static void* mali_bionic_pthread_trampoline(void* raw) {
-    auto* launch = static_cast<MaliBionicPthreadLaunchArg*>(raw);
-    uint64_t fn_va = launch->guest_fn_va;
-    uint64_t arg   = launch->guest_arg;
-    delete launch;
-
-    if (!fn_va) return nullptr;
-
-    constexpr size_t kThreadStackSize = 1ULL << 20;
-    uint8_t* stack = static_cast<uint8_t*>(mmap(nullptr, kThreadStackSize,
-                                                PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-    if (!stack || stack == MAP_FAILED) return nullptr;
-    uint8_t* tls   = static_cast<uint8_t*>(mmap(nullptr, 4096,
-                                                PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-    AOTCPUState tcpu{};
-    tcpu.sp        = reinterpret_cast<uint64_t>(stack + kThreadStackSize - 0x1000);
-    tcpu.x[29]     = tcpu.sp;
-    tcpu.tpidr_el0 = (tls && tls != MAP_FAILED) ? reinterpret_cast<uint64_t>(tls) : 0ULL;
-    tcpu.x[0]      = arg;
-    tcpu.x[30]     = 0xDEAD0000ULL;
-    if (tls && tls != MAP_FAILED) {
-        *reinterpret_cast<uint64_t*>(tls + 0x28) = BIONIC_STACK_GUARD_CANARY;
-    }
-
-    aot_indirect_dispatch(&tcpu, fn_va);
-    uint64_t ret = tcpu.x[0];
-    munmap(stack, kThreadStackSize);
-    if (tls && tls != MAP_FAILED) munmap(tls, 4096);
-    return reinterpret_cast<void*>(ret);
-}
-
 extern "C" {
 __attribute__((visibility("default"), weak, used))
-int __mali_bionic_pthread_create(uint64_t thread_out_va, uint64_t /*attr_va*/, uint64_t start_routine_va, uint64_t arg) {
-    pthread_t host_tid = 0;
-    auto* launch = new MaliBionicPthreadLaunchArg{start_routine_va, arg};
-    int rc = pthread_create(&host_tid, nullptr, &mali_bionic_pthread_trampoline, launch);
-    if (rc != 0) {
-        delete launch;
-        return rc;
-    }
-    if (thread_out_va) {
-        *reinterpret_cast<uint64_t*>(thread_out_va) = static_cast<uint64_t>(host_tid);
-    }
-    return 0;
+int __mali_bionic_pthread_create(uint64_t thread_out_va, uint64_t attr_va, uint64_t start_routine_va, uint64_t arg) {
+    return mali_bionic_pthread_create(
+        reinterpret_cast<uint64_t*>(thread_out_va),
+        reinterpret_cast<const void*>(attr_va),
+        start_routine_va,
+        arg);
 }
 
 __attribute__((visibility("default"), weak, used))
 int __mali_bionic_pthread_join(uint64_t thread_val, uint64_t retval_out_va) {
-    void* ret = nullptr;
-    int rc = pthread_join(static_cast<pthread_t>(thread_val), retval_out_va ? &ret : nullptr);
-    if (rc == 0 && retval_out_va) {
-        *reinterpret_cast<uint64_t*>(retval_out_va) = reinterpret_cast<uint64_t>(ret);
-    }
-    return rc;
+    return mali_bionic_pthread_join(thread_val, reinterpret_cast<uint64_t*>(retval_out_va));
 }
 
 __attribute__((visibility("default"), weak, used))
 int __mali_bionic_pthread_detach(uint64_t thread_val) {
-    return pthread_detach(static_cast<pthread_t>(thread_val));
+    return mali_bionic_pthread_detach(thread_val);
 }
 
 // Canonical `__mali_unhandled_plt_stub` is provided by `mali_bionic_runtime`.

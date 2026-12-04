@@ -9,6 +9,7 @@
  * profiling, zero-copy .rodata mapping, and kernel shim dispatch.
  */
 #include "lifted_kbase_cpu.h"
+#include "lifted_kbase_vtable.h"
 #include "kbase_stub_config.h"
 #include <fcntl.h>
 #include <pthread.h>
@@ -34,10 +35,52 @@ struct MappedKoImage {
     size_t rodata_size;
 };
 
-static struct MappedKoImage g_mapped_r44p1;
-static struct MappedKoImage g_mapped_husky_r54p1;
-static struct MappedKoImage g_mapped_gs201_r47p0;
-static struct MappedKoImage g_mapped_gs101_r47p0_jm;
+#define LIFTED_KO_MAX_MAPPED_PROFILES 16U
+struct MappedKoEntry {
+    uint32_t profile_id;
+    const char *profile_name;
+    struct MappedKoImage image;
+};
+static struct MappedKoEntry g_mapped_kos[LIFTED_KO_MAX_MAPPED_PROFILES];
+static size_t g_mapped_ko_count = 0;
+
+#define LIFTED_KO_MAX_VTABLES 16U
+static const LiftedKbaseKoVtable *g_ko_vtables[LIFTED_KO_MAX_VTABLES];
+static size_t g_ko_vtable_count = 0;
+static pthread_mutex_t g_ko_vtable_mu = PTHREAD_MUTEX_INITIALIZER;
+
+int lifted_kbase_register_ko_vtable(const LiftedKbaseKoVtable *vt) {
+    if (!vt || !vt->profile_name || !vt->profile_name[0]) return -1;
+    pthread_mutex_lock(&g_ko_vtable_mu);
+    for (size_t i = 0; i < g_ko_vtable_count; ++i) {
+        if (strcmp(g_ko_vtables[i]->profile_name, vt->profile_name) == 0) {
+            g_ko_vtables[i] = vt;
+            pthread_mutex_unlock(&g_ko_vtable_mu);
+            return 0;
+        }
+    }
+    if (g_ko_vtable_count >= LIFTED_KO_MAX_VTABLES) {
+        pthread_mutex_unlock(&g_ko_vtable_mu);
+        return -1;
+    }
+    g_ko_vtables[g_ko_vtable_count++] = vt;
+    pthread_mutex_unlock(&g_ko_vtable_mu);
+    return 0;
+}
+
+const LiftedKbaseKoVtable *lifted_kbase_find_ko_vtable(const char *profile_name) {
+    if (!profile_name || !profile_name[0]) return NULL;
+    pthread_mutex_lock(&g_ko_vtable_mu);
+    const LiftedKbaseKoVtable *found = NULL;
+    for (size_t i = 0; i < g_ko_vtable_count; ++i) {
+        if (strcmp(g_ko_vtables[i]->profile_name, profile_name) == 0) {
+            found = g_ko_vtables[i];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ko_vtable_mu);
+    return found;
+}
 
 static uint64_t ko_monotonic_ns(void) {
     struct timespec ts;
@@ -45,7 +88,7 @@ static uint64_t ko_monotonic_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-static uint32_t g_ko_env_debug_flags = 0;
+static _Atomic uint32_t g_ko_env_debug_flags = 0;
 static pthread_once_t g_ko_debug_env_once = PTHREAD_ONCE_INIT;
 static pthread_once_t g_ko_images_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t g_ko_profile_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -58,7 +101,7 @@ void lifted_ko_set_trace_sink(LiftedKoTraceSinkFn sink) {
 LiftedKoTraceSinkFn lifted_ko_get_trace_sink(void) {
     return (LiftedKoTraceSinkFn)atomic_load_explicit(&g_ko_trace_sink, memory_order_acquire);
 }
-static size_t g_ko_profile_top_n = 0;
+static _Atomic size_t g_ko_profile_top_n = 0;
 
 #define LIFTED_KO_MAX_PROFILE_FUNCS 256U
 static struct LiftedKoFnProfileEntry g_ko_profile_table[LIFTED_KO_MAX_PROFILE_FUNCS];
@@ -84,8 +127,8 @@ static uint32_t ko_profile_str_to_id(const char *ko_profile) {
 
 static void ensure_ko_debug_env_initialized_impl(void) {
     const KbaseStubConfig cfg = kbase_stub_config_from_env();
-    g_ko_profile_top_n = cfg.ko_profile_top_n;
-    g_ko_env_debug_flags = cfg.ko_debug_flags;
+    atomic_store_explicit(&g_ko_profile_top_n, cfg.ko_profile_top_n, memory_order_relaxed);
+    atomic_store_explicit(&g_ko_env_debug_flags, cfg.ko_debug_flags, memory_order_relaxed);
 }
 
 static void ensure_ko_debug_env_initialized(void) {
@@ -98,12 +141,12 @@ void lifted_ko_set_debug_flags(LiftedKbaseCPU *cpu, uint32_t flags) {
         flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
     }
     if (cpu) cpu->ko.debug_flags = flags;
-    else g_ko_env_debug_flags = flags;
+    else atomic_store_explicit(&g_ko_env_debug_flags, flags, memory_order_relaxed);
 }
 
 uint32_t lifted_ko_get_debug_flags(const LiftedKbaseCPU *cpu) {
     ensure_ko_debug_env_initialized();
-    return (cpu ? cpu->ko.debug_flags : 0U) | g_ko_env_debug_flags;
+    return (cpu ? cpu->ko.debug_flags : 0U) | atomic_load_explicit(&g_ko_env_debug_flags, memory_order_relaxed);
 }
 
 void lifted_ko_reset_profile(void) {
@@ -148,8 +191,9 @@ void lifted_ko_dump_profile(FILE *out) {
         qsort(sorted, total, sizeof(struct LiftedKoFnProfileEntry), cmp_ko_profile_desc);
     }
     size_t show_n = total;
-    if (g_ko_profile_top_n > 0 && g_ko_profile_top_n < show_n) {
-        show_n = g_ko_profile_top_n;
+    size_t top_n = atomic_load_explicit(&g_ko_profile_top_n, memory_order_relaxed);
+    if (top_n > 0 && top_n < show_n) {
+        show_n = top_n;
     }
     fprintf(out, "================================================================================\n");
     fprintf(out, " [Lifted mali_kbase.ko Profiler] Function Call & Latency Summary (showing %zu/%zu functions)\n", show_n, total);
@@ -179,7 +223,7 @@ void lifted_ko_trace_fn_enter(LiftedKbaseCPU *cpu, uint32_t profile_id, const ch
     if (__builtin_expect(sink != NULL, 0)) {
         sink(ko_profile_id_str(profile_id), fn_name, entry_pc, true, 0);
     }
-    uint32_t flags = cpu->ko.debug_flags | g_ko_env_debug_flags;
+    uint32_t flags = cpu->ko.debug_flags | atomic_load_explicit(&g_ko_env_debug_flags, memory_order_relaxed);
     if (__builtin_expect(flags == 0U, 1)) return;
 
     const char *prof_str = ko_profile_id_str(profile_id);
@@ -282,7 +326,7 @@ void lifted_ko_trace_fn_exit(LiftedKbaseCPU *cpu, uint32_t profile_id, const cha
     if (__builtin_expect(sink != NULL, 0)) {
         sink(ko_profile_id_str(profile_id), fn_name, entry_pc, false, ret_val);
     }
-    uint32_t flags = cpu->ko.debug_flags | g_ko_env_debug_flags;
+    uint32_t flags = cpu->ko.debug_flags | atomic_load_explicit(&g_ko_env_debug_flags, memory_order_relaxed);
     if (__builtin_expect(flags == 0U, 1)) return;
 
     const char *prof_str = ko_profile_id_str(profile_id);
@@ -431,10 +475,25 @@ static void ensure_ko_images_mapped_impl(void) {
         "../kernel/mali_kbase_gs101_r47p0_jm_5_10_198.ko",
         "../../kernel/mali_kbase_gs101_r47p0_jm_5_10_198.ko",
     };
-    try_map_ko_image(&g_mapped_r44p1, r44_paths, sizeof(r44_paths) / sizeof(r44_paths[0]));
-    try_map_ko_image(&g_mapped_husky_r54p1, husky_paths, sizeof(husky_paths) / sizeof(husky_paths[0]));
-    try_map_ko_image(&g_mapped_gs201_r47p0, gs201_paths, sizeof(gs201_paths) / sizeof(gs201_paths[0]));
-    try_map_ko_image(&g_mapped_gs101_r47p0_jm, gs101_paths, sizeof(gs101_paths) / sizeof(gs101_paths[0]));
+    struct {
+        uint32_t id;
+        const char *name;
+        const char *const *paths;
+        size_t path_count;
+    } kDefaultKos[] = {
+        { KO_PROFILE_R44P1,          "r44p1",          r44_paths,   sizeof(r44_paths) / sizeof(r44_paths[0]) },
+        { KO_PROFILE_HUSKY_R54P1,    "husky_r54p1",    husky_paths, sizeof(husky_paths) / sizeof(husky_paths[0]) },
+        { KO_PROFILE_GS201_R47P0,    "gs201_r47p0",    gs201_paths, sizeof(gs201_paths) / sizeof(gs201_paths[0]) },
+        { KO_PROFILE_GS101_R47P0_JM, "gs101_r47p0_jm", gs101_paths, sizeof(gs101_paths) / sizeof(gs101_paths[0]) },
+    };
+    g_mapped_ko_count = 0;
+    for (size_t i = 0; i < sizeof(kDefaultKos) / sizeof(kDefaultKos[0]) && g_mapped_ko_count < LIFTED_KO_MAX_MAPPED_PROFILES; ++i) {
+        struct MappedKoEntry *e = &g_mapped_kos[g_mapped_ko_count++];
+        memset(e, 0, sizeof(*e));
+        e->profile_id = kDefaultKos[i].id;
+        e->profile_name = kDefaultKos[i].name;
+        try_map_ko_image(&e->image, kDefaultKos[i].paths, kDefaultKos[i].path_count);
+    }
 }
 
 static void ensure_ko_images_mapped(void) {
@@ -442,13 +501,12 @@ static void ensure_ko_images_mapped(void) {
 }
 
 static const struct MappedKoImage *get_mapped_ko_by_id(uint32_t profile_id) {
-    switch ((enum LiftedKoProfileId)profile_id) {
-    case KO_PROFILE_HUSKY_R54P1:    return &g_mapped_husky_r54p1;
-    case KO_PROFILE_GS201_R47P0:    return &g_mapped_gs201_r47p0;
-    case KO_PROFILE_GS101_R47P0_JM: return &g_mapped_gs101_r47p0_jm;
-    case KO_PROFILE_R44P1:
-    default:                        return &g_mapped_r44p1;
+    for (size_t i = 0; i < g_mapped_ko_count; ++i) {
+        if (g_mapped_kos[i].profile_id == profile_id) {
+            return &g_mapped_kos[i].image;
+        }
     }
+    return g_mapped_ko_count > 0 ? &g_mapped_kos[0].image : NULL;
 }
 
 bool lifted_ko_is_image_mapped(const char *ko_profile, size_t *out_rodata_size) {

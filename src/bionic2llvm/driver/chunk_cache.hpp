@@ -14,11 +14,12 @@ struct ChunkCacheConfig {
 
 // Manages content-addressed compiled chunk objects (<cache_dir>/<sha256>.o).
 // Keys mix the cache version tag, active binary identity (GNU Build-ID or
-// /proc/self/exe digest), active plugin name, target CPU microarchitecture,
-// codegen fingerprint, leaf-safe symbol digest, and exact .ll bytes.
+// /proc/self/exe digest + dynamically linked libLLVM Build-ID), active plugin
+// name, backend mode, target triple/CPU microarchitecture, codegen fingerprint,
+// leaf-safe symbol digest, and exact .ll bytes.
 class ChunkCache {
 public:
-    static constexpr const char* kVersionTag = "mali_bionic_chunk_cache_v48_1";
+    static constexpr const char* kVersionTag = "mali_bionic_chunk_cache_v56c_1";
 
     explicit ChunkCache(ChunkCacheConfig cfg);
 
@@ -28,9 +29,14 @@ public:
     // Ensures the cache directory exists on disk.
     bool prepare() const;
 
-    // Returns a stable hex fingerprint of the current executable (ELF GNU Build-ID
-    // when available, falling back to SHA-256 of /proc/self/exe).
+    // Returns a stable hex fingerprint of the current executable plus any
+    // dynamically linked libLLVM shared library (ELF GNU Build-ID when
+    // available, falling back to SHA-256 of the binary).
     static const std::string& selfBinaryFingerprint();
+
+    // Returns the active default target triple + CPU microarchitecture key
+    // (e.g. "x86_64-pc-linux-gnu/x86-64-v3").
+    static std::string defaultTargetArchId();
 
     // Computes the deterministic 64-hex-char SHA-256 cache key for an IR chunk.
     // Fails closed by returning an empty string if ll_path cannot be opened or read.
@@ -38,8 +44,9 @@ public:
                                   uint64_t codegen_fingerprint,
                                   const std::string& leaf_safe_hash,
                                   const std::string& plugin_name = "default",
-                                  const std::string& cpu_arch = "x86-64-v3",
-                                  const std::string& binary_id = selfBinaryFingerprint());
+                                  const std::string& cpu_arch = defaultTargetArchId(),
+                                  const std::string& binary_id = selfBinaryFingerprint(),
+                                  const std::string& backend_mode = "default");
 
     // Parses a cross-chunk leaf-safe symbol list and computes its SHA-256 digest.
     static bool loadLeafSafeFile(const std::string& path,

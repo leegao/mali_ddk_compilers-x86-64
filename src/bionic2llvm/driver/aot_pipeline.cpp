@@ -283,9 +283,13 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         std::string chunkOpt = llPath + ".opt.ll";
         std::string chunkObj = llPath + ".o";
         std::string cacheFinalObj;
+        const std::string target_triple = cli.target_triple.empty() ? default_host_triple() : cli.target_triple;
+        const std::string target_cpu = cli.cpu_arch.empty() ? LoweringOptions{}.cpu_arch : cli.cpu_arch;
+        const std::string cache_arch_id = target_triple + "/" + target_cpu;
         if (cache.enabled()) {
             std::string key = ChunkCache::computeKey(
-                llPath, codegen_fp, leafSafeHash, cli.plugin_name);
+                llPath, codegen_fp, leafSafeHash, cli.plugin_name,
+                cache_arch_id, ChunkCache::selfBinaryFingerprint(), cli.backend_mode);
             if (key.empty()) {
                 emitDiagf(diag, DiagLevel::Error, "LLVM Backend", "failed to hash chunk IR %s", llPath.c_str());
                 rc = 1;
@@ -321,6 +325,8 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
             auto lower_plugin = resolveLifterPlugin(cli.plugin_name, cli.backend_mode);
             LoweringOptions opts;
             opts.mode = LoweringMode::UserspaceBionicSo;
+            opts.target_triple = target_triple;
+            opts.cpu_arch = target_cpu;
             opts.emit_llvm = false;
             opts.run_o2 = true;
             if (keep_ll) opts.dump_opt_ll_path = chunkOpt;
@@ -387,6 +393,8 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
     if (!cli.seed_file.empty()) cfg.seed_file = cli.seed_file;
     if (!cli.bootstrap_seeds_file.empty()) cfg.bootstrap_seeds_file = cli.bootstrap_seeds_file;
     if (!cli.out_obj_name.empty()) cfg.out_obj_name = cli.out_obj_name;
+    if (!cli.prefix_override.empty()) cfg.prefix = cli.prefix_override;
+    if (cli.emit_debug_info_override >= 0) cfg.emit_debug_info = (cli.emit_debug_info_override != 0);
 
     std::unique_ptr<AArch64LifterPlugin> active_plugin;
     if (!is_libcpp) {
@@ -539,13 +547,16 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         }
 
         const LifterConfig env_cfg = LifterConfig::fromEnvironment();
-        bool instrumentCalls = env_cfg.instrument_calls;
+        bool instrumentCalls = (cli.instrument_calls_override >= 0)
+                                   ? (cli.instrument_calls_override != 0)
+                                   : env_cfg.instrument_calls;
+        cfg.instrument_calls = instrumentCalls;
         const bool emitLlOnly = cli.emit_ll_only || cli.emit_bc_only;
         const bool emitBcOnly = cli.emit_bc_only;
         const bool verifyJtables = cli.verify_jtables;
         const size_t jobs = (cli.jobs > 0) ? cli.jobs : env_cfg.jobs;
         const bool keep_ll = env_cfg.keep_ll;
-        size_t chunk_mb = env_cfg.chunk_mb;
+        size_t chunk_mb = (cli.chunk_size_mb > 0) ? cli.chunk_size_mb : env_cfg.chunk_mb;
         size_t chunk_limit_bytes = chunk_mb * 1024ULL * 1024ULL;
         std::string objPath = outDir + "/" + (!cfg.out_obj_name.empty() ? cfg.out_obj_name : (cfg.output_prefix + (is_libcpp ? "_libcpp_lifted.o" : "_lifted.o")));
 

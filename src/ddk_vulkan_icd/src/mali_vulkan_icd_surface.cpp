@@ -1272,6 +1272,9 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
 std::once_flag g_auto_bootstrap_once;
 void ensureLiftedGuestAutoBootstrapped() {
     const auto rcfg_auto = mali_bionic::RuntimeConfig::fromEnvironment();
+    if (rcfg_auto.vulkan_icd_auto_bootstrap_override == 0) {
+        return;
+    }
 #if !(defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT)
     if (!rcfg_auto.vulkan_icd_auto_bootstrap) {
         return;
@@ -1280,6 +1283,13 @@ void ensureLiftedGuestAutoBootstrapped() {
     std::call_once(g_auto_bootstrap_once, [&rcfg_auto]() {
         if (g_lifted_dispatch != nullptr) return;
         const char *ddk_path = rcfg_auto.vulkan_icd_ddk_so.empty() ? nullptr : rcfg_auto.vulkan_icd_ddk_so.c_str();
+        if (!ddk_path || !ddk_path[0]) {
+#ifdef MALI_VULKAN_ICD_DDK_SO_DEFAULT
+            if (MALI_VULKAN_ICD_DDK_SO_DEFAULT[0] != '\0' && ::access(MALI_VULKAN_ICD_DDK_SO_DEFAULT, R_OK) == 0) {
+                ddk_path = MALI_VULKAN_ICD_DDK_SO_DEFAULT;
+            }
+#endif
+        }
         if (!ddk_path || !ddk_path[0]) {
             ddk_path = "ddk/libGLES_mali.so";
         }

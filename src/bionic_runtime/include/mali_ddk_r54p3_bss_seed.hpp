@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
+#include <string>
+
+#include "elf64_image.hpp"
 
 namespace mali_bionic {
 
@@ -46,6 +50,11 @@ struct MaliR54p3BssOffsets {
     uint64_t bss_ddebug_a_off = 0x0314d1c8ULL;
     uint64_t bss_ddebug_b_off = 0x0314d1f0ULL;
     uint64_t bss_gpu_entry_b_off = 0x0314d9d0ULL;
+    // Canonical Google r54p3 libGLES_mali.so GNU Build-ID. When non-empty and
+    // img_base holds a mapped ELF image, seedR54p3StaticBss refuses to write
+    // hardcoded r54p3 offsets into a different DDK binary.
+    const char *expected_gnu_build_id = "6eda07814fe7df7d150afbc006c04e36d2528c21";
+    bool require_elf_build_id = false;
 };
 
 /** Parses `PRODUCT_ID` (prop_id == 1, 4 bytes) from a kbase GET_GPUPROPS TLV buffer. */
@@ -87,6 +96,22 @@ inline bool seedR54p3StaticBss(uint8_t *img_base,
                                const MaliR54p3BssOffsets &off = MaliR54p3BssOffsets{}) {
     if (!img_base || img_sz < off.min_image_size || img_sz < 0x10000ULL) {
         return false;
+    }
+
+    const bool has_elf_magic = (img_sz >= 4U && std::memcmp(img_base, "\x7f""ELF", 4U) == 0);
+    if (off.expected_gnu_build_id && off.expected_gnu_build_id[0] != '\0' &&
+        (has_elf_magic || off.require_elf_build_id)) {
+        std::string actual_build_id;
+        const bool ok_id = has_elf_magic &&
+                           mali_bionic::elf::readGnuBuildIdFromMemory(
+                               std::span<const uint8_t>(img_base, img_sz), actual_build_id);
+        if (!ok_id || actual_build_id != off.expected_gnu_build_id) {
+            std::fprintf(stderr,
+                         "[mali_bss_seed] Refusing to seed r54p3 BSS offsets: guest ELF Build-ID '%s' != expected '%s'\n",
+                         ok_id ? actual_build_id.c_str() : "<missing>",
+                         off.expected_gnu_build_id);
+            return false;
+        }
     }
 
     uint8_t *bss_scratch = img_base + img_sz - 0x10000ULL;

@@ -1,5 +1,5 @@
-// Unit tests for ChunkCache (SHA-256 determinism, fingerprint/binary/plugin/CPU sensitivity,
-// fail-closed unreadable file handling, hit/miss, TTL mtime refresh).
+// Unit tests for ChunkCache (SHA-256 determinism, fingerprint/binary/plugin/backend/CPU
+// sensitivity, libLLVM fingerprint presence, fail-closed unreadable file handling, hit/miss, TTL mtime refresh).
 #include "driver/chunk_cache.hpp"
 
 #include <cassert>
@@ -23,24 +23,36 @@ int main() {
         out << "; test IR chunk\ndefine void @f(ptr %c) { ret void }\n";
     }
 
+    // Self-binary fingerprint must include both executable ID and LLVM fingerprint.
+    const std::string& self_fp = ChunkCache::selfBinaryFingerprint();
+    assert(!self_fp.empty());
+    assert(self_fp.find("+llvm:") != std::string::npos);
+
+    // Default target arch ID must include triple and CPU arch separated by '/'.
+    const std::string arch_id = ChunkCache::defaultTargetArchId();
+    assert(arch_id.find('/') != std::string::npos);
+
     // Key determinism across repeated calls
     std::string k1 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a");
     std::string k2 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a");
     assert(k1.size() == 64);
     assert(k1 == k2);
-    assert(!ChunkCache::selfBinaryFingerprint().empty());
 
-    // Key changes when codegen fingerprint, leaf-safe hash, plugin, CPU, or binary ID changes
+    // Key changes when codegen fingerprint, leaf-safe hash, plugin, CPU, binary ID, or backend_mode changes
     std::string k3 = ChunkCache::computeKey(ll_file, 0x123456789abcdef1ULL, "leafhash_a");
     std::string k4 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_b");
     std::string k5 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "ddk_vulkan_icd");
-    std::string k6 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", "generic");
-    std::string k7 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", "x86-64-v3", "buildid:deadbeef");
+    std::string k6 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", "x86_64-pc-linux-gnu/generic");
+    std::string k7 = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "default", arch_id, "buildid:deadbeef+llvm:static-21");
+    std::string k_uapi = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "ddk_vulkan_icd", arch_id, self_fp, "uapi");
+    std::string k_direct = ChunkCache::computeKey(ll_file, 0x123456789abcdef0ULL, "leafhash_a", "ddk_vulkan_icd", arch_id, self_fp, "kbase_direct");
     assert(k1 != k3);
     assert(k1 != k4);
     assert(k1 != k5);
     assert(k1 != k6);
     assert(k1 != k7);
+    assert(k_uapi != k_direct);
+    assert(k5 != k_uapi);
 
     // Unreadable .ll file must fail closed (empty key, never hash 0 bytes)
     std::string missing_key = ChunkCache::computeKey(tmp_dir + "/does_not_exist.ll", 0x123456789abcdef0ULL, "leafhash_a");
@@ -96,6 +108,6 @@ int main() {
     rmdir(cache_dir.c_str());
     rmdir(tmp_dir.c_str());
 
-    std::printf("[PASS] test_chunk_cache (determinism, binary/plugin/CPU sensitivity, fail-closed missing file, TTL refresh)\n");
+    std::printf("[PASS] test_chunk_cache (determinism, binary+LLVM/plugin/backend/CPU sensitivity, fail-closed missing file, TTL refresh)\n");
     return 0;
 }

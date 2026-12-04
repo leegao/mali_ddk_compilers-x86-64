@@ -201,11 +201,11 @@ struct PassStats {
     int kbase_uapi_lowered = 0;
 };
 
-inline constexpr uint64_t HLE_MALLOC_MAGIC   = 0xF000FFF0ULL;
-inline constexpr uint64_t HLE_TLSDESC_MAGIC  = 0xF000FFF4ULL;
-inline constexpr uint64_t HLE_VK_FREE_MAGIC  = 0xF000FFF6ULL;
-inline constexpr uint64_t HLE_FREE_MAGIC     = 0xF000FFF8ULL;
-inline constexpr uint64_t HLE_VK_ALLOC_MAGIC = 0xF000FFFCULL;
+inline constexpr uint64_t HLE_MALLOC_MAGIC   = mali_bionic::mem::kHleMallocMagic;
+inline constexpr uint64_t HLE_TLSDESC_MAGIC  = mali_bionic::mem::kHleTlsdescMagic;
+inline constexpr uint64_t HLE_VK_FREE_MAGIC  = mali_bionic::mem::kHleVkFreeMagic;
+inline constexpr uint64_t HLE_FREE_MAGIC     = mali_bionic::mem::kHleFreeMagic;
+inline constexpr uint64_t HLE_VK_ALLOC_MAGIC = mali_bionic::mem::kHleVkAllocMagic;
 
 inline bool isHotInlinePltSym(const std::string &sym) {
     return sym == "memcpy" || sym == "__memcpy_chk" ||

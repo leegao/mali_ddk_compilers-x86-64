@@ -1,6 +1,6 @@
 #include "lowering/bionic_llvm_passes.hpp"
 #include "lifting/lifter_plugin.hpp"
-#include "../../mali_kbase_abi/aot_cpu_state.h"
+#include "aot_cpu_state.h"
 #include "lowering/aarch64_opt_passes.hpp"
 #include "driver/diagnostic_sink.hpp"
 
