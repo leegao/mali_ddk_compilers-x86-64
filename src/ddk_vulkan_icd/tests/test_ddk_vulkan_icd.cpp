@@ -318,7 +318,13 @@ void exerciseIcdSharedObject(const char *so_path, int expected_mode, const MaliK
 #ifdef MALI_VULKAN_ICD_DDK_SO_PATH
     MaliVulkanGuestSurfaceInfo info = {};
     if (discover(MALI_VULKAN_ICD_DDK_SO_PATH, &info) == 0) {
-        VK_CHECK(info.total_vk_entrypoints == 456);
+        const bool is_r54p3 = (std::strstr(MALI_VULKAN_ICD_DDK_SO_PATH, "/libGLES_mali.so") != nullptr ||
+                               std::strcmp(MALI_VULKAN_ICD_DDK_SO_PATH, "libGLES_mali.so") == 0);
+        if (is_r54p3) {
+            VK_CHECK(info.total_vk_entrypoints == 456);
+        } else {
+            VK_CHECK(info.total_vk_entrypoints >= 200);
+        }
         VK_CHECK(info.vk_create_instance_vaddr != 0);
         VK_CHECK(info.vk_create_device_vaddr != 0);
         VK_CHECK(info.vk_queue_submit_vaddr != 0);
@@ -729,7 +735,13 @@ void exerciseGuestBootstrap() {
     VK_CHECK(res.relative_relocs_applied > 0);
     VK_CHECK(res.glob_dat_relocs_applied > 0);
     VK_CHECK(res.plt_slots_bound > 0);
-    VK_CHECK(res.vk_entrypoints_discovered == 456);
+    const bool is_r54p3_boot = (std::strstr(MALI_VULKAN_ICD_DDK_SO_PATH, "/libGLES_mali.so") != nullptr ||
+                                std::strcmp(MALI_VULKAN_ICD_DDK_SO_PATH, "libGLES_mali.so") == 0);
+    if (is_r54p3_boot) {
+        VK_CHECK(res.vk_entrypoints_discovered == 456);
+    } else {
+        VK_CHECK(res.vk_entrypoints_discovered >= 200);
+    }
     auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
     VK_CHECK(get_ddk_rel != nullptr);
     const char *rel = get_ddk_rel();

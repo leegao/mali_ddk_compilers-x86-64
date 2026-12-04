@@ -142,6 +142,7 @@ enable_testing()
 
 if(LLVM21_LINK_LIBS)
     add_subdirectory(src/common)
+add_subdirectory(src/ddk_metadata)
     add_subdirectory(src/bionic2llvm)
 
     find_library(ZLIB_LIB NAMES z libz.so.1)
@@ -357,7 +358,7 @@ if(LLVM21_LINK_LIBS)
         set(_LIFT_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_compiler/profiles/bootstrap_seeds_google_r54p3.txt" --seed-file "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
         set(_LIFT_DEPS bionic2llvm "${CMAKE_CURRENT_SOURCE_DIR}/aot_seeds.txt")
         if(MALI_ORACLE_FULL_CLOSURE)
-            set(_LIFT_CLOSURE_ARGS --closure-mode full)
+            set(_LIFT_CLOSURE_ARGS --closure-mode full --plugin=ddk_compiler)
             set(_LIFT_DEPS bionic2llvm)
         endif()
         set(_LIFT_OPT_ARGS)
@@ -374,7 +375,7 @@ if(LLVM21_LINK_LIBS)
                 ${_LIFT_CLOSURE_ARGS}
                 ${_LIFT_OPT_ARGS}
                 --hook-Vulkan-calls --emit-ll-only
-            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
+            COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${AOT_GEN_DIR}/aot_ll_manifest.txt" "${LIFTED_OBJ}" --plugin=ddk_compiler -j ${MALI_AOT_COMPILE_JOBS}
             DEPENDS ${_LIFT_DEPS}
             COMMENT "Lifting r54p3 cmpbe closure from ${MALI_DDK_SO} via bionic2llvm (optimized=${MALI_ORACLE_OPTIMIZED}, full_closure=${MALI_ORACLE_FULL_CLOSURE})"
         )
@@ -469,7 +470,6 @@ if(LLVM21_LINK_LIBS)
         src/ddk_compiler/mali_compiler_runtime_core.cpp
         src/ddk_compiler/mali_aot_runtime.cpp
         src/ddk_compiler/mali_legacy_icd_handles.cpp
-        src/ddk_compiler/mali_compiler_kbase_stubs.cpp
         src/ddk_compiler/mali_compiler_jit_runtime.cpp
         src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
         src/ddk_compiler/generated/mali_plt_thunks_autogen.cpp
@@ -483,7 +483,7 @@ if(LLVM21_LINK_LIBS)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bionic_runtime/include"
         "${VULKAN_INCLUDE_DIR}"
     )
-    target_link_libraries(ddk_compiler_runtime_common PUBLIC mali_bionic_runtime)
+    target_link_libraries(ddk_compiler_runtime_common PUBLIC mali_bionic_runtime mali_ddk_metadata)
 
     # Unified DDK compiler oracle builder used by google_r54p3 AND all 10 multi-DDK targets.
     # Resolves guest .so from: -DMALI_<TAG>_SO=..., -D<SO_ENV_VAR>=... (with deprecation hint),
@@ -545,7 +545,7 @@ if(LLVM21_LINK_LIBS)
             set(_LIFTED_OBJ "${_GEN_DIR}/r54p3_lifted.o")
             set(_DEPS bionic2llvm "${_SO_PATH}")
             if(MALI_ORACLE_FULL_CLOSURE)
-                set(_CLOSURE_ARGS --closure-mode full)
+                set(_CLOSURE_ARGS --closure-mode full --plugin=ddk_compiler)
             else()
                 set(_CLOSURE_ARGS --closure-mode minimal --closure-depth 2 --cmpbe-only --bootstrap-seeds "${_SEED_BASE}/bootstrap_seeds_${DDK_TAG}.txt")
                 if(EXISTS "${_AOT_SEED_PATH}")
@@ -568,7 +568,7 @@ if(LLVM21_LINK_LIBS)
                     ${_CLOSURE_ARGS}
                     ${_VARIANT_OPT_ARGS}
                     --hook-Vulkan-calls --emit-ll-only
-                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
+                COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" --plugin=ddk_compiler -j ${MALI_AOT_COMPILE_JOBS}
                 DEPENDS ${_DEPS}
                 COMMENT "Lifting ${DDK_TAG} ${_ARCH_LABEL}cmpbe closure from ${_SO_PATH} via bionic2llvm (optimized=${MALI_ORACLE_OPTIMIZED}, full_closure=${MALI_ORACLE_FULL_CLOSURE})"
             )
@@ -586,6 +586,8 @@ if(LLVM21_LINK_LIBS)
             "${_MAIN_SRC}"
             src/ddk_compiler/ddk_oracle_main.cpp
             "${PROFILE_SRC}"
+            src/ddk_compiler/pass_hook_policy.cpp
+            src/ddk_compiler/lir_guest_inspector.cpp
             src/ddk_compiler/r54p3_pass_hooks.cpp
             src/ddk_compiler/mali_plt_dispatch.cpp
             src/ddk_compiler/host_dispatcher.cpp
@@ -756,3 +758,8 @@ install(TARGETS mali_r55p0_pass_runner DESTINATION bin)
 #   ddk_vulkan_icd (dual-mode UAPI + KBASE_EMU_DIRECT + minimal CSF test stub),
 #   and testing/lifting_conformance (qemu-aarch64-static vs bionic2llvm diff harness).
 add_subdirectory(src)
+
+# Hygiene gate (Wave v58-A): assert tracked generated files match scripts/regenerate_all.sh.
+add_test(NAME test_hygiene_generated_no_drift
+    COMMAND env -u BASH_ENV bash "${CMAKE_SOURCE_DIR}/scripts/regenerate_all.sh" --check
+)

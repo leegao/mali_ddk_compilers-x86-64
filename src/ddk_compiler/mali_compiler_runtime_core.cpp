@@ -1,6 +1,11 @@
 #include "runtime_config.hpp"
 #include "mali_icd_internal.hpp"
 #include "mali_bionic_runtime_abi.h"
+#include "mali_kbase_backend_abi.h"
+#include "bionic_stat_abi.hpp"
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -10,12 +15,12 @@
 uint32_t g_icd_csf_jobs_executed = 0;
 int g_icd_kbase_ioctl_calls = 0;
 HostVkAllocatorTable g_host_vk_allocators;
-volatile sig_atomic_t g_mali_ia_sigsegv_guard = 0;
+thread_local volatile sig_atomic_t g_mali_ia_sigsegv_guard = 0;
 
 bool mali_icd_log_enabled() {
     static int cached = -1;
     if (cached < 0) {
-        const char* env = mali_bionic::RuntimeConfig::fromEnvironment().icd_log ? "1" : nullptr;
+        const char* env = mali_bionic::RuntimeConfig::cached().icd_log ? "1" : nullptr;
         cached = (env && env[0] && env[0] != '0') ? 1 : 0;
     }
     return cached != 0;
@@ -122,4 +127,179 @@ const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks*
     s_upstream_copies.push_back(std::move(ucopy));
     s_wrapper_allocs.push_back(std::move(wrap));
     return ret;
+}
+
+// Unified /dev/mali0 and DMA-BUF syscall shims routed through MaliKbaseBackendOps
+// (falling back to the weak mali_kbase_emu_*_direct symbols for standalone compiler oracles).
+namespace {
+
+int compilerDefaultOpen(const char* path, int flags, unsigned int /*mode*/) {
+    return mali_kbase_emu_open_direct(path, flags);
+}
+int compilerDefaultClose(int fd) { return mali_kbase_emu_close_direct(fd); }
+int compilerDefaultIoctl(int fd, unsigned long req, void* arg) {
+    return mali_kbase_emu_ioctl_direct(fd, req, arg);
+}
+void* compilerDefaultMmap(void* addr, size_t len, int prot, int flags, int fd, int64_t off) {
+    return mali_kbase_emu_mmap_direct(addr, len, prot, flags, fd, static_cast<off_t>(off));
+}
+int compilerDefaultMunmap(void* addr, size_t len) { return mali_kbase_emu_munmap_direct(addr, len); }
+int compilerDefaultPoll(void* fds, unsigned long nfds, int timeout_ms) {
+    return mali_kbase_emu_poll_direct(fds, nfds, timeout_ms);
+}
+int64_t compilerDefaultRead(int fd, void* buf, size_t count) {
+    return mali_kbase_emu_read_direct(fd, buf, count);
+}
+uint64_t compilerDefaultDmabufCreate(void) { return 0xD1A80F01ULL; }
+int compilerDefaultDmabufAlloc(uint64_t /*allocator*/, const char* /*heap*/, size_t len,
+                               unsigned int /*fd_flags*/, uint64_t /*heap_flags*/) {
+    size_t sz = len ? len : 4096U;
+    int fd = memfd_create("mali_dmabuf_heap", MFD_CLOEXEC);
+    if (fd < 0) return -1;
+    if (ftruncate(fd, static_cast<off_t>(sz)) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+const MaliKbaseBackendOps kCompilerDefaultKbaseOps = {
+    MALI_KBASE_BACKEND_ABI_VERSION,
+    "compiler-kbase-default",
+    compilerDefaultOpen,
+    compilerDefaultClose,
+    compilerDefaultIoctl,
+    compilerDefaultMmap,
+    compilerDefaultMunmap,
+    compilerDefaultPoll,
+    compilerDefaultRead,
+    compilerDefaultDmabufCreate,
+    compilerDefaultDmabufAlloc,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+};
+
+const MaliKbaseBackendOps* activeCompilerKbaseOps() {
+    if (const MaliKbaseBackendOps* registered = mali_bionic_get_kbase_backend_ops()) {
+        return registered;
+    }
+    return &kCompilerDefaultKbaseOps;
+}
+
+} // namespace
+
+extern "C" uint64_t bionic_mali_open_stub(uint64_t path_addr, uint64_t flags) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int fd = ops->open_mali
+        ? ops->open_mali(reinterpret_cast<const char*>(path_addr), static_cast<int>(flags), 0)
+        : -1;
+    return (fd >= 0) ? static_cast<uint64_t>(fd) : static_cast<uint64_t>(-1LL);
+}
+
+extern "C" uint64_t bionic_mali_close_stub(uint64_t fd) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int rc = ops->close_mali ? ops->close_mali(static_cast<int>(fd)) : -1;
+    return static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+extern "C" uint64_t bionic_mali_kbase_ioctl_stub(uint64_t fd, uint64_t cmd, uint64_t arg_addr) {
+    g_icd_kbase_ioctl_calls++;
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int rc = ops->ioctl_mali
+        ? ops->ioctl_mali(static_cast<int>(fd), static_cast<unsigned long>(cmd), reinterpret_cast<void*>(arg_addr))
+        : -1;
+    return (rc == 0) ? 0ULL : static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+extern "C" uint64_t bionic_mali_mmap_stub(uint64_t addr, uint64_t length, uint64_t prot,
+                                          uint64_t flags, uint64_t fd, uint64_t offset) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    void* p = ops->mmap_mali
+        ? ops->mmap_mali(reinterpret_cast<void*>(addr), static_cast<size_t>(length),
+                         static_cast<int>(prot), static_cast<int>(flags),
+                         static_cast<int>(fd), static_cast<int64_t>(offset))
+        : MAP_FAILED;
+    return reinterpret_cast<uint64_t>(p);
+}
+
+extern "C" uint64_t bionic_mali_munmap_stub(uint64_t addr, uint64_t length) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int rc = ops->munmap_mali
+        ? ops->munmap_mali(reinterpret_cast<void*>(addr), static_cast<size_t>(length))
+        : -1;
+    return static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+extern "C" uint64_t bionic_mali_read_stub(uint64_t fd, uint64_t buf_addr, uint64_t count) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int64_t rc = ops->read_mali
+        ? ops->read_mali(static_cast<int>(fd), reinterpret_cast<void*>(buf_addr), static_cast<size_t>(count))
+        : -1;
+    return static_cast<uint64_t>(rc);
+}
+
+extern "C" uint64_t bionic_mali_poll_stub(uint64_t fds_addr, uint64_t nfds, uint64_t timeout) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int rc = ops->poll_mali
+        ? ops->poll_mali(reinterpret_cast<void*>(fds_addr), static_cast<unsigned long>(nfds), static_cast<int>(timeout))
+        : -1;
+    return static_cast<uint64_t>(static_cast<int64_t>(rc));
+}
+
+extern "C" uint64_t bionic_mali_fstat_stub(uint64_t fd, uint64_t buf_addr) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    if (ops->fstat_mali) {
+        int rc = ops->fstat_mali(static_cast<int>(fd), reinterpret_cast<void*>(buf_addr));
+        return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
+    }
+    struct stat st{};
+    int rc = mali_kbase_emu_fstat_direct(static_cast<int>(fd), &st);
+    if (rc == 0 && buf_addr) {
+        mali_bionic::writeAarch64BionicStat(reinterpret_cast<void*>(buf_addr), st);
+    }
+    return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
+}
+
+extern "C" uint64_t bionic_mali_stat_stub(uint64_t path_addr, uint64_t buf_addr) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    if (ops->stat_mali) {
+        int rc = ops->stat_mali(reinterpret_cast<const char*>(path_addr), reinterpret_cast<void*>(buf_addr));
+        return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
+    }
+    struct stat st{};
+    int rc = mali_kbase_emu_stat_direct(reinterpret_cast<const char*>(path_addr), &st);
+    if (rc == 0 && buf_addr) {
+        mali_bionic::writeAarch64BionicStat(reinterpret_cast<void*>(buf_addr), st);
+    }
+    return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
+}
+
+extern "C" uint64_t bionic_mali_access_stub(uint64_t path_addr, uint64_t mode) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int rc = ops->access_mali
+        ? ops->access_mali(reinterpret_cast<const char*>(path_addr), static_cast<int>(mode))
+        : mali_kbase_emu_access_direct(reinterpret_cast<const char*>(path_addr), static_cast<int>(mode));
+    return (rc == 0) ? 0ULL : static_cast<uint64_t>(-1LL);
+}
+
+extern "C" uint64_t bionic_mali_create_dmabuf_heap_allocator_stub(void) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    return ops->dmabuf_create_allocator ? ops->dmabuf_create_allocator() : 0xD1A80F01ULL;
+}
+
+extern "C" uint64_t bionic_mali_dmabuf_heap_alloc2_stub(uint64_t alloc, uint64_t heap_name, uint64_t len,
+                                                        uint64_t heap_flags, uint64_t fd_flags) {
+    const MaliKbaseBackendOps* ops = activeCompilerKbaseOps();
+    int fd = ops->dmabuf_alloc
+        ? ops->dmabuf_alloc(alloc, reinterpret_cast<const char*>(heap_name), static_cast<size_t>(len),
+                            static_cast<unsigned int>(fd_flags), heap_flags)
+        : compilerDefaultDmabufAlloc(alloc, reinterpret_cast<const char*>(heap_name), static_cast<size_t>(len),
+                                     static_cast<unsigned int>(fd_flags), heap_flags);
+    return (fd >= 0) ? static_cast<uint64_t>(fd) : static_cast<uint64_t>(-1LL);
 }

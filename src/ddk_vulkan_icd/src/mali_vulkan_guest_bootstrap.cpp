@@ -19,10 +19,7 @@
 #include "elf64_image.hpp"
 #if defined(MALI_VULKAN_ICD_HAS_TRACE) && MALI_VULKAN_ICD_HAS_TRACE
 #include "trace/trace_classifier.hpp"
-#if __has_include("generated/r54p3_debug_symbols.h")
-#include "generated/r54p3_debug_symbols.h"
-#define MALI_VK_ICD_HAS_R54P3_DEBUG_SYMS 1
-#endif
+#include "mali_r54p3_debug_symbols.h"
 #include "trace/trace_emitters.hpp"
 #include "trace/trace_model.hpp"
 #include "trace/trace_recorder.hpp"
@@ -30,16 +27,14 @@
 namespace {
 struct VulkanIcdProfilerSymbolRegistrar {
     VulkanIcdProfilerSymbolRegistrar() {
-        #if defined(MALI_VK_ICD_HAS_R54P3_DEBUG_SYMS)
-        mali_trace_set_debug_symbol_provider(
-            &r54p3_lookup_debug_symbol_by_va,
-            [](MaliTraceSymbolVisitorFn visitor, void* user) {
-                for (size_t i = 0; i < kR54p3DebugSymbolCount; ++i) {
-                    visitor(kR54p3DebugSymbols[i].rva, kR54p3DebugSymbols[i].name, user);
-                }
-            },
-            kR54p3DebugSymbolCount);
-#endif
+        if (mali_r54p3_debug_symbol_count() > 0) {
+            mali_trace_set_debug_symbol_provider(
+                &mali_r54p3_lookup_debug_symbol_by_va,
+                [](MaliTraceSymbolVisitorFn visitor, void* user) {
+                    mali_r54p3_visit_debug_symbols(visitor, user);
+                },
+                mali_r54p3_debug_symbol_count());
+        }
         aot_so_profiler_set_symbol_resolver(&mali_trace_lookup_debug_symbol);
     }
 };
@@ -140,7 +135,7 @@ std::unordered_set<uint64_t> g_unlifted_va_logged;
 std::string g_detected_ddk_release;
 
 bool pltTraceEnabled() {
-    return mali_bionic::RuntimeConfig::fromEnvironment().stub_trace;
+    return mali_bionic::RuntimeConfig::cached().stub_trace;
 }
 
 void vkJitDumpSeedsOnExit() {

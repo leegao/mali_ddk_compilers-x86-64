@@ -15,7 +15,7 @@
 #include "r54p3_pass_hooks.hpp"
 #include "trace/trace_recorder.hpp"
 #include "generated/mali_aot_forwarders_autogen.h"
-#include "generated/r54p3_debug_symbols.h"
+#include "mali_r54p3_debug_symbols.h"
 #include "trace/trace_classifier.hpp"
 #include "aot_so_profiler.hpp"
 
@@ -28,15 +28,15 @@
 namespace {
 struct R54p3ProfilerSymbolRegistrar {
     R54p3ProfilerSymbolRegistrar() {
-        aot_so_profiler_set_symbol_resolver(&r54p3_lookup_debug_symbol_by_va);
-        mali_trace_set_debug_symbol_provider(
-            &r54p3_lookup_debug_symbol_by_va,
-            [](MaliTraceSymbolVisitorFn visitor, void* user) {
-                for (size_t i = 0; i < kR54p3DebugSymbolCount; ++i) {
-                    visitor(kR54p3DebugSymbols[i].rva, kR54p3DebugSymbols[i].name, user);
-                }
-            },
-            kR54p3DebugSymbolCount);
+        aot_so_profiler_set_symbol_resolver(&mali_r54p3_lookup_debug_symbol_by_va);
+        if (mali_r54p3_debug_symbol_count() > 0) {
+            mali_trace_set_debug_symbol_provider(
+                &mali_r54p3_lookup_debug_symbol_by_va,
+                [](MaliTraceSymbolVisitorFn visitor, void* user) {
+                    mali_r54p3_visit_debug_symbols(visitor, user);
+                },
+                mali_r54p3_debug_symbol_count());
+        }
     }
 };
 static R54p3ProfilerSymbolRegistrar g_r54p3_profiler_symbol_registrar;

@@ -271,7 +271,6 @@ public:
     llvm::Type* llvm_type(TypeKind t) const;
     llvm::Value* resolve_llvm_value(const Value& v);
     static std::string format_insts(std::initializer_list<const llvm::Value*> vals);
-    void emit_raw(std::string text, OpTag tag = OpTag::RawIR);
     void emit_inst(Instruction inst);
     void emit_guest_marker(uint64_t pc, uint32_t word);
     Value binop(const char* op, TypeKind t, const Value& a, const Value& b, const char* prefix = "t");
@@ -336,14 +335,7 @@ public:
     void CreateTailCallRet(const std::string& callee_name, TailCallKind tck, OpTag tag = OpTag::Return, uint64_t target_pc = 0);
     void CreateDirectCall(const std::string& callee_name, uint64_t pc, uint64_t target_pc);
     void CreateIndirectCall(const Value& target, uint64_t pc);
-    void CreateIndirectJump(const Value& target, uint64_t pc);
     void CreateUdfTrap(uint64_t pc);
-    void CreateSvcTrap(uint32_t imm, uint64_t pc);
-    void CreateBrkTrap(uint32_t imm, uint64_t pc);
-    void CreateMemBarrier(uint32_t op2, uint64_t pc);
-    void CreateDcZva(const Value& addr, uint64_t pc);
-    void CreateSysRegRead(int rt, uint32_t key, uint64_t pc);
-    void CreateSysRegWrite(const Value& val, uint32_t key, uint64_t pc);
     Value read_arch_reg(int reg, TypeKind t = TypeKind::Int64);
     void write_arch_reg(int reg, const Value& v, OpTag tag = OpTag::CpuRegWrite, std::string prefix = "", int cmp_kind = 0, unsigned cmp_sf = 1, Value cmp_lhs = {}, Value cmp_rhs = {}, std::string cmp_res = "");
     void write_cpu_field_i64(int byte_offset, const Value& v);

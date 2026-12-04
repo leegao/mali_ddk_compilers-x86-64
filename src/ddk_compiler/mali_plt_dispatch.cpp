@@ -462,6 +462,11 @@ void mali_init_plt_tables() {
             "__system_property_read_callback", "__android_log_print", "__android_log_write",
             "_ZNSt3__113__hash_memoryEPKvm",
             "_ZN7android8hardware11hidl_stringC1EPKc",
+            "_ZN7android8hardware11hidl_stringC1Ev",
+            "_ZN7android8hardware11hidl_stringC1ERKS1_",
+            "_ZN7android8hardware11hidl_stringaSERKS1_",
+            "_ZN7android8hardware11hidl_stringC1ERKNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEE",
+            "_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv",
         };
         for (const char* sym : kUnifiedRuntimeSyms) {
             if (auto fn = ::mali_bionic::lookupUnifiedLibcStub(sym)) {

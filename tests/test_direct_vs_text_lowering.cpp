@@ -13,6 +13,7 @@
 
 #include <llvm-c/Core.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Verifier.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/Target.h>
 
@@ -249,9 +250,66 @@ void testRetainedLlvmModuleZeroParseFastPath() {
                 static_cast<unsigned long long>(after), obj_direct.size());
 }
 
+
+void testNativeLlvmEmittersKeepCompleteModule() {
+    using namespace mali_bionic;
+    using namespace mali_bionic::lifter;
+
+    Module mod("v57_native_emitters", "x86_64-pc-linux-gnu");
+    mod.emit_debug_info = false;
+    auto* fn = mod.create_function("v57_test_all_6", 0ULL, 16ULL);
+    auto* entry = fn->create_block("entry", 0ULL);
+    auto* case0 = fn->create_block("case0", 4ULL);
+    auto* case1 = fn->create_block("case1", 8ULL);
+    auto* merge = fn->create_block("merge", 12ULL);
+
+    IRBuilder b(fn, entry);
+    Value cpu = Value::cpu_ptr();
+    Value x0_ptr = b.CreateGEP_i8(cpu, 0, "x0p");
+    Value x0 = b.CreateLoad(TypeKind::Int64, x0_ptr, 8, OpTag::RawIR, "x0");
+    Value f0 = b.bitcast(x0, TypeKind::Double);
+    Value fneg_v = b.CreateFNeg(TypeKind::Double, f0, "fneg");
+    Value fcmp_v = b.fcmp("olt", TypeKind::Double, fneg_v, f0, "fcmp");
+    Value v_ptr = b.CreateGEP_i8(cpu, 512, "vp");
+    Value v0 = b.CreateLoad(TypeKind::Vec2xI64, v_ptr, 16, OpTag::RawIR, "v0");
+    Value lane = b.CreateExtractElementDyn(TypeKind::Vec2xI64, TypeKind::Int64, v0, Value::imm_i32(1), "lane");
+    (void)fcmp_v;
+    b.CreateSwitch(x0, "case1", {{0ULL, "case0"}});
+
+    b.set_insert_point(case0);
+    b.CreateBr("merge", 12ULL);
+
+    b.set_insert_point(case1);
+    Value fn_ptr = b.CreateIntToPtr(lane, "fp");
+    b.CreateVoidCallPtr(fn_ptr, {cpu});
+    b.CreateBr("merge", 12ULL);
+
+    b.set_insert_point(merge);
+    Value phi_v = b.CreatePhi(TypeKind::Int64, {{Value::imm_u64(1), "case0"}, {Value::imm_u64(2), "case1"}}, "phi");
+    b.CreateStore(phi_v, x0_ptr, 8);
+    b.CreateRetVoid();
+
+    H5_CHECK(mod.has_complete_llvm_module());
+    H5_CHECK(!llvm::verifyModule(mod.raw_module()));
+
+    const auto tmp = std::filesystem::temp_directory_path() / "bionic2llvm_v57_native_emitters";
+    std::filesystem::create_directories(tmp);
+    const auto out_o = tmp / "native6.o";
+    LifterConfig cfg;
+    cfg.emit_debug_info = false;
+    LiftingSession session(cfg, nullptr, nullDiagnosticSink());
+    const uint64_t before = LiftingSession::directModuleLoweringsCount();
+    H5_CHECK(session.lowerInMemoryModule(mod, out_o.c_str(), false, true, nullptr, true) == 0);
+    H5_CHECK(LiftingSession::directModuleLoweringsCount() == before + 1);
+    H5_CHECK(readFileBytes(out_o).size() > 64);
+    std::filesystem::remove_all(tmp);
+    std::printf("[PASS] testNativeLlvmEmittersKeepCompleteModule (FNeg, FCmp, ExtractElementDyn, Switch, CallPtr, Phi -> direct llvm::Module)\n");
+}
+
 int main() {
     testGuestStackAlignmentNewPM();
     testDirectVsTextLoweringEquivalence();
     testRetainedLlvmModuleZeroParseFastPath();
+    testNativeLlvmEmittersKeepCompleteModule();
     return 0;
 }

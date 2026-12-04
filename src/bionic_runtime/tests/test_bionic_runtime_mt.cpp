@@ -26,6 +26,8 @@
 #include "mali_bionic_runtime_abi.h"
 #include "mali_kbase_backend_abi.h"
 #include "aot_debug_line.hpp"
+#include "mali_r54p3_debug_symbols.h"
+#include "runtime_config.hpp"
 
 namespace {
 
@@ -790,6 +792,33 @@ static void test_v56c_bss_seed_build_id_guard() {
     std::printf("[PASS] test_v56c_bss_seed_build_id_guard (mismatch rejected, matching ELF Build-ID seeded)\n");
 }
 
+
+static void test_v57_runtime_config_cached_and_metadata_abi() {
+    // Verify RuntimeConfig::cached() reflects reloadForTests() when env changes.
+    setenv("MALI_BIONIC_STUB_TRACE", "0", 1);
+    const auto &c0 = mali_bionic::RuntimeConfig::reloadForTests();
+    assert(!c0.stub_trace);
+    assert(&mali_bionic::RuntimeConfig::cached() == &c0);
+
+    setenv("MALI_BIONIC_STUB_TRACE", "1", 1);
+    // Cached snapshot must remain stable until explicit reloadForTests().
+    assert(!mali_bionic::RuntimeConfig::cached().stub_trace);
+    const auto &c1 = mali_bionic::RuntimeConfig::reloadForTests();
+    assert(c1.stub_trace);
+    unsetenv("MALI_BIONIC_STUB_TRACE");
+    mali_bionic::RuntimeConfig::reloadForTests();
+
+    // Verify compiled-once mali_ddk_metadata C ABI exposes the r54p3 debug symbol table.
+    const size_t sym_count = mali_r54p3_debug_symbol_count();
+    assert(sym_count > 60000);
+    size_t visited = 0;
+    mali_r54p3_visit_debug_symbols(
+        [](uint32_t, const char *, void *u) { ++(*static_cast<size_t *>(u)); },
+        &visited);
+    assert(visited == sym_count);
+    std::printf("[PASS] test_v57_runtime_config_cached_and_metadata_abi (syms=%zu)\n", sym_count);
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -860,5 +889,6 @@ int main() {
     test_v52_leb128_and_elf_build_id();
     test_v53_elf_noalloc_and_unified_plt_lookup();
     test_v56c_bss_seed_build_id_guard();
+    test_v57_runtime_config_cached_and_metadata_abi();
     return 0;
 }

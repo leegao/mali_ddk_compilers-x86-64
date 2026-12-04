@@ -2,6 +2,7 @@
 #include "guest_memory_map.h"
 #include "mali_kbase_backend_abi.h"
 #include "bionic_stub_dsl.hpp"
+#include "bionic_libcxx_string.hpp"
 #include "bionic_host_callbacks.hpp"
 
 #include <algorithm>
@@ -900,6 +901,54 @@ void stub_hidl_string_ctor(AOTCPUState *cpu) {
     }
 }
 
+void stub_hidl_string_default_ctor(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    if (dst) {
+        static const char kEmpty[] = "";
+        dst[0] = reinterpret_cast<uint64_t>(kEmpty);
+        dst[1] = 0ULL;
+    }
+}
+
+void stub_hidl_string_copy_ctor(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    const uint64_t *src = reinterpret_cast<const uint64_t *>(cpu->x[1]);
+    if (dst && src) {
+        dst[0] = src[0];
+        dst[1] = src[1] & 0xFFFFFFFFULL;
+    }
+}
+
+void stub_hidl_string_from_std_string(AOTCPUState *cpu) {
+    uint64_t *dst = reinterpret_cast<uint64_t *>(cpu->x[0]);
+    const auto *gs = reinterpret_cast<const mali_bionic::GuestLibcxxString *>(cpu->x[1]);
+    if (dst) {
+        if (gs) {
+            dst[0] = reinterpret_cast<uint64_t>(gs->c_str());
+            dst[1] = static_cast<uint64_t>(static_cast<uint32_t>(gs->size()));
+        } else {
+            static const char kEmpty[] = "";
+            dst[0] = reinterpret_cast<uint64_t>(kEmpty);
+            dst[1] = 0ULL;
+        }
+    }
+}
+
+void stub_hidl_string_to_std_string(AOTCPUState *cpu) {
+    auto *out = reinterpret_cast<mali_bionic::GuestLibcxxString *>(cpu->x[8]);
+    const uint64_t *hs = reinterpret_cast<const uint64_t *>(cpu->x[0]);
+    if (out) {
+        out->w0 = out->w1 = out->w2 = 0;
+        const char *ptr = (hs && hs[0]) ? reinterpret_cast<const char *>(hs[0]) : "";
+        size_t len = hs ? static_cast<size_t>(hs[1] & 0xFFFFFFFFULL) : 0U;
+        out->setFromSpan(ptr, len,
+                         [](size_t sz, size_t) -> uint64_t { return __mali_guest_malloc(sz); },
+                         [](uint64_t p) -> bool { return p != 0ULL; },
+                         &__mali_guest_free);
+    }
+    cpu->x[0] = cpu->x[8];
+}
+
 
 void stub_strncat(AOTCPUState *cpu) {
     char *r = std::strncat(reinterpret_cast<char *>(cpu->x[0]),
@@ -1204,6 +1253,11 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         // Android / libc++ helpers
         custom("_ZNSt3__113__hash_memoryEPKvm", stub_hash_memory),
         custom("_ZN7android8hardware11hidl_stringC1EPKc", stub_hidl_string_ctor),
+        custom("_ZN7android8hardware11hidl_stringC1Ev", stub_hidl_string_default_ctor),
+        custom("_ZN7android8hardware11hidl_stringC1ERKS1_", stub_hidl_string_copy_ctor),
+        custom("_ZN7android8hardware11hidl_stringaSERKS1_", stub_hidl_string_copy_ctor),
+        custom("_ZN7android8hardware11hidl_stringC1ERKNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEE", stub_hidl_string_from_std_string),
+        custom("_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv", stub_hidl_string_to_std_string),
         noop("_ZN7android8hardware11hidl_stringD1Ev"),
     });
 }

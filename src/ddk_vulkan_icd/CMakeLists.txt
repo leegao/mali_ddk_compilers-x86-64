@@ -145,6 +145,9 @@ endif()
 
 set(DDK_VULKAN_ICD_COMMON_SRCS
     src/mali_vulkan_icd_surface.cpp
+    src/icd_synthetic_objects.cpp
+    src/icd_wsi_bridge.cpp
+    src/icd_guest_lifecycle.cpp
     src/mali_vulkan_aapcs64_trampolines.cpp
     src/mali_vulkan_guest_bootstrap.cpp
 )
@@ -206,7 +209,6 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
     target_include_directories(${target_name} PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/ddk_compiler"
         "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
         "${CMAKE_SOURCE_DIR}/src/mali_kbase_abi"
     )
@@ -216,6 +218,7 @@ function(add_mali_vulkan_icd_variant target_name backend_mode_macro extra_link_l
     endif()
     target_link_libraries(${target_name} PRIVATE
         mali_elf_image
+        mali_ddk_metadata
         mali_bionic_runtime
         ${extra_link_libs}
         ${CMAKE_DL_LIBS}

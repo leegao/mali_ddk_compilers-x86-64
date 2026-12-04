@@ -558,14 +558,6 @@ std::string IRBuilder::format_insts(std::initializer_list<const llvm::Value*> va
         return os.str();
     }
 
-void IRBuilder::emit_raw(std::string text, OpTag tag) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = tag;
-        inst.text = std::move(text);
-        bb_->insts.push_back(std::move(inst));
-    }
-
 void IRBuilder::emit_inst(Instruction inst) {
         bb_->insts.push_back(std::move(inst));
     }
@@ -800,18 +792,23 @@ Value IRBuilder::CreatePtrToInt(const Value& ptr_val, const char* prefix) {
     }
 
 Value IRBuilder::CreateExtractElementDyn(TypeKind vt, TypeKind et, const Value& vec, const Value& idx, const char* prefix) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
+        (void)vt;
         std::string r = fn_->next_reg(prefix);
+        llvm::Value* vec_v = resolve_llvm_value(vec);
+        llvm::Value* idx_v = resolve_llvm_value(idx);
+        llvm::Value* res = impl_->builder.CreateExtractElement(vec_v, idx_v, strip_ssa_pct(r));
+        fn_->register_ssa_value(r, res);
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.dst_reg = r;
         inst.dst_type = et;
         inst.op0 = vec;
         inst.op1 = idx;
+        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
         inst.text = r + " = extractelement " + std::string(type_str(vt)) + " " + vec.repr + ", " +
                     std::string(type_str(idx.type)) + " " + idx.repr;
         bb_->insts.push_back(std::move(inst));
-        return Value::reg(et, r);
+        return Value::reg(et, r, res);
     }
 
 Value IRBuilder::CreateExtractElement(TypeKind vt, TypeKind et, const Value& vec, unsigned idx, const char* prefix) {
@@ -1207,68 +1204,103 @@ Value IRBuilder::CreateGEP_ptr(const Value& base, const Value& idx, const char* 
     }
 
 Value IRBuilder::CreateFNeg(TypeKind t, const Value& v, const char* prefix) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
         std::string r = fn_->next_reg(prefix);
+        llvm::Value* res = impl_->builder.CreateFNeg(resolve_llvm_value(v), strip_ssa_pct(r));
+        fn_->register_ssa_value(r, res);
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.dst_reg = r;
         inst.dst_type = t;
         inst.op0 = v;
+        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
         inst.text = r + " = fneg " + std::string(type_str(t)) + " " + v.repr;
         bb_->insts.push_back(std::move(inst));
-        return Value::reg(t, r);
+        return Value::reg(t, r, res);
     }
 
 Value IRBuilder::fcmp(const char* pred, TypeKind t, const Value& a, const Value& b, const char* prefix) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
         std::string r = fn_->next_reg(prefix);
+        auto parseFCmpPred = [](const char* p) -> llvm::CmpInst::Predicate {
+            if (!p) return llvm::CmpInst::FCMP_OEQ;
+            if (std::strcmp(p, "oeq") == 0) return llvm::CmpInst::FCMP_OEQ;
+            if (std::strcmp(p, "ogt") == 0) return llvm::CmpInst::FCMP_OGT;
+            if (std::strcmp(p, "oge") == 0) return llvm::CmpInst::FCMP_OGE;
+            if (std::strcmp(p, "olt") == 0) return llvm::CmpInst::FCMP_OLT;
+            if (std::strcmp(p, "ole") == 0) return llvm::CmpInst::FCMP_OLE;
+            if (std::strcmp(p, "one") == 0) return llvm::CmpInst::FCMP_ONE;
+            if (std::strcmp(p, "ord") == 0) return llvm::CmpInst::FCMP_ORD;
+            if (std::strcmp(p, "ueq") == 0) return llvm::CmpInst::FCMP_UEQ;
+            if (std::strcmp(p, "ugt") == 0) return llvm::CmpInst::FCMP_UGT;
+            if (std::strcmp(p, "uge") == 0) return llvm::CmpInst::FCMP_UGE;
+            if (std::strcmp(p, "ult") == 0) return llvm::CmpInst::FCMP_ULT;
+            if (std::strcmp(p, "ule") == 0) return llvm::CmpInst::FCMP_ULE;
+            if (std::strcmp(p, "une") == 0) return llvm::CmpInst::FCMP_UNE;
+            if (std::strcmp(p, "uno") == 0) return llvm::CmpInst::FCMP_UNO;
+            if (std::strcmp(p, "true") == 0) return llvm::CmpInst::FCMP_TRUE;
+            if (std::strcmp(p, "false") == 0) return llvm::CmpInst::FCMP_FALSE;
+            return llvm::CmpInst::FCMP_OEQ;
+        };
+        llvm::Value* res = impl_->builder.CreateFCmp(
+            parseFCmpPred(pred), resolve_llvm_value(a), resolve_llvm_value(b), strip_ssa_pct(r));
+        fn_->register_ssa_value(r, res);
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.dst_reg = r;
         inst.dst_type = TypeKind::Int1;
         inst.op0 = a;
         inst.op1 = b;
+        inst.llvm_inst = llvm::dyn_cast<llvm::Instruction>(res);
         inst.text = r + " = fcmp " + std::string(pred) + " " + std::string(type_str(t)) + " " + a.repr + ", " + b.repr;
         bb_->insts.push_back(std::move(inst));
-        return Value::reg(TypeKind::Int1, r);
+        return Value::reg(TypeKind::Int1, r, res);
     }
 
 Value IRBuilder::CreatePhi(TypeKind t, const std::vector<std::pair<Value, std::string>>& incoming, const char* prefix) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
         std::string r = fn_->next_reg(prefix);
+        llvm::PHINode* phi = impl_->builder.CreatePHI(
+            llvm_type(t), static_cast<unsigned>(incoming.size()), strip_ssa_pct(r));
         std::ostringstream os;
         os << r << " = phi " << type_str(t) << " ";
         for (size_t i = 0; i < incoming.size(); ++i) {
             if (i > 0) os << ", ";
             os << "[ " << incoming[i].first.repr << ", %" << incoming[i].second << " ]";
+            BasicBlock* pred_bb = fn_->create_block(incoming[i].second, 0);
+            phi->addIncoming(resolve_llvm_value(incoming[i].first), pred_bb->llvm_bb);
         }
+        fn_->register_ssa_value(r, phi);
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.dst_reg = r;
         inst.dst_type = t;
+        inst.llvm_inst = phi;
         inst.text = os.str();
         bb_->insts.push_back(std::move(inst));
-        return Value::reg(t, r);
+        return Value::reg(t, r, phi);
     }
 
 void IRBuilder::CreateSwitch(const Value& cond, const std::string& def_label, const std::vector<std::pair<uint64_t, std::string>>& cases) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
+        BasicBlock* def_bb = fn_->create_block(def_label, 0);
+        llvm::Value* cond_v = resolve_llvm_value(cond);
+        llvm::IntegerType* int_ty = llvm::cast<llvm::IntegerType>(cond_v->getType());
+        llvm::SwitchInst* sw = impl_->builder.CreateSwitch(cond_v, def_bb->llvm_bb, static_cast<unsigned>(cases.size()));
         std::ostringstream os;
         os << "switch " << type_str(cond.type) << " " << cond.repr << ", label %" << def_label << " [ ";
         for (const auto& kv : cases) {
             os << type_str(cond.type) << " " << kv.first << ", label %" << kv.second << " ";
+            BasicBlock* case_bb = fn_->create_block(kv.second, 0);
+            sw->addCase(llvm::ConstantInt::get(int_ty, kv.first), case_bb->llvm_bb);
         }
         os << "]";
         Instruction inst;
         inst.tag = OpTag::RawIR;
         inst.op0 = cond;
         inst.target_label = def_label;
+        inst.llvm_inst = sw;
         inst.text = os.str();
         bb_->insts.push_back(std::move(inst));
     }
 
 Value IRBuilder::CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::vector<Value>& args, OpTag tag, const char* prefix) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
         std::ostringstream os;
         std::string r;
         if (ret_t != TypeKind::Void) {
@@ -1276,19 +1308,33 @@ Value IRBuilder::CreateCallPtr(TypeKind ret_t, const Value& fn_ptr, const std::v
             os << r << " = ";
         }
         os << "call " << type_str(ret_t) << " " << fn_ptr.repr << "(";
+        std::vector<llvm::Type*> arg_tys;
+        std::vector<llvm::Value*> arg_vals;
+        arg_tys.reserve(args.size());
+        arg_vals.reserve(args.size());
         for (size_t i = 0; i < args.size(); ++i) {
             if (i > 0) os << ", ";
             os << type_str(args[i].type) << " " << args[i].repr;
+            arg_tys.push_back(llvm_type(args[i].type));
+            arg_vals.push_back(resolve_llvm_value(args[i]));
         }
         os << ")";
+        llvm::FunctionType* fty = llvm::FunctionType::get(llvm_type(ret_t), arg_tys, false);
+        llvm::CallInst* call = impl_->builder.CreateCall(
+            fty, resolve_llvm_value(fn_ptr), arg_vals,
+            (ret_t == TypeKind::Void) ? "" : strip_ssa_pct(r));
+        if (ret_t != TypeKind::Void) {
+            fn_->register_ssa_value(r, call);
+        }
         Instruction inst;
         inst.tag = tag;
         inst.dst_reg = r;
         inst.dst_type = ret_t;
         inst.op0 = fn_ptr;
+        inst.llvm_inst = call;
         inst.text = os.str();
         bb_->insts.push_back(std::move(inst));
-        return (ret_t == TypeKind::Void) ? Value{} : Value::reg(ret_t, r);
+        return (ret_t == TypeKind::Void) ? Value{} : Value::reg(ret_t, r, call);
     }
 
 void IRBuilder::CreateVoidCallPtr(const Value& fn_ptr, const std::vector<Value>& args, OpTag tag) {
@@ -1441,16 +1487,6 @@ void IRBuilder::CreateIndirectCall(const Value& target, uint64_t pc) {
         bb_->insts.push_back(std::move(inst));
     }
 
-void IRBuilder::CreateIndirectJump(const Value& target, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::IndirectJump;
-        inst.guest_pc = pc;
-        inst.op0 = target;
-        inst.text = "; indirect jump br " + target.repr;
-        bb_->insts.push_back(std::move(inst));
-    }
-
 void IRBuilder::CreateUdfTrap(uint64_t pc) {
         llvm::Type* ptr_ty = llvm_type(TypeKind::Pointer);
         llvm::Type* i64_ty = llvm_type(TypeKind::Int64);
@@ -1464,68 +1500,6 @@ void IRBuilder::CreateUdfTrap(uint64_t pc) {
         inst.guest_pc = pc;
         inst.llvm_inst = call;
         inst.text = format_insts({call, unr});
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateSvcTrap(uint32_t imm, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::SvcTrap;
-        inst.guest_pc = pc;
-        inst.sys_key = imm;
-        inst.text = "; horizon.svc #" + std::to_string(imm);
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateBrkTrap(uint32_t imm, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::BrkTrap;
-        inst.guest_pc = pc;
-        inst.sys_key = imm;
-        inst.text = "; horizon.brk #" + std::to_string(imm);
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateMemBarrier(uint32_t op2, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::MemBarrier;
-        inst.guest_pc = pc;
-        inst.sys_key = op2;
-        inst.text = "; horizon.barrier op2=" + std::to_string(op2);
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateDcZva(const Value& addr, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::DcZva;
-        inst.guest_pc = pc;
-        inst.op0 = addr;
-        inst.text = "; horizon.dc_zva " + addr.repr;
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateSysRegRead(int rt, uint32_t key, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::SysRegRead;
-        inst.guest_pc = pc;
-        inst.arch_reg = rt;
-        inst.sys_key = key;
-        inst.text = "; horizon.mrs key=" + std::to_string(key);
-        bb_->insts.push_back(std::move(inst));
-    }
-
-void IRBuilder::CreateSysRegWrite(const Value& val, uint32_t key, uint64_t pc) {
-        if (fn_ && fn_->parent_mod) fn_->parent_mod->llvm_ir_complete = false;
-        Instruction inst;
-        inst.tag = OpTag::SysRegWrite;
-        inst.guest_pc = pc;
-        inst.sys_key = key;
-        inst.op0 = val;
-        inst.text = "; horizon.msr key=" + std::to_string(key);
         bb_->insts.push_back(std::move(inst));
     }
 

@@ -69,6 +69,20 @@ void __mali_hook_vkQueuePresentKHR(AOTCPUState*) {}
 void __mali_hook_vkCreateWaylandSurfaceKHR(AOTCPUState*) {}
 void __mali_hook_vkCreateXlibSurfaceKHR(AOTCPUState*) {}
 void __mali_hook_vkCreateXcbSurfaceKHR(AOTCPUState*) {}
+
+// Weak fallbacks so full-closure compiler builds never fail linking even if an
+// unreferenced Vulkan/kbase path lowered to mali_kbase_backend_*.
+__attribute__((weak)) int mali_kbase_backend_open(const char* p, int f, unsigned int /*m*/) { return mali_kbase_emu_open_direct(p, f); }
+__attribute__((weak)) int mali_kbase_backend_close(int fd) { return mali_kbase_emu_close_direct(fd); }
+__attribute__((weak)) int mali_kbase_backend_ioctl(int fd, unsigned long req, void* arg) { return mali_kbase_emu_ioctl_direct(fd, req, arg); }
+__attribute__((weak)) void* mali_kbase_backend_mmap(void* a, size_t l, int p, int fl, int fd, int64_t off) { return mali_kbase_emu_mmap_direct(a, l, p, fl, fd, static_cast<off_t>(off)); }
+__attribute__((weak)) int mali_kbase_backend_munmap(void* a, size_t l) { return mali_kbase_emu_munmap_direct(a, l); }
+__attribute__((weak)) int mali_kbase_backend_poll(void* fds, unsigned long nfds, int t) { return mali_kbase_emu_poll_direct(fds, nfds, t); }
+__attribute__((weak)) int64_t mali_kbase_backend_read(int fd, void* b, size_t n) { return mali_kbase_emu_read_direct(fd, b, n); }
+__attribute__((weak)) uint64_t mali_kbase_backend_dmabuf_create(void) { return 0ULL; }
+__attribute__((weak)) int mali_kbase_backend_dmabuf_alloc(uint64_t, const char*, size_t, unsigned int, uint64_t) { return -1; }
+__attribute__((weak)) int mali_kbase_backend_sync_wait(int, int) { return 0; }
+__attribute__((weak)) int mali_kbase_backend_sync_merge(const char*, int fd1, int) { return fd1; }
 }
 
 std::vector<uint32_t> ValhallISAToSpirvTranslator::translateObjcToSpirv(

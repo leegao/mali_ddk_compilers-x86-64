@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <mutex>
 #include <string>
 
 namespace mali_bionic {
@@ -71,6 +73,31 @@ struct RuntimeConfig {
             if (const char *v = std::getenv(fallback); v && v[0]) return v;
         }
         return nullptr;
+    }
+
+
+    // Process-wide cached snapshot so hot paths never call std::getenv().
+    // Call reloadForTests() after setenv()/unsetenv() in unit tests.
+    static const RuntimeConfig &cached() {
+        static std::mutex s_mu;
+        static std::atomic<bool> s_loaded{false};
+        static RuntimeConfig s_cfg;
+        if (!s_loaded.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lk(s_mu);
+            if (!s_loaded.load(std::memory_order_relaxed)) {
+                s_cfg = fromEnvironment();
+                s_loaded.store(true, std::memory_order_release);
+            }
+        }
+        return s_cfg;
+    }
+
+    static const RuntimeConfig &reloadForTests() {
+        auto &mutable_cfg = const_cast<RuntimeConfig &>(cached());
+        static std::mutex s_reload_mu;
+        std::lock_guard<std::mutex> lk(s_reload_mu);
+        mutable_cfg = fromEnvironment();
+        return mutable_cfg;
     }
 
     static RuntimeConfig fromEnvironment() {
