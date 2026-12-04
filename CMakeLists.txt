@@ -467,6 +467,8 @@ if(LLVM21_LINK_LIBS)
     # 4. ddk_google_r54p3_compiler (embedded AOT cmpbe + MBS2 oracle)
     add_library(ddk_compiler_runtime_common STATIC
         src/ddk_compiler/mali_compiler_runtime_core.cpp
+        src/ddk_compiler/mali_aot_runtime.cpp
+        src/ddk_compiler/mali_legacy_icd_handles.cpp
         src/ddk_compiler/mali_compiler_kbase_stubs.cpp
         src/ddk_compiler/mali_compiler_jit_runtime.cpp
         src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp

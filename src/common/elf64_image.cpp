@@ -608,4 +608,79 @@ bool readGnuBuildIdFromFile(const std::string& path, std::string& out_hex) {
     return false;
 }
 
+
+bool findElf64SectionByNameNoAlloc(const uint8_t* base, size_t file_size,
+                                   const char* section_name,
+                                   Elf64SectionSpan& out,
+                                   uint16_t* out_e_type) {
+    out = {};
+    if (!base || !section_name || file_size < sizeof(Elf64_Ehdr)) return false;
+    Elf64_Ehdr ehdr{};
+    std::memcpy(&ehdr, base, sizeof(ehdr));
+    if (std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
+        ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr.e_shoff == 0 || ehdr.e_shnum == 0 ||
+        ehdr.e_shentsize < sizeof(Elf64_Shdr) ||
+        ehdr.e_shstrndx >= ehdr.e_shnum) {
+        return false;
+    }
+    const uint64_t sh_table_bytes = static_cast<uint64_t>(ehdr.e_shnum) * ehdr.e_shentsize;
+    if (ehdr.e_shoff > file_size || sh_table_bytes > file_size - ehdr.e_shoff) {
+        return false;
+    }
+    if (out_e_type) *out_e_type = ehdr.e_type;
+
+    Elf64_Shdr shstr_hdr{};
+    std::memcpy(&shstr_hdr, base + ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * ehdr.e_shentsize, sizeof(shstr_hdr));
+    if (shstr_hdr.sh_offset >= file_size || shstr_hdr.sh_size > file_size - shstr_hdr.sh_offset) {
+        return false;
+    }
+    const char* shstr = reinterpret_cast<const char*>(base + shstr_hdr.sh_offset);
+    const size_t shstr_len = static_cast<size_t>(shstr_hdr.sh_size);
+
+    for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+        Elf64_Shdr sh{};
+        std::memcpy(&sh, base + ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize, sizeof(sh));
+        if (sh.sh_name >= shstr_len) continue;
+        if (sh.sh_offset > file_size || sh.sh_size > file_size - sh.sh_offset) continue;
+        const size_t max_name = shstr_len - sh.sh_name;
+        const char* name = shstr + sh.sh_name;
+        if (std::strncmp(name, section_name, max_name) == 0 &&
+            std::strlen(section_name) < max_name &&
+            name[std::strlen(section_name)] == '\0') {
+            out.data = base + sh.sh_offset;
+            out.size = static_cast<size_t>(sh.sh_size);
+            out.offset = sh.sh_offset;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool copyElf64PtLoadSegmentsNoAlloc(const uint8_t* elf_base, size_t elf_size,
+                                    uint8_t* dst_base, size_t dst_size) {
+    if (!elf_base || !dst_base || elf_size < sizeof(Elf64_Ehdr)) return false;
+    Elf64_Ehdr ehdr{};
+    std::memcpy(&ehdr, elf_base, sizeof(ehdr));
+    if (std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 ||
+        ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr.e_phoff == 0 || ehdr.e_phentsize < sizeof(Elf64_Phdr)) {
+        return false;
+    }
+    const uint64_t ph_bytes = static_cast<uint64_t>(ehdr.e_phnum) * ehdr.e_phentsize;
+    if (ehdr.e_phoff > elf_size || ph_bytes > elf_size - ehdr.e_phoff) {
+        return false;
+    }
+    for (uint16_t i = 0; i < ehdr.e_phnum; ++i) {
+        Elf64_Phdr ph{};
+        std::memcpy(&ph, elf_base + ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize, sizeof(ph));
+        if (ph.p_type == PT_LOAD &&
+            ph.p_offset <= elf_size && ph.p_filesz <= elf_size - ph.p_offset &&
+            ph.p_vaddr <= dst_size && ph.p_filesz <= dst_size - ph.p_vaddr) {
+            std::memcpy(dst_base + ph.p_vaddr, elf_base + ph.p_offset, static_cast<size_t>(ph.p_filesz));
+        }
+    }
+    return true;
+}
+
 } // namespace mali_bionic::elf

@@ -3,14 +3,14 @@
 
 Combines ddk_probe.py and pass_recover.py to emit three synchronized artifacts
 for any AArch64 libGLES_mali*.so:
-  1. oracle_runtime/profiles/pass_hooks_<ddk_tag>.inc
+  1. src/ddk_compiler/profiles/pass_hooks_<ddk_tag>.inc
        - Exported cmpbe_v2_* reference RVAs
        - Reverse-engineered CmpbeCtx_<ddk_tag> struct (for offsetof())
        - Reverse-engineered CmpbeCompileStackArgs_<ddk_tag> & CmpbeCompileResult_<ddk_tag> structs
        - Auto-recovered DdkPassHookSpec kPassHooks_<ddk_tag>[] table
-  2. oracle_runtime/profiles/bootstrap_seeds_<ddk_tag>.txt
+  2. src/ddk_compiler/profiles/bootstrap_seeds_<ddk_tag>.txt
        - Exported cmpbe_v2_* RVAs + host-dispatched internal RVAs + all recovered pass RVAs
-  3. oracle_runtime/profiles/ddk_profile_<ddk_tag>.cpp
+  3. src/ddk_compiler/profiles/ddk_profile_<ddk_tag>.cpp
        - Declarative MaliDdkProfile wired purely via offsetof() and the generated .inc
 """
 

@@ -9,6 +9,7 @@
  * profiling, zero-copy .rodata mapping, and kernel shim dispatch.
  */
 #include "lifted_kbase_cpu.h"
+#include "kbase_stub_config.h"
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -81,42 +82,10 @@ static uint32_t ko_profile_str_to_id(const char *ko_profile) {
     return KO_PROFILE_R44P1;
 }
 
-static bool env_flag_on(const char *name) {
-    const char *v = getenv(name);
-    return v && v[0] && strcmp(v, "0") != 0 && strcmp(v, "false") != 0;
-}
-
 static void ensure_ko_debug_env_initialized_impl(void) {
-    uint32_t flags = 0;
-    const char *raw_mask = getenv("LIFTED_KO_DEBUG_FLAGS");
-    if (!raw_mask || !raw_mask[0]) raw_mask = getenv("MALI_KO_DEBUG_FLAGS");
-    if (raw_mask && raw_mask[0]) {
-        flags |= (uint32_t)strtoul(raw_mask, NULL, 0) & 0x7U;
-    }
-    if (env_flag_on("LIFTED_KO_RECORD_STACKFRAMES") || env_flag_on("LIFTED_KO_STACK_TRACE") ||
-        env_flag_on("MALI_KO_RECORD_STACKFRAMES") || env_flag_on("MALI_LIFTED_RECORD_STACKFRAMES")) {
-        flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
-    }
-    if (env_flag_on("LIFTED_KO_TRACE_CALLS") || env_flag_on("MALI_KO_TRACE_CALLS") ||
-        env_flag_on("MALI_LIFTED_TRACE_CALLS")) {
-        flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_TRACE_CALLS);
-    }
-    if (env_flag_on("LIFTED_KO_PROFILE_CALLS") || env_flag_on("MALI_KO_PROFILE_CALLS") ||
-        env_flag_on("MALI_LIFTED_PROFILE_CALLS")) {
-        flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_PROFILE_CALLS);
-    }
-    const char *top_n_env = getenv("LIFTED_KO_PROFILE_TOP_N");
-    if (!top_n_env || !top_n_env[0]) top_n_env = getenv("MALI_KO_PROFILE_TOP_N");
-    if (top_n_env && top_n_env[0]) {
-        g_ko_profile_top_n = (size_t)strtoull(top_n_env, NULL, 0);
-        if (g_ko_profile_top_n > 0) {
-            flags |= (LIFTED_KO_DEBUG_RECORD_STACKFRAMES | LIFTED_KO_DEBUG_PROFILE_CALLS);
-        }
-    }
-    if (flags & (LIFTED_KO_DEBUG_TRACE_CALLS | LIFTED_KO_DEBUG_PROFILE_CALLS)) {
-        flags |= LIFTED_KO_DEBUG_RECORD_STACKFRAMES;
-    }
-    g_ko_env_debug_flags = flags;
+    const KbaseStubConfig cfg = kbase_stub_config_from_env();
+    g_ko_profile_top_n = cfg.ko_profile_top_n;
+    g_ko_env_debug_flags = cfg.ko_debug_flags;
 }
 
 static void ensure_ko_debug_env_initialized(void) {

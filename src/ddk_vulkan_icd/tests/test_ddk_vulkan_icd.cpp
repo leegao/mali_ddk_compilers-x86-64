@@ -14,6 +14,10 @@
 #include <sys/mman.h>
 #include "mali_kbase_uapi.h"
 #include "../csf_emu/lifted_csffw.h"
+#include "../test_stub/stub_device_state.hpp"
+#include "../test_stub/stub_csf_queue_engine.hpp"
+#include "../test_stub/stub_ioctl_router.hpp"
+#include "kbase_stub_config.h"
 #include "../csf_emu/generated/csffw_genxml_decode.h"
 #include <poll.h>
 #include <string>
@@ -2144,6 +2148,106 @@ static void test_v50_jit_plugin_name_propagation() {
     std::printf("[PASS] test_v50_jit_plugin_name_propagation (active=ddk_vulkan_icd)\n");
 }
 
+
+static void test_v53_stub_device_state_multi_instance() {
+    using namespace mali_kbase_stub;
+
+    const uint64_t global_opens_before = StubDeviceState::global().open_calls.load(std::memory_order_relaxed);
+    const uint64_t global_ioctls_before = StubDeviceState::global().ioctl_calls.load(std::memory_order_relaxed);
+
+    StubDeviceState dev_a;
+    StubDeviceState dev_b;
+
+    const int fd_a = kStubFdBase + 0;
+    const int fd_b = kStubFdBase + 1;
+
+    auto init_ctx = [](StubDeviceState &dev, int slot, uint64_t base_va) {
+        StubContext &c = dev.ctxs[slot];
+        c.in_use = true;
+        c.handshake_done = true;
+        c.owner = &dev;
+        c.next_gpu_va = base_va;
+        c.next_csg_handle = 1;
+        c.next_bind_handle = 1;
+        c.event_pipe[0] = -1;
+        c.event_pipe[1] = -1;
+        VK_CHECK(::pipe(c.event_pipe) == 0);
+        void *ring = ::mmap(nullptr, 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        VK_CHECK(ring != MAP_FAILED);
+        c.mappings[0] = StubMapping{base_va, ring, 4096U};
+        c.mapping_count = 1;
+        return &c;
+    };
+
+    StubContext *ctx_a = init_ctx(dev_a, 0, 0x10000000ULL);
+    StubContext *ctx_b = init_ctx(dev_b, 1, 0x20000000ULL);
+
+    {
+        std::lock_guard<std::mutex> lk_a(dev_a.mu);
+        std::lock_guard<std::mutex> lk_b(dev_b.mu);
+        VK_CHECK(dev_a.lookupCtxLocked(fd_a) == ctx_a);
+        VK_CHECK(dev_a.lookupCtxLocked(fd_b) == nullptr);
+        VK_CHECK(dev_b.lookupCtxLocked(fd_b) == ctx_b);
+        VK_CHECK(dev_b.lookupCtxLocked(fd_a) == nullptr);
+    }
+
+    StubCsfQueue *qa = csfEngineRegisterQueue(ctx_a, 0x10000000ULL, 4096U);
+    StubCsfQueue *qb = csfEngineRegisterQueue(ctx_b, 0x20000000ULL, 4096U);
+    VK_CHECK(qa != nullptr && qb != nullptr);
+    VK_CHECK(ctx_a->queue_count == 1 && ctx_b->queue_count == 1);
+    VK_CHECK(csfEngineFindQueue(ctx_a, 0x10000000ULL) == qa);
+    VK_CHECK(csfEngineFindQueue(ctx_a, 0x20000000ULL) == nullptr);
+    VK_CHECK(csfEngineFindQueue(ctx_b, 0x20000000ULL) == qb);
+    VK_CHECK(csfEngineFindQueue(ctx_b, 0x10000000ULL) == nullptr);
+
+    uint8_t tlv_a[512]{};
+    struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp_a{
+        reinterpret_cast<uint64_t>(tlv_a), sizeof(tlv_a), 0};
+    int rc_a = stubRouteIoctl(dev_a, ctx_a, fd_a, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp_a, false);
+    VK_CHECK(rc_a > 0);
+
+    mali_kbase_stub_set_strict_mode(1);
+    int strict_rc = stubRouteIoctl(dev_a, ctx_a, fd_a, 0xdeadbeefUL, nullptr, false);
+    mali_kbase_stub_set_strict_mode(0);
+    VK_CHECK(strict_rc < 0);
+
+    dev_a.resetAll();
+    {
+        std::lock_guard<std::mutex> lk_a(dev_a.mu);
+        std::lock_guard<std::mutex> lk_b(dev_b.mu);
+        VK_CHECK(dev_a.lookupCtxLocked(fd_a) == nullptr);
+        VK_CHECK(ctx_a->mapping_count == 0);
+        VK_CHECK(ctx_a->event_pipe[0] == -1 && ctx_a->event_pipe[1] == -1);
+        VK_CHECK(dev_b.lookupCtxLocked(fd_b) == ctx_b);
+        VK_CHECK(ctx_b->mapping_count == 1);
+        VK_CHECK(csfEngineFindQueue(ctx_b, 0x20000000ULL) == qb);
+    }
+
+    dev_b.resetAll();
+    {
+        std::lock_guard<std::mutex> lk_b(dev_b.mu);
+        VK_CHECK(dev_b.lookupCtxLocked(fd_b) == nullptr);
+        VK_CHECK(ctx_b->mapping_count == 0);
+    }
+
+    VK_CHECK(StubDeviceState::global().open_calls.load(std::memory_order_relaxed) == global_opens_before);
+    VK_CHECK(StubDeviceState::global().ioctl_calls.load(std::memory_order_relaxed) == global_ioctls_before);
+    // Verify KbaseStubConfig parses MALI_KBASE_STUB_STRICT / MALI_KBASE_STUB_TRACE / MALI_CSFFW_BIN.
+    setenv("MALI_KBASE_STUB_STRICT", "1", 1);
+    setenv("MALI_KBASE_STUB_TRACE", "1", 1);
+    setenv("MALI_CSFFW_BIN", "/tmp/test_csffw.bin", 1);
+    {
+        const KbaseStubConfig kcfg = kbase_stub_config_from_env();
+        VK_CHECK(kcfg.stub_strict_mode == 1);
+        VK_CHECK(kcfg.stub_trace == 1);
+        VK_CHECK(kcfg.csffw_bin_path != nullptr && std::strcmp(kcfg.csffw_bin_path, "/tmp/test_csffw.bin") == 0);
+    }
+    unsetenv("MALI_KBASE_STUB_STRICT");
+    unsetenv("MALI_KBASE_STUB_TRACE");
+    unsetenv("MALI_CSFFW_BIN");
+    std::printf("[PASS] test_v53_stub_device_state_multi_instance\n");
+}
+
 int main() {
     test_v50_jit_plugin_name_propagation();
     testPluginDualModeLowering();
@@ -2185,5 +2289,6 @@ int main() {
     test_v44_lifted_kbase_ioctl_read_user_page();
     test_v46_audit_all_7_vkcube_fallback_ioctls();
     test_v49_strict_ioctl_mode();
+    test_v53_stub_device_state_multi_instance();
     return 0;
 }

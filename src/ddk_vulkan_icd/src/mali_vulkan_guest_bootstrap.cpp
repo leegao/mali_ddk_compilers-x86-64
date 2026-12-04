@@ -67,17 +67,15 @@ static VulkanIcdProfilerSymbolRegistrar g_vk_icd_profiler_symbol_registrar;
 #include <vector>
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
-#include "r54p3_plt_imports.inc"
+#define MALI_PLT_MANIFEST_ENABLE_AOT 1
 #endif
+#if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
+#define MALI_PLT_MANIFEST_ENABLE_LIBCPP 1
+#endif
+#include "plt_manifest_tables.hpp"
 
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-#include "r54p3_libcpp_plt_imports.inc"
-extern "C" {
-#define LIBCPP_FUNC_EXPORT(sym, rva, fn) void fn(AOTCPUState *cpu);
-#include "r54p3_libcpp_exports.inc"
-#undef LIBCPP_FUNC_EXPORT
-void libcpp_run_dt_init_array(AOTCPUState *cpu);
-}
+extern "C" void libcpp_run_dt_init_array(AOTCPUState *cpu);
 #endif
 
 extern "C" {
@@ -119,46 +117,15 @@ constexpr uint64_t kLibcppImageBase = mali_bionic::mem::kGuestLibcppBase;
 constexpr uint64_t kHleTlsdescMagic = 0xF000FFF4ULL;
 constexpr uint32_t kMaliProfileG615Csf = 0xB883U;
 
-#if defined(MALI_VULKAN_ICD_HAS_LIFTED_AOT) && MALI_VULKAN_ICD_HAS_LIFTED_AOT
-const char *kGeneratedPltNames[MALI_PLT_TABLE_COUNT > 0 ? MALI_PLT_TABLE_COUNT : 1] = {
-#define MALI_PLT_IMPORT(idx, name) name,
-#include "r54p3_plt_imports.inc"
-#undef MALI_PLT_IMPORT
-};
-constexpr size_t kGeneratedPltCount = MALI_PLT_TABLE_COUNT;
-#else
-const char *kGeneratedPltNames[1] = {nullptr};
-constexpr size_t kGeneratedPltCount = 0;
-#endif
-
+using mali_bionic_manifest::kAotPltCount;
+using mali_bionic_manifest::kAotPltNames;
+constexpr size_t kGeneratedPltCount = kAotPltCount;
+inline const char *const *kGeneratedPltNames = kAotPltNames;
 #if defined(MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP) && MALI_VULKAN_ICD_HAS_LIFTED_LIBCPP
-const char *kLibcppPltNames[LIBCPP_PLT_TABLE_COUNT > 0 ? LIBCPP_PLT_TABLE_COUNT : 1] = {
-#define LIBCPP_PLT_IMPORT(idx, name) name,
-#include "r54p3_libcpp_plt_imports.inc"
-#undef LIBCPP_PLT_IMPORT
-};
-constexpr size_t kLibcppPltCount = LIBCPP_PLT_TABLE_COUNT;
-
-struct LibcppFuncExportDesc {
-    const char *sym;
-    uint64_t rva;
-    MaliAotPltFn fn;
-};
-const LibcppFuncExportDesc kLibcppFuncExports[] = {
-#define LIBCPP_FUNC_EXPORT(sym, rva, fn) {sym, rva, &fn},
-#include "r54p3_libcpp_exports.inc"
-#undef LIBCPP_FUNC_EXPORT
-};
-
-struct LibcppDataExportDesc {
-    const char *sym;
-    uint64_t rva;
-};
-const LibcppDataExportDesc kLibcppDataExports[] = {
-#define LIBCPP_DATA_EXPORT(sym, rva) {sym, rva},
-#include "r54p3_libcpp_exports.inc"
-#undef LIBCPP_DATA_EXPORT
-};
+using mali_bionic_manifest::kLibcppDataExports;
+using mali_bionic_manifest::kLibcppFuncExports;
+using mali_bionic_manifest::kLibcppPltCount;
+using mali_bionic_manifest::kLibcppPltNames;
 #endif
 
 std::mutex g_bootstrap_mu;

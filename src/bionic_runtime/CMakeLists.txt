@@ -7,6 +7,8 @@ add_library(mali_bionic_runtime STATIC
     src/jit_fallback_session.cpp
     src/plt_dispatch_registry.cpp
     src/guest_image_bootstrap.cpp
+    src/aot_debug_line.cpp
+    src/mali_guest_image_mapper.cpp
 )
 set_target_properties(mali_bionic_runtime PROPERTIES
     CXX_STANDARD 20
@@ -42,6 +44,8 @@ if(MALI_ENABLE_TSAN_RUNTIME_TEST)
         src/jit_fallback_session.cpp
         src/plt_dispatch_registry.cpp
         src/guest_image_bootstrap.cpp
+    src/aot_debug_line.cpp
+    src/mali_guest_image_mapper.cpp
     )
     set_target_properties(test_bionic_runtime_mt_tsan PROPERTIES
         CXX_STANDARD 20

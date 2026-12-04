@@ -42,8 +42,8 @@ std::unique_ptr<AArch64LifterPlugin> resolveLifterPlugin(
     const std::string requested = plugin_name.empty() ? "default" : plugin_name;
     auto plugin = LifterPluginRegistry::instance().create(requested, backend_mode);
     if (!plugin && requested != "default") {
-        std::fprintf(stderr, "WARNING: LifterPluginRegistry has no plugin '%s', falling back to 'default'\n",
-                     requested.c_str());
+        emitDiagf(defaultStderrSink(), DiagLevel::Warning, "aot_pipeline",
+                  "LifterPluginRegistry has no plugin '%s', falling back to 'default'", requested.c_str());
         plugin = LifterPluginRegistry::instance().create("default", backend_mode);
     }
     return plugin;
@@ -150,7 +150,7 @@ int runDumpFnCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                 while (std::getline(optf, line)) printf("%s\n", line.c_str());
                 std::remove(tmpOut.c_str());
             } else {
-                fprintf(stderr, "IR lowering error: %s\n", lr.error.c_str());
+                emitDiagf(diag, DiagLevel::Error, "aot_pipeline", "IR lowering error: %s", lr.error.c_str());
             }
             if (dc) LLVMDisasmDispose(dc);
             return lr.ok ? 0 : 1;
@@ -287,7 +287,7 @@ int runCompileLlDirCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
             std::string key = ChunkCache::computeKey(
                 llPath, codegen_fp, leafSafeHash, cli.plugin_name);
             if (key.empty()) {
-                std::fprintf(stderr, "[LLVM Backend] Error: failed to hash chunk IR %s\n", llPath.c_str());
+                emitDiagf(diag, DiagLevel::Error, "LLVM Backend", "failed to hash chunk IR %s", llPath.c_str());
                 rc = 1;
                 break;
             }
@@ -392,13 +392,13 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
     if (!is_libcpp) {
         active_plugin = LifterPluginRegistry::instance().create(plugin_name, backend_mode_str);
         if (!active_plugin) {
-            fprintf(stderr, "WARNING: LifterPluginRegistry has no plugin '%s', falling back to 'default'\n",
-                    plugin_name.c_str());
+            emitDiagf(diag, DiagLevel::Warning, "aot_pipeline",
+                      "LifterPluginRegistry has no plugin '%s', falling back to 'default'", plugin_name.c_str());
             active_plugin = LifterPluginRegistry::instance().create("default", backend_mode_str);
         }
         if (!active_plugin) {
-            fprintf(stderr, "ERROR: LifterPluginRegistry has no plugin '%s' or 'default' registered!\n",
-                    plugin_name.c_str());
+            emitDiagf(diag, DiagLevel::Error, "aot_pipeline",
+                      "LifterPluginRegistry has no plugin '%s' or 'default' registered!", plugin_name.c_str());
             return 1;
         }
         if (active_plugin) {
@@ -422,7 +422,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         loader.extra_seed_symbols = cfg.extra_seed_symbols;
         loader.ctx_malloc_probe_symbol = cfg.ctx_malloc_probe_symbol;
         if (!loader.run(soPath, cfg.image_base, cfg.seed_all_dynsyms)) {
-            fprintf(stderr, "Failed to load 64-bit ELF64 AArch64 binary: %s\n", soPath.c_str());
+            emitDiagf(diag, DiagLevel::Error, "aot_pipeline", "Failed to load 64-bit ELF64 AArch64 binary: %s", soPath.c_str());
             return 1;
         }
         printf("  Driver version      : %s (build-id: %s)\n", loader.driver_version.c_str(), loader.build_id_short.c_str());
@@ -631,7 +631,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                         // a full std::string copy of the chunk in memory.
                         size_t irBytes = mod.serialize_to_file(chunkUnopt);
                         if (irBytes == 0) {
-                            fprintf(stderr, "Error writing %s\n", chunkUnopt.c_str());
+                            emitDiagf(diag, DiagLevel::Error, "aot_pipeline", "Error writing %s", chunkUnopt.c_str());
                             wrc = 1;
                             return;
                         }
@@ -774,7 +774,7 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
         printf("[Link] Merging %zu chunk objects into %s...\n", chunk_objs.size(), objPath.c_str());
         int ld_rc = std::system(ld_cmd.c_str());
         if (ld_rc != 0) {
-            fprintf(stderr, "ld -r failed with exit code %d\n", ld_rc);
+            emitDiagf(diag, DiagLevel::Error, "aot_pipeline", "ld -r failed with exit code %d", ld_rc);
             return 1;
         }
         for (const auto &co : chunk_objs) {

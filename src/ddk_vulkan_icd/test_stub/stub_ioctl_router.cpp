@@ -1,4 +1,5 @@
 #include "stub_ioctl_router.hpp"
+#include "kbase_stub_config.h"
 
 #include "guest_memory_map.h"
 #include "mali_kbase_uapi.h"
@@ -193,8 +194,7 @@ namespace mali_kbase_stub {
 bool stubStrictModeEnabled() {
     int v = g_strict_ioctl_mode.load(std::memory_order_acquire);
     if (v >= 0) return v != 0;
-    const char *env = std::getenv("MALI_KBASE_STUB_STRICT");
-    int resolved = (env && (env[0] == '1' || env[0] == 't' || env[0] == 'T')) ? 1 : 0;
+    int resolved = kbase_stub_config_from_env().stub_strict_mode;
     g_strict_ioctl_mode.store(resolved, std::memory_order_release);
     return resolved != 0;
 }
@@ -205,8 +205,7 @@ bool stubHasLiftedKo() {
 
 void stubKbaseShimHook(LiftedKbaseCPU *cpu, const char *ko_profile, const char *callee) {
     StubContext *ctx = cpu ? static_cast<StubContext *>(cpu->ko.user_ctx) : nullptr;
-    const char *trace = std::getenv("MALI_KBASE_STUB_TRACE");
-    if (trace && trace[0] != '\0' && trace[0] != '0') {
+    if (kbase_stub_config_from_env().stub_trace) {
         std::fprintf(stderr, "[kbase_emu_stub] lifted_ko shim %s::%s(x0=0x%llx, x1=0x%llx, x2=0x%llx)\n",
                      ko_profile ? ko_profile : "ko", callee ? callee : "<unknown>",
                      static_cast<unsigned long long>(cpu->cpu.x[0]),

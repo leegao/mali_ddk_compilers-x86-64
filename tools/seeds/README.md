@@ -15,25 +15,25 @@ Standalone subproject for computing minimal-miss AOT function closures for lifte
 # Analyze vtable & RCC closure stats on any stripped or symbolicated DDK .so
 python3 tools/seeds/cli.py analyze \
   --so ddk/libGLES_mali-X6871-mtk-r54p1.so \
-  --bootstrap-seeds oracle_runtime/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt
+  --bootstrap-seeds src/ddk_compiler/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt
 
 # Evaluate recall & contamination against empirical ground truth
 python3 tools/seeds/cli.py eval \
   --so ddk/libGLES_mali.so \
-  --bootstrap-seeds oracle_runtime/profiles/bootstrap_seeds_google_r54p3.txt \
+  --bootstrap-seeds src/ddk_compiler/profiles/bootstrap_seeds_google_r54p3.txt \
   --ground-truth aot_seeds.txt
 
 # Emit a standalone seed file for bionic2llvm --seed-file / --bootstrap-seeds
 python3 tools/seeds/cli.py emit-seeds \
   --so ddk/libGLES_mali-X6871-mtk-r54p1.so \
-  --bootstrap-seeds oracle_runtime/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt \
+  --bootstrap-seeds src/ddk_compiler/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt \
   --tag mtk-r54p1-X6871 \
   --out /tmp/rcc_seeds_mtk-r54p1-X6871.txt
 
 # Harvest runtime JIT misses out-of-loop and merge their RCC closure
 python3 tools/seeds/cli.py harvest-jit \
   --so ddk/libGLES_mali-X6871-mtk-r54p1.so \
-  --base-seeds oracle_runtime/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt \
+  --base-seeds src/ddk_compiler/profiles/bootstrap_seeds_mtk-r54p1-X6871.txt \
   --jit-cache-dir /path/to/jit_cache/mtk-r54p1-X6871_e211b92d \
   --tag mtk-r54p1-X6871 \
   --out /tmp/merged_seeds_mtk-r54p1-X6871.txt

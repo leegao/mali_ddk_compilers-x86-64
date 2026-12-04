@@ -15,6 +15,7 @@
 #include "mali_kbase_uapi.h"
 #include "stub_csf_queue_engine.hpp"
 #include "stub_device_state.hpp"
+#include "kbase_stub_config.h"
 #include "stub_dmabuf_sync.hpp"
 #include "stub_ioctl_router.hpp"
 
@@ -38,8 +39,7 @@ using mali_kbase_stub::StubDeviceState;
 bool stubTraceEnabled() {
     static int cached = -1;
     if (cached < 0) {
-        const char *env = std::getenv("MALI_KBASE_STUB_TRACE");
-        cached = (env && env[0] == '1') ? 1 : 0;
+        cached = kbase_stub_config_from_env().stub_trace;
     }
     return cached != 0;
 }

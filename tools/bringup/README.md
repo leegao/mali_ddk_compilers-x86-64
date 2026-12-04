@@ -1,6 +1,6 @@
 # `tools/bringup/` — Mali DDK Bringup Automation Toolkit
 
-Pure-Python (zero external dependencies) CLI tools for onboarding AArch64 `libGLES_mali*.so` DDKs across all three Mali families (Valhall CSF, Valhall JM, and Bifrost JM) into `oracle_runtime/` and `bifrost_oracle_runtime/`.
+Pure-Python (zero external dependencies) CLI tools for onboarding AArch64 `libGLES_mali*.so` DDKs across all three Mali families (Valhall CSF, Valhall JM, and Bifrost JM) into `src/ddk_compiler/` and `bifrost_oracle_runtime/`.
 
 ## Tools
 

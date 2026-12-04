@@ -31,99 +31,14 @@ const VkAllocationCallbacks* icdGetSidecarAllocator(const VkAllocationCallbacks*
 struct MaliIcdPhysicalDevice {
     uintptr_t loader_magic = ICD_LOADER_MAGIC;
     uint64_t  sidecar_tag = MALI_SIDECAR_TAG_PHYSDEV;
-    void*     native_phys_dev = nullptr; // Real VkPhysicalDevice allocated by r54p3_lifted.o
+    void*     native_phys_dev = nullptr;
     void*     parent_instance = nullptr;
     uint8_t   aot_internal[2048]{};
     uint8_t   aot_inst_internal[512]{};
     bool      aot_layout_initialized = false;
 
-    void* getAotHandle() {
-        if (native_phys_dev) return native_phys_dev;
-        initAotInternalLayout();
-        return aot_internal;
-    }
-
-    void initAotInternalLayout() {
-        if (aot_layout_initialized) return;
-        std::memset(aot_internal, 0, sizeof(aot_internal));
-        std::memset(aot_inst_internal, 0, sizeof(aot_inst_internal));
-
-        uint32_t gpu_product_id = MALI_PROFILE_G615_CSF;
-        {
-            int mfd = mali_kbase_emu_open_direct("/dev/mali0", 2 /* O_RDWR */);
-            if (mfd >= 0) {
-                uint8_t tlv[2048]{};
-                struct { uint64_t buffer; uint32_t size; uint32_t flags; } gp{reinterpret_cast<uint64_t>(tlv), sizeof(tlv), 0};
-                int sz = mali_kbase_emu_ioctl_direct(mfd, 0xc0108003UL /* KBASE_IOCTL_GET_GPUPROPS */, &gp);
-                if (sz > 0 && sz <= static_cast<int>(sizeof(tlv))) {
-                    size_t off = 0;
-                    while (off + 4 <= static_cast<size_t>(sz)) {
-                        uint32_t hdr = 0;
-                        std::memcpy(&hdr, tlv + off, 4);
-                        off += 4;
-                        uint32_t prop_id = hdr >> 2;
-                        uint32_t vlen = 1U << (hdr & 3U);
-                        if (off + vlen > static_cast<size_t>(sz)) break;
-                        if (prop_id == 1U /* PRODUCT_ID */ && vlen == 4U) {
-                            std::memcpy(&gpu_product_id, tlv + off, 4);
-                            break;
-                        }
-                        off += vlen;
-                    }
-                }
-                mali_kbase_emu_close_direct(mfd);
-            }
-        }
-        uint64_t raw_gpu_id = (static_cast<uint64_t>(gpu_product_id) << 16) | 1ULL;
-        const char* gpu_model = "Arm Mali-G615";
-        if (gpu_product_id == MALI_PROFILE_G76_JM) gpu_model = "Arm Mali-G76";
-        else if (gpu_product_id == MALI_PROFILE_G78_JM) gpu_model = "Arm Mali-G78";
-        else if (gpu_product_id == MALI_PROFILE_G925_CSF) gpu_model = "Arm Immortalis-G925";
-
-        // Populate fields relative to aot_internal (x0) so both direct-x0 and (x0+8) AOT functions succeed:
-        // Direct-x0 functions (MemoryProperties @ 0x978fe0, QueueFamilyProperties @ 0x97ab30, EnumerateDeviceExtensionProperties @ 0x977140):
-        aot_internal[13] = 1U; // sparse binding support -> queueFlags = 0x17
-        *reinterpret_cast<uint32_t*>(aot_internal + 48) = 3U; // memoryTypeCount = 3
-        *reinterpret_cast<uint32_t*>(aot_internal + 52) = 1U; // memoryHeapCount = 1
-        *reinterpret_cast<uint64_t*>(aot_internal + 64) = reinterpret_cast<uint64_t>(aot_inst_internal);
-        // 3 Mali memoryTypes at +152 + i*12:
-        //   [0]: DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT (0x07)
-        //   [1]: DEVICE_LOCAL | HOST_VISIBLE | HOST_CACHED   (0x0B)
-        //   [2]: DEVICE_LOCAL | LAZILY_ALLOCATED             (0x11)
-        *reinterpret_cast<uint32_t*>(aot_internal + 160 + 0 * 12) = 0x07U;
-        *reinterpret_cast<uint32_t*>(aot_internal + 160 + 1 * 12) = 0x0FU;
-        *reinterpret_cast<uint32_t*>(aot_internal + 160 + 2 * 12) = 0x11U;
-        // 1 MemoryHeap at +712: 8 GiB DEVICE_LOCAL
-        *reinterpret_cast<uint64_t*>(aot_internal + 712) = (8ULL << 30);
-        *reinterpret_cast<uint32_t*>(aot_internal + 720) = 1U; // VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
-        *reinterpret_cast<uint32_t*>(aot_internal + 0x2e0) = 4096U; // buffer alignment in aot_vkGetBufferMemoryRequirements (0x00939670)
-        *reinterpret_cast<uint32_t*>(aot_internal + 752) = 0xFFFFFFFFU; // hw extension bitmask + timestampValidBits = 64
-
-        // (x0 + 8) shifted view for aot_vkGetPhysicalDeviceProperties (0x977730 -> 0x977738)
-        // We store a second dedicated block at aot_internal + 1024 where base = aot_internal + 1024 + 8:
-        uint8_t* pbase = aot_internal + 1024 + 8;
-        *reinterpret_cast<uint32_t*>(pbase + 8)  = static_cast<uint32_t>(raw_gpu_id); // deviceID
-        *reinterpret_cast<uint32_t*>(pbase + 12) = 0x13B5U; // vendorID (Arm Ltd.)
-        *reinterpret_cast<uint32_t*>(pbase + 20) = 65536U;  // maxUniformBufferRange
-        *reinterpret_cast<uint32_t*>(pbase + 48) = (54U << 22) | (3U << 12); // driverVersion r54p3
-        const uint8_t uuid[16] = {'M','A','L','I','-','G','6','1','5','-','R','5','4','P','3','0'};
-        std::memcpy(pbase + 96, uuid, 16);
-        // VkPipelineCacheHeaderVersionOne at pbase + 0x70..+0x8f (read by aot_vkCreatePipelineCache / aot_vkGetPipelineCacheData)
-        *reinterpret_cast<uint32_t*>(pbase + 0x70) = 32U; // headerSize
-        *reinterpret_cast<uint32_t*>(pbase + 0x74) = 1U;  // VK_PIPELINE_CACHE_HEADER_VERSION_ONE
-        *reinterpret_cast<uint32_t*>(pbase + 0x78) = 0x13B5U; // vendorID
-        *reinterpret_cast<uint32_t*>(pbase + 0x7c) = static_cast<uint32_t>(raw_gpu_id); // deviceID
-        std::memcpy(pbase + 0x80, uuid, 16);
-        std::snprintf(reinterpret_cast<char*>(pbase + 192), 256,
-                      "%s (AOT %s via mali_kbase_emu)",
-                      gpu_model,
-                      g_aot_rt.mapper.driver_version.c_str());
-        std::memcpy(aot_internal + 8 + 192, pbase + 192, 256);
-        pbase[745] = 0x80U; // timestampComputeAndGraphics = VK_TRUE
-        *reinterpret_cast<float*>(pbase + 748)    = 1000.0f; // timestampPeriod = 1.0 ns
-        *reinterpret_cast<uint32_t*>(pbase + 752) = 0xFFFFFFFFU;
-        aot_layout_initialized = true;
-    }
+    void* getAotHandle();
+    void initAotInternalLayout();
 };
 
 struct MaliIcdInstance {
@@ -172,54 +87,6 @@ struct MaliIcdDevice {
     uint8_t              kcpu_queue_id  = 0;
 };
 
-static inline MaliIcdInstance* icdGetInstance(const void* handle) {
-    if (!handle) return nullptr;
-    if (auto* s = icdGetSidecar<MaliIcdInstance>(handle, MALI_SIDECAR_TAG_INSTANCE)) {
-        return s;
-    }
-    const auto* raw = static_cast<const MaliIcdInstance*>(handle);
-    if (raw->loader_magic == ICD_LOADER_MAGIC && raw->sidecar_tag == MALI_SIDECAR_TAG_INSTANCE) {
-        return const_cast<MaliIcdInstance*>(raw);
-    }
-    return nullptr;
-}
-
-static inline MaliIcdPhysicalDevice* icdGetPhysicalDevice(const void* handle) {
-    if (!handle) return nullptr;
-    if (auto* s = icdGetSidecar<MaliIcdPhysicalDevice>(handle, MALI_SIDECAR_TAG_PHYSDEV)) {
-        return s;
-    }
-    const auto* raw = static_cast<const MaliIcdPhysicalDevice*>(handle);
-    if (raw->loader_magic == ICD_LOADER_MAGIC && raw->sidecar_tag == MALI_SIDECAR_TAG_PHYSDEV) {
-        return const_cast<MaliIcdPhysicalDevice*>(raw);
-    }
-    return nullptr;
-}
-
-static inline MaliIcdDevice* icdGetDevice(const void* handle) {
-    if (!handle) return nullptr;
-    if (auto* s = icdGetSidecar<MaliIcdDevice>(handle, MALI_SIDECAR_TAG_DEVICE)) {
-        return s;
-    }
-    const auto* raw = static_cast<const MaliIcdDevice*>(handle);
-    if (raw->loader_magic == ICD_LOADER_MAGIC && raw->sidecar_tag == MALI_SIDECAR_TAG_DEVICE) {
-        return const_cast<MaliIcdDevice*>(raw);
-    }
-    return nullptr;
-}
-
-static inline MaliIcdQueue* icdGetQueue(const void* handle) {
-    if (!handle) return nullptr;
-    if (auto* s = icdGetSidecar<MaliIcdQueue>(handle, MALI_SIDECAR_TAG_QUEUE)) {
-        return s;
-    }
-    const auto* raw = static_cast<const MaliIcdQueue*>(handle);
-    if (raw->loader_magic == ICD_LOADER_MAGIC && raw->sidecar_tag == MALI_SIDECAR_TAG_QUEUE) {
-        return const_cast<MaliIcdQueue*>(raw);
-    }
-    return nullptr;
-}
-
 struct MaliIcdDeviceMemory {
     uint64_t gpu_va     = 0;
     uint64_t size_bytes = 0;
@@ -228,17 +95,17 @@ struct MaliIcdDeviceMemory {
 };
 
 struct MaliIcdBuffer {
-    uint64_t hdr_meta     = 9;     // +0x00: libGLES_mali.so object type = 9 (VkBuffer)
-    uint64_t dev_plus_8   = 0;     // +0x08: device + 8
-    uint64_t usage        = 0;     // +0x10: 64-bit usage (VkBufferCreateInfo::usage or VkBufferUsageFlags2CreateInfoKHR)
-    uint32_t create_flags = 0;     // +0x18: VkBufferCreateFlags
-    uint32_t ext_handles  = 0;     // +0x1c: VkExternalMemoryHandleTypeFlags
-    uint64_t bound_gpu_va = 0;     // +0x20: GPU VA (read by aot_vkGetBufferDeviceAddress @ 0x009398c0)
-    uint64_t size_bytes   = 0;     // +0x28: size in bytes (read by aot_vkGetBufferMemoryRequirements @ 0x00939670)
-    uint8_t  is_sparse    = 0;     // +0x30: (flags >> 3) & 1 (read by aot_vkGetBufferMemoryRequirements @ 0x00939670)
-    uint8_t  pad31[7]{};           // +0x31..0x37
-    uint64_t size         = 0;     // +0x38: alias of size_bytes
-    uint64_t reserved40   = 0;     // +0x40
+    uint64_t hdr_meta     = 9;
+    uint64_t dev_plus_8   = 0;
+    uint64_t usage        = 0;
+    uint32_t create_flags = 0;
+    uint32_t ext_handles  = 0;
+    uint64_t bound_gpu_va = 0;
+    uint64_t size_bytes   = 0;
+    uint8_t  is_sparse    = 0;
+    uint8_t  pad31[7]{};
+    uint64_t size         = 0;
+    uint64_t reserved40   = 0;
 };
 static_assert(offsetof(MaliIcdBuffer, bound_gpu_va) == 0x20,
               "MaliIcdBuffer::bound_gpu_va must be at byte offset 0x20 (matching libGLES_mali.so)");
@@ -254,7 +121,7 @@ struct MaliIcdShaderModule {
     uint64_t              exec_bo_gpu_va           = 0;
     uint8_t               sha1_digest[20]{};
     std::string           deserialized_c_source;
-    uint32_t              execution_model          = 0; // 0=Vertex, 4=Fragment, 5=GLCompute
+    uint32_t              execution_model          = 0;
     bool                  has_image_sample         = false;
     bool                  has_ubo_load             = false;
     bool                  has_push_constant        = false;
@@ -287,13 +154,13 @@ struct MaliIcdPipeline {
     bool                           is_compute     = true;
     uint64_t                       aot_pipeline_handle = 0;
     uint32_t                       vertex_stride  = 0;
-    uint32_t                       topology       = 3; // VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+    uint32_t                       topology       = 3;
     uint32_t                       cull_mode      = 0;
     uint32_t                       front_face     = 0;
     uint32_t                       polygon_mode   = 0;
     bool                           depth_test     = true;
     bool                           depth_write    = true;
-    uint32_t                       depth_compare  = 1; // VK_COMPARE_OP_LESS
+    uint32_t                       depth_compare  = 1;
     bool                           blend_enable   = false;
     std::vector<MaliVertexBindingDesc> vertex_bindings;
     std::vector<MaliVertexAttrDesc>    vertex_attrs;
@@ -372,10 +239,10 @@ struct MaliIcdImageView {
 };
 
 struct MaliIcdSampler {
-    uint32_t mag_filter     = 1; // VK_FILTER_LINEAR
-    uint32_t min_filter     = 1; // VK_FILTER_LINEAR
-    uint32_t mipmap_mode    = 1; // VK_SAMPLER_MIPMAP_MODE_LINEAR
-    uint32_t address_mode_u = 0; // VK_SAMPLER_ADDRESS_MODE_REPEAT
+    uint32_t mag_filter     = 1;
+    uint32_t min_filter     = 1;
+    uint32_t mipmap_mode    = 1;
+    uint32_t address_mode_u = 0;
     uint32_t address_mode_v = 0;
     uint32_t address_mode_w = 0;
     float    max_anisotropy = 1.0f;
@@ -388,8 +255,6 @@ struct MaliIcdRenderPass {
     uint32_t color_load_op    = 0;
     uint32_t depth_load_op    = 0;
 };
-
-struct MaliIcdImage;
 
 struct MaliIcdFramebuffer {
     uint32_t           width = 64, height = 64;
@@ -448,52 +313,13 @@ struct MaliIcdCommandBuffer {
     uint32_t                         rp_draw_counter    = 0;
 };
 
-static inline MaliIcdCommandBuffer* icdGetCommandBuffer(const void* handle) {
-    if (!handle) return nullptr;
-    if (auto* s = icdGetSidecar<MaliIcdCommandBuffer>(handle, MALI_SIDECAR_TAG_CMDBUF)) {
-        return s;
-    }
-    const auto* raw = static_cast<const MaliIcdCommandBuffer*>(handle);
-    if (raw->loader_magic == ICD_LOADER_MAGIC && raw->sidecar_tag == MALI_SIDECAR_TAG_CMDBUF) {
-        return const_cast<MaliIcdCommandBuffer*>(raw);
-    }
-    return nullptr;
-}
+MaliIcdInstance* icdGetInstance(const void* handle);
+MaliIcdPhysicalDevice* icdGetPhysicalDevice(const void* handle);
+MaliIcdDevice* icdGetDevice(const void* handle);
+MaliIcdQueue* icdGetQueue(const void* handle);
+MaliIcdCommandBuffer* icdGetCommandBuffer(const void* handle);
+void* resolveAotHandle(void* handle);
 
-static inline void* resolveAotHandle(void* handle) {
-    if (!handle) return nullptr;
-    if (icdHasSidecarSlot(handle)) return handle;
-    const uintptr_t addr = reinterpret_cast<uintptr_t>(handle);
-    if (addr < 0x10000ULL || (addr & 0x7ULL) != 0ULL) return handle;
-    const auto* words = static_cast<const uint64_t*>(handle);
-    // Note: libvulkan.so.1 overwrites words[0] (VK_LOADER_DATA) with its dispatch table pointer,
-    // so identify MaliIcd* wrapper structs by their 64-bit sidecar_tag in words[1].
-    switch (words[1]) {
-        case MALI_SIDECAR_TAG_INSTANCE: {
-            const auto* s = static_cast<const MaliIcdInstance*>(handle);
-            return s->native_instance ? s->native_instance : handle;
-        }
-        case MALI_SIDECAR_TAG_PHYSDEV: {
-            const auto* s = static_cast<const MaliIcdPhysicalDevice*>(handle);
-            return s->native_phys_dev ? s->native_phys_dev : handle;
-        }
-        case MALI_SIDECAR_TAG_DEVICE: {
-            const auto* s = static_cast<const MaliIcdDevice*>(handle);
-            return s->native_device ? s->native_device : handle;
-        }
-        case MALI_SIDECAR_TAG_QUEUE: {
-            const auto* s = static_cast<const MaliIcdQueue*>(handle);
-            return s->native_queue ? s->native_queue : handle;
-        }
-        case MALI_SIDECAR_TAG_CMDBUF: {
-            const auto* s = static_cast<const MaliIcdCommandBuffer*>(handle);
-            return s->native_cmdbuf ? s->native_cmdbuf : handle;
-        }
-        default:
-            return handle;
-    }
-}
-
-extern std::mutex   g_icd_mutex;
+extern std::mutex g_icd_mutex;
 
 uint64_t icdAllocKbaseBo(MaliIcdDevice* dev, uint64_t pages, uint64_t flags);

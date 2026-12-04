@@ -4,6 +4,7 @@
  */
 
 #include "lifted_csffw.h"
+#include "kbase_stub_config.h"
 #include "generated/csffw_genxml_decode.h"
 
 #include <pthread.h>
@@ -194,7 +195,7 @@ static pthread_once_t g_csffw_img_once = PTHREAD_ONCE_INIT;
 static struct csffw_parsed_image g_csffw_img;
 
 static void csffw_load_default_image_once(void) {
-    const char *env_path = getenv("MALI_CSFFW_BIN");
+    const char *env_path = kbase_stub_config_from_env().csffw_bin_path;
     (void)csffw_parse_binary_file(env_path, &g_csffw_img);
 }
 

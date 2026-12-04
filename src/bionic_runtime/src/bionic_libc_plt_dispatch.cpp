@@ -21,6 +21,11 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <dirent.h>
+#include <cmath>
+#include <ctime>
+#include <pwd.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -895,6 +900,166 @@ void stub_hidl_string_ctor(AOTCPUState *cpu) {
     }
 }
 
+
+void stub_strncat(AOTCPUState *cpu) {
+    char *r = std::strncat(reinterpret_cast<char *>(cpu->x[0]),
+                           reinterpret_cast<const char *>(cpu->x[1]),
+                           static_cast<size_t>(cpu->x[2]));
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+
+void stub_sprintf(AOTCPUState *cpu) {
+    char *dst = reinterpret_cast<char *>(cpu->x[0]);
+    const char *fmt = reinterpret_cast<const char *>(cpu->x[1]);
+    int gpr_idx = 2;
+    int fp_idx = 0;
+    size_t n = formatAapcs64Core(dst, 65536, fmt,
+                                 [&]() -> uint64_t { return (gpr_idx < 8) ? cpu->x[gpr_idx++] : 0ULL; },
+                                 [&]() -> double {
+                                     if (fp_idx >= 8) return 0.0;
+                                     double d = 0.0;
+                                     std::memcpy(&d, &cpu->v[fp_idx++], sizeof(d));
+                                     return d;
+                                 });
+    cpu->x[0] = static_cast<uint64_t>(n);
+}
+
+void stub_fprintf(AOTCPUState *cpu) {
+    FILE *fp = reinterpret_cast<FILE *>(cpu->x[0]);
+    const char *fmt = reinterpret_cast<const char *>(cpu->x[1]);
+    char buf[4096];
+    int gpr_idx = 2;
+    int fp_idx = 0;
+    size_t n = formatAapcs64Core(buf, sizeof(buf), fmt,
+                                 [&]() -> uint64_t { return (gpr_idx < 8) ? cpu->x[gpr_idx++] : 0ULL; },
+                                 [&]() -> double {
+                                     if (fp_idx >= 8) return 0.0;
+                                     double d = 0.0;
+                                     std::memcpy(&d, &cpu->v[fp_idx++], sizeof(d));
+                                     return d;
+                                 });
+    if (fp) {
+        std::fwrite(buf, 1, std::min<size_t>(n, sizeof(buf) - 1), fp);
+    }
+    cpu->x[0] = static_cast<uint64_t>(n);
+}
+
+void stub_printf(AOTCPUState *cpu) {
+    const char *fmt = reinterpret_cast<const char *>(cpu->x[0]);
+    char buf[4096];
+    int gpr_idx = 1;
+    int fp_idx = 0;
+    size_t n = formatAapcs64Core(buf, sizeof(buf), fmt,
+                                 [&]() -> uint64_t { return (gpr_idx < 8) ? cpu->x[gpr_idx++] : 0ULL; },
+                                 [&]() -> double {
+                                     if (fp_idx >= 8) return 0.0;
+                                     double d = 0.0;
+                                     std::memcpy(&d, &cpu->v[fp_idx++], sizeof(d));
+                                     return d;
+                                 });
+    std::fwrite(buf, 1, std::min<size_t>(n, sizeof(buf) - 1), stdout);
+    cpu->x[0] = static_cast<uint64_t>(n);
+}
+
+void stub_vfprintf(AOTCPUState *cpu) {
+    FILE *fp = reinterpret_cast<FILE *>(cpu->x[0]);
+    const char *fmt = reinterpret_cast<const char *>(cpu->x[1]);
+    char buf[4096];
+    GuestAapcs64VaList va{};
+    if (isValidGuestPtr(cpu->x[2])) {
+        std::memcpy(&va, reinterpret_cast<const void *>(cpu->x[2]), sizeof(va));
+    }
+    size_t n = formatAapcs64Core(buf, sizeof(buf), fmt,
+                                 [&]() { return va.nextGpr(); },
+                                 [&]() { return va.nextFp(); });
+    if (fp && n > 0) {
+        std::fwrite(buf, 1, std::min<size_t>(n, sizeof(buf) - 1), fp);
+    }
+    cpu->x[0] = static_cast<uint64_t>(n);
+}
+
+void stub_sscanf(AOTCPUState *cpu) {
+    const char *str = reinterpret_cast<const char *>(cpu->x[0]);
+    const char *fmt = reinterpret_cast<const char *>(cpu->x[1]);
+    int r = std::sscanf(str ? str : "", fmt ? fmt : "",
+                        reinterpret_cast<void *>(cpu->x[2]),
+                        reinterpret_cast<void *>(cpu->x[3]),
+                        reinterpret_cast<void *>(cpu->x[4]),
+                        reinterpret_cast<void *>(cpu->x[5]),
+                        reinterpret_cast<void *>(cpu->x[6]),
+                        reinterpret_cast<void *>(cpu->x[7]));
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+void stub_fclose(AOTCPUState *cpu) {
+    FILE *fp = reinterpret_cast<FILE *>(cpu->x[0]);
+    int r = fp ? std::fclose(fp) : 0;
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+void stub_sincosf(AOTCPUState *cpu) {
+    float x = 0.0f;
+    std::memcpy(&x, &cpu->v[0], 4);
+    float *s = reinterpret_cast<float *>(cpu->x[0]);
+    float *c = reinterpret_cast<float *>(cpu->x[1]);
+    if (s && c) ::sincosf(x, s, c);
+}
+
+void stub_gnu_strerror_r(AOTCPUState *cpu) {
+    char *r = ::strerror_r(static_cast<int>(cpu->x[0]),
+                           reinterpret_cast<char *>(cpu->x[1]),
+                           static_cast<size_t>(cpu->x[2]));
+    cpu->x[0] = reinterpret_cast<uint64_t>(r);
+}
+
+void stub_localtime(AOTCPUState *cpu) {
+    const time_t *tp = reinterpret_cast<const time_t *>(cpu->x[0]);
+    cpu->x[0] = reinterpret_cast<uint64_t>(tp ? std::localtime(tp) : nullptr);
+}
+
+void stub_localtime_r(AOTCPUState *cpu) {
+    const time_t *tp = reinterpret_cast<const time_t *>(cpu->x[0]);
+    struct tm *res = reinterpret_cast<struct tm *>(cpu->x[1]);
+    cpu->x[0] = reinterpret_cast<uint64_t>((tp && res) ? ::localtime_r(tp, res) : nullptr);
+}
+
+void stub_strftime(AOTCPUState *cpu) {
+    size_t r = std::strftime(reinterpret_cast<char *>(cpu->x[0]),
+                             static_cast<size_t>(cpu->x[1]),
+                             reinterpret_cast<const char *>(cpu->x[2]),
+                             reinterpret_cast<const struct tm *>(cpu->x[3]));
+    cpu->x[0] = static_cast<uint64_t>(r);
+}
+
+void stub_getpwuid(AOTCPUState *cpu) {
+    cpu->x[0] = reinterpret_cast<uint64_t>(::getpwuid(static_cast<uid_t>(cpu->x[0])));
+}
+
+void stub_getpwnam(AOTCPUState *cpu) {
+    const char *name = reinterpret_cast<const char *>(cpu->x[0]);
+    cpu->x[0] = reinterpret_cast<uint64_t>(name ? ::getpwnam(name) : nullptr);
+}
+
+void stub_prctl(AOTCPUState *cpu) {
+    int op = static_cast<int>(cpu->x[0]);
+    if (op == 0x53564d41) { cpu->x[0] = 0; return; }
+    int r = ::prctl(op, cpu->x[1], cpu->x[2], cpu->x[3], cpu->x[4]);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+void stub_syscall(AOTCPUState *cpu) {
+    long nr = static_cast<long>(cpu->x[0]);
+    long r = -1;
+    switch (nr) {
+        case 178: r = ::syscall(SYS_gettid); break;
+        case 172: r = ::syscall(SYS_getpid); break;
+        case 98:  r = ::syscall(SYS_futex, cpu->x[1], cpu->x[2], cpu->x[3], cpu->x[4], cpu->x[5], cpu->x[6]); break;
+        case 278: r = ::syscall(SYS_getrandom, cpu->x[1], cpu->x[2], cpu->x[3]); break;
+        default: errno = ENOSYS; r = -1; break;
+    }
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
 void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
     using namespace mali_bionic::stub_dsl;
     reg.registerTable({
@@ -936,6 +1101,8 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("strcmp", stub_strcmp),
         custom("strncmp", stub_strncmp),
         custom("strtok_r", stub_strtok_r),
+        custom("strncat", stub_strncat),
+        custom("__strncat_chk", stub_strncat),
         custom("wmemchr", stub_wmemchr),
         custom("wmemcpy", stub_wmemcpy),
         custom("wmemmove", stub_wmemmove),
@@ -946,6 +1113,13 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("__vsnprintf_chk", stub_vsnprintf_chk),
         custom("snprintf", stub_snprintf),
         custom("__snprintf_chk", stub_snprintf_chk),
+        custom("sprintf", stub_sprintf),
+        custom("fprintf", stub_fprintf),
+        custom("printf", stub_printf),
+        custom("vfprintf", stub_vfprintf),
+        custom("sscanf", stub_sscanf),
+        custom("sincosf", stub_sincosf),
+        custom("__gnu_strerror_r", stub_gnu_strerror_r),
         custom("strtoull", stub_strtoull),
         custom("strtoul", stub_strtoull),
         custom("strtoll", stub_strtoll),
@@ -991,6 +1165,14 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("closedir", stub_closedir),
         custom("access", stub_access),
         custom("fopen", stub_fopen),
+        custom("fclose", stub_fclose),
+        custom("localtime", stub_localtime),
+        custom("localtime_r", stub_localtime_r),
+        custom("strftime", stub_strftime),
+        custom("getpwuid", stub_getpwuid),
+        custom("getpwnam", stub_getpwnam),
+        custom("prctl", stub_prctl),
+        custom("syscall", stub_syscall),
         custom("eventfd", stub_eventfd),
         custom("getenv", stub_getenv),
         custom("getpid", stub_getpid),
@@ -1035,10 +1217,7 @@ void registerUnifiedLibcStubsInto(BionicStubRegistry &reg) {
 }
 
 UnifiedStubFn lookupUnifiedLibcStub(std::string_view symbol) {
-    static BionicStubRegistry s_registry;
-    static std::once_flag s_once;
-    std::call_once(s_once, []() { registerUnifiedLibcStubs(s_registry); });
-    return s_registry.lookupCustomFn(std::string(symbol));
+    return BionicStubRegistry::defaultRegistry().lookupCustomFn(std::string(symbol));
 }
 } // namespace mali_bionic
 

@@ -12,6 +12,8 @@
 #include <ctime>
 #include <set>
 #include <sys/prctl.h>
+#include <elf.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
 
@@ -686,6 +688,44 @@ static void test_v52_leb128_and_elf_build_id() {
                 bid.substr(0, 12).c_str());
 }
 
+
+static void test_v53_elf_noalloc_and_unified_plt_lookup() {
+    // 1. Verify zero-alloc ELF64 section lookup on /proc/self/exe and truncated input.
+    int fd = ::open("/proc/self/exe", O_RDONLY);
+    assert(fd >= 0);
+    struct stat st{};
+    assert(::fstat(fd, &st) == 0 && st.st_size > 0);
+    void *map = ::mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
+    ::close(fd);
+    assert(map != MAP_FAILED);
+
+    mali_bionic::elf::Elf64SectionSpan span{};
+    uint16_t e_type = 0;
+    assert(mali_bionic::elf::findElf64SectionByNameNoAlloc(
+        static_cast<const uint8_t *>(map), static_cast<size_t>(st.st_size), ".text", span, &e_type));
+    assert(span.data != nullptr && span.size > 0);
+    assert(e_type == ET_EXEC || e_type == ET_DYN);
+
+    mali_bionic::elf::Elf64SectionSpan missing{};
+    assert(!mali_bionic::elf::findElf64SectionByNameNoAlloc(
+        static_cast<const uint8_t *>(map), static_cast<size_t>(st.st_size), ".does_not_exist_v53", missing));
+    assert(!mali_bionic::elf::findElf64SectionByNameNoAlloc(
+        static_cast<const uint8_t *>(map), 16U, ".text", missing));
+    ::munmap(map, static_cast<size_t>(st.st_size));
+
+    // 2. Verify lookupUnifiedLibcStub resolves both libc and pthread/futex/logcat stubs.
+    static constexpr const char *kExpectedUnified[] = {
+        "malloc", "sprintf", "strncat", "sscanf", "fclose", "localtime_r", "prctl", "syscall",
+        "pthread_mutex_lock", "pthread_once", "pthread_create", "__errno", "__android_log_print",
+        "sem_init", "qsort", "div",
+    };
+    for (const char *sym : kExpectedUnified) {
+        assert(mali_bionic::lookupUnifiedLibcStub(sym) != nullptr);
+    }
+    std::printf("[PASS] test_v53_elf_noalloc_and_unified_plt_lookup (noalloc ELF + %zu unified stubs)\n",
+                sizeof(kExpectedUnified) / sizeof(kExpectedUnified[0]));
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -754,5 +794,6 @@ int main() {
     test_v50_logcat_path_filter_stat_dir_and_realloc();
     test_v51_runtime_bindings_and_unified_libc_stubs();
     test_v52_leb128_and_elf_build_id();
+    test_v53_elf_noalloc_and_unified_plt_lookup();
     return 0;
 }

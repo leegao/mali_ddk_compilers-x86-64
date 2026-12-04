@@ -75,6 +75,22 @@ struct MaliHalDiscovery {
 // Vulkan ICD dispatch table without any LLVM dependency.
 bool discoverMaliHalEntries(const Elf64Image& img, MaliHalDiscovery& out);
 
+// Async-signal-safe, allocation-free ELF64 section lookup and PT_LOAD copy helpers
+// shared by aot_debug_line.cpp and mali_guest_image_mapper.cpp.
+struct Elf64SectionSpan {
+    const uint8_t* data = nullptr;
+    size_t size = 0;
+    uint64_t offset = 0;
+};
+
+bool findElf64SectionByNameNoAlloc(const uint8_t* base, size_t file_size,
+                                   const char* section_name,
+                                   Elf64SectionSpan& out,
+                                   uint16_t* out_e_type = nullptr);
+
+bool copyElf64PtLoadSegmentsNoAlloc(const uint8_t* elf_base, size_t elf_size,
+                                    uint8_t* dst_base, size_t dst_size);
+
 // Fast minimal-I/O ELF64 NT_GNU_BUILD_ID extractors (checks PT_NOTE, then SHT_NOTE).
 bool readGnuBuildIdFromMemory(std::span<const uint8_t> bytes, std::string& out_hex);
 bool readGnuBuildIdFromFile(const std::string& path, std::string& out_hex);

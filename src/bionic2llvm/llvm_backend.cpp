@@ -81,7 +81,7 @@ bool LibLLVM::process_ir(const std::string& ir_text, const std::string& module_i
         ir_text, module_id, out_obj_path, opts, mali_bionic::lifter::nullDiagnosticSink());
     if (!res.ok) {
         if (out_error) *out_error = res.error;
-        std::fprintf(stderr, "[LibLLVM::process_ir] %s\n", res.error.c_str());
+        mali_bionic::lifter::emitDiagf(mali_bionic::lifter::defaultStderrSink(), mali_bionic::lifter::DiagLevel::Error, "LibLLVM::process_ir", "%s", res.error.c_str());
         return false;
     }
     if (out_optimized_ll) {

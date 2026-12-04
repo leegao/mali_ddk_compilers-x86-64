@@ -6,7 +6,7 @@ Recovers:
   2. LLVM NewPM PassModel vtable slots in .data.rel.ro (slot+16 = name() StringRef getter)
 
 Emits either structured JSON or a C++ PassHookSpec array consumable directly by
-oracle_runtime/r54p3_pass_hooks.cpp so --passes / --stop-at / --list-passes
+src/ddk_compiler/r54p3_pass_hooks.cpp so --passes / --stop-at / --list-passes
 work even on 100% stripped vendor DDKs.
 """
 
