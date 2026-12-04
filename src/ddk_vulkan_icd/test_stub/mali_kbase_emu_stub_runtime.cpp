@@ -85,6 +85,27 @@ void initSimulatedKernelStructs(StubContext &ctx) {
                 reinterpret_cast<uintptr_t>(ctx.sim_csg_groups);
         }
     }
+    if (ctx.sim_kctx) {
+        if (!ctx.sim_csf_groups) {
+            ctx.sim_csf_groups = static_cast<uint8_t *>(std::calloc(16U, 1024U));
+        }
+        if (!ctx.sim_csf_queues) {
+            ctx.sim_csf_queues = static_cast<uint8_t *>(std::calloc(mali_bionic::kbase_stub::kStubMaxQueues, 512U));
+        }
+        if (!ctx.sim_vma_region) {
+            ctx.sim_vma_region = static_cast<uint8_t *>(std::calloc(1U, 256U));
+        }
+        // Initialize kctx->csf.queue_list as an empty circular Linux list_head.
+        uint64_t qlist_addr = reinterpret_cast<uintptr_t>(ctx.sim_kctx + lay.kctx_csf_queue_list_off);
+        *reinterpret_cast<uint64_t *>(ctx.sim_kctx + lay.kctx_csf_queue_list_off) = qlist_addr;
+        *reinterpret_cast<uint64_t *>(ctx.sim_kctx + lay.kctx_csf_queue_list_off + 8U) = qlist_addr;
+    }
+    if (ctx.sim_kbdev) {
+        // Initialize kbdev->csf.pending_kick_queues as an empty circular list_head.
+        uint64_t pk_addr = reinterpret_cast<uintptr_t>(ctx.sim_kbdev + lay.kbdev_csf_pending_kick_queues_off);
+        *reinterpret_cast<uint64_t *>(ctx.sim_kbdev + lay.kbdev_csf_pending_kick_queues_off) = pk_addr;
+        *reinterpret_cast<uint64_t *>(ctx.sim_kbdev + lay.kbdev_csf_pending_kick_queues_off + 8U) = pk_addr;
+    }
     if (ctx.ko_cpu) {
         lifted_kbase_cpu_init(ctx.ko_cpu, &ctx, mali_bionic::kbase_stub::stubKbaseShimHook);
     }

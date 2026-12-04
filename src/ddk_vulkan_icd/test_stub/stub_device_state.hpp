@@ -70,6 +70,10 @@ struct StubContext {
     uint8_t *sim_file;
     uint64_t *sim_kfile;
     uint8_t *ioctl_bounce_buf;
+    uint8_t *sim_csf_groups;
+    uint8_t *sim_csf_queues;
+    uint8_t *sim_vma_region;
+    uint32_t sim_csf_queue_count;
     uint64_t last_alloc_va;
     bool last_alloc_ok;
 };
@@ -101,6 +105,14 @@ struct StubDeviceState {
     std::atomic<uint64_t> ko_heap_resets{0};
     std::atomic<uint64_t> ko_csf_group_create_lifted_ok{0};
     std::atomic<uint64_t> ko_csf_group_create_fallbacks{0};
+    std::atomic<uint64_t> ko_csf_queue_register_lifted_ok{0};
+    std::atomic<uint64_t> ko_csf_queue_register_fallbacks{0};
+    std::atomic<uint64_t> ko_csf_queue_bind_lifted_ok{0};
+    std::atomic<uint64_t> ko_csf_queue_bind_fallbacks{0};
+    std::atomic<uint64_t> ko_csf_queue_kick_lifted_ok{0};
+    std::atomic<uint64_t> ko_csf_queue_kick_fallbacks{0};
+    std::atomic<uint64_t> ko_csf_group_term_lifted_ok{0};
+    std::atomic<uint64_t> ko_csf_group_term_fallbacks{0};
 
     static StubDeviceState &global() {
         static StubDeviceState s_global;
@@ -136,6 +148,10 @@ struct StubDeviceState {
         if (ctx->sim_file) { std::free(ctx->sim_file); ctx->sim_file = nullptr; }
         if (ctx->sim_kfile) { std::free(ctx->sim_kfile); ctx->sim_kfile = nullptr; }
         if (ctx->ioctl_bounce_buf) { ::munmap(ctx->ioctl_bounce_buf, 4096U); ctx->ioctl_bounce_buf = nullptr; }
+        if (ctx->sim_csf_groups) { std::free(ctx->sim_csf_groups); ctx->sim_csf_groups = nullptr; }
+        if (ctx->sim_csf_queues) { std::free(ctx->sim_csf_queues); ctx->sim_csf_queues = nullptr; }
+        if (ctx->sim_vma_region) { std::free(ctx->sim_vma_region); ctx->sim_vma_region = nullptr; }
+        ctx->sim_csf_queue_count = 0;
         ctx->in_use = false;
     }
 
@@ -151,6 +167,14 @@ struct StubDeviceState {
         ko_tier1_rejections.store(0, std::memory_order_relaxed);
         ko_csf_group_create_lifted_ok.store(0, std::memory_order_relaxed);
         ko_csf_group_create_fallbacks.store(0, std::memory_order_relaxed);
+        ko_csf_queue_register_lifted_ok.store(0, std::memory_order_relaxed);
+        ko_csf_queue_register_fallbacks.store(0, std::memory_order_relaxed);
+        ko_csf_queue_bind_lifted_ok.store(0, std::memory_order_relaxed);
+        ko_csf_queue_bind_fallbacks.store(0, std::memory_order_relaxed);
+        ko_csf_queue_kick_lifted_ok.store(0, std::memory_order_relaxed);
+        ko_csf_queue_kick_fallbacks.store(0, std::memory_order_relaxed);
+        ko_csf_group_term_lifted_ok.store(0, std::memory_order_relaxed);
+        ko_csf_group_term_fallbacks.store(0, std::memory_order_relaxed);
     }
 
     void resetAll() {

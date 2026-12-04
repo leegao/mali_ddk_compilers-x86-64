@@ -2577,6 +2577,37 @@ static void test_v56_multi_profile_lifted_ko_dispatch() {
         VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, &cg, false) == 0);
         VK_CHECK(dev.ko_csf_group_create_lifted_ok.load(std::memory_order_relaxed) == 1);
         VK_CHECK(dev.ko_csf_group_create_fallbacks.load(std::memory_order_relaxed) == 0);
+        const uint8_t created_group = cg.out.group_handle;
+
+        // Tier-2/3 (CSF-RE-09): CS_QUEUE_REGISTER -> CS_QUEUE_BIND -> CS_QUEUE_KICK ->
+        // CS_QUEUE_GROUP_TERMINATE with fallbacks == 0 across all 3 CSF profiles.
+        struct kbase_ioctl_cs_queue_register qr{};
+        qr.buffer_gpu_addr = alloc_ok.out.gpu_va;
+        qr.buffer_size = 4096U;
+        qr.priority = 1U;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_REGISTER, &qr, false) == 0);
+        VK_CHECK(dev.ko_csf_queue_register_lifted_ok.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_csf_queue_register_fallbacks.load(std::memory_order_relaxed) == 0);
+
+        union kbase_ioctl_cs_queue_bind qb{};
+        qb.in.buffer_gpu_addr = alloc_ok.out.gpu_va;
+        qb.in.group_handle = created_group;
+        qb.in.csi_index = 0U;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_BIND, &qb, false) == 0);
+        VK_CHECK(dev.ko_csf_queue_bind_lifted_ok.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_csf_queue_bind_fallbacks.load(std::memory_order_relaxed) == 0);
+
+        struct kbase_ioctl_cs_queue_kick qk{};
+        qk.buffer_gpu_addr = alloc_ok.out.gpu_va;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_KICK, &qk, false) == 0);
+        VK_CHECK(dev.ko_csf_queue_kick_lifted_ok.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_csf_queue_kick_fallbacks.load(std::memory_order_relaxed) == 0);
+
+        struct kbase_ioctl_cs_queue_group_term gt{};
+        gt.group_handle = created_group;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_QUEUE_GROUP_TERMINATE, &gt, false) == 0);
+        VK_CHECK(dev.ko_csf_group_term_lifted_ok.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_csf_group_term_fallbacks.load(std::memory_order_relaxed) == 0);
 
         dev.resetAll();
     }

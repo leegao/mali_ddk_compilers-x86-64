@@ -790,6 +790,10 @@ add_subdirectory(src)
     add_test(NAME test_python_generators
     COMMAND ${Python3_EXECUTABLE} -m unittest discover -s "${CMAKE_SOURCE_DIR}/scripts/tests" -p "test_*.py" -v
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME test_verify_ko_profile_layouts
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/verify_ko_profile_layouts.py"
+                     --hpp "${CMAKE_CURRENT_SOURCE_DIR}/src/ddk_vulkan_icd/test_stub/ko_profile_layout.hpp"
+                     --ll-dir "${CMAKE_CURRENT_BINARY_DIR}/lifted_ko")
 add_test(NAME test_hygiene_generated_no_drift
     COMMAND env -u BASH_ENV bash "${CMAKE_SOURCE_DIR}/scripts/regenerate_all.sh" --check
 )

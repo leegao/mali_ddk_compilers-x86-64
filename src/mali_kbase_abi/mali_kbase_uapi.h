@@ -450,6 +450,31 @@ union kbase_ioctl_cs_queue_group_create_1_18 {
    } out;
 };
 
+/* 56-byte Pixel r54p3 userspace layout (note: CSF-RE-03 audit confirmed bundled
+ * r47p0/r54p1 .ko modules dispatch 40B, 64B [0xc040803a], and 112B [0xc070803a]). */
+union kbase_ioctl_cs_queue_group_create_64 {
+   struct {
+      __u64 tiler_mask;
+      __u64 fragment_mask;
+      __u64 compute_mask;
+      __u8 cs_min;
+      __u8 priority;
+      __u8 tiler_max;
+      __u8 fragment_max;
+      __u8 compute_max;
+      __u8 csi_handlers;
+      __u8 padding[2];
+      __u64 reserved;
+      __u64 dvs_buf;
+      __u64 extra[2];
+   } in;
+   struct {
+      __u8 group_handle;
+      __u8 padding[3];
+      __u32 group_uid;
+   } out;
+};
+
 /* 56-byte Pixel r54p3 layout */
 union kbase_ioctl_cs_queue_group_create_56 {
    struct {
@@ -790,6 +815,8 @@ struct kbase_ioctl_context_priority_check {
    _IOWR(KBASE_IOCTL_TYPE, 58, union kbase_ioctl_cs_queue_group_create_1_18)
 #define KBASE_IOCTL_CS_QUEUE_GROUP_CREATE \
    _IOWR(KBASE_IOCTL_TYPE, 58, union kbase_ioctl_cs_queue_group_create_56)
+#define KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_64 \
+   _IOWR(KBASE_IOCTL_TYPE, 58, union kbase_ioctl_cs_queue_group_create_64)
 #define KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_112 \
    _IOWR(KBASE_IOCTL_TYPE, 58, union kbase_ioctl_cs_queue_group_create_112)
 #define KBASE_IOCTL_MEM_ALLOC_EX \

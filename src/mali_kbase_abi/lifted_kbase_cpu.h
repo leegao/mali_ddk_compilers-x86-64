@@ -68,6 +68,9 @@ enum LiftedKernelShimId {
     KO_SHIM_NOOP_EXTERNAL                    = 24,
     KO_SHIM_JD_SUBMIT_ATOM                   = 25,
     KO_SHIM_JD_RUN_ATOM                      = 26,
+    KO_SHIM_REGION_FIND_ENCLOSING            = 27,
+    KO_SHIM_LIST_ADD_VALID                   = 28,
+    KO_SHIM_LIST_DEL_ENTRY_VALID             = 29,
 };
 
 #define LIFTED_KO_DEBUG_RECORD_STACKFRAMES (1U << 0)

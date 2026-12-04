@@ -741,6 +741,9 @@ const char *lifted_kernel_shim_id_name(uint32_t shim_id) {
     case KO_SHIM_JD_SUBMIT_ATOM:                  return "jd_submit_atom";
     case KO_SHIM_JD_RUN_ATOM:                     return "jd_run_atom";
     case KO_SHIM_NOOP_EXTERNAL:                   return "__noop_external";
+    case KO_SHIM_REGION_FIND_ENCLOSING:           return "kbase_region_tracker_find_region_enclosing_address";
+    case KO_SHIM_LIST_ADD_VALID:                  return "__list_add_valid";
+    case KO_SHIM_LIST_DEL_ENTRY_VALID:            return "__list_del_entry_valid";
     default:                                      return "unknown";
     }
 }
@@ -795,6 +798,10 @@ void lifted_kernel_shim_dispatch_id(LiftedKbaseCPU *cpu, uint32_t profile_id, ui
             return;
         }
         cpu->cpu.x[0] = (uintptr_t)&cpu->ko.dev_list_head[0];
+        return;
+    case KO_SHIM_LIST_ADD_VALID:
+    case KO_SHIM_LIST_DEL_ENTRY_VALID:
+        cpu->cpu.x[0] = 1;
         return;
     case KO_SHIM_NOOP_EXTERNAL:
         cpu->cpu.x[0] = 0;

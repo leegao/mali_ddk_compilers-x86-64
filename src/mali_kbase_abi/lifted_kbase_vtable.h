@@ -31,8 +31,11 @@ typedef struct LiftedKbaseKoVtable {
     LiftedKoEntryFn kbase_csf_queue_register;
     LiftedKoEntryFn kbase_csf_queue_register_ex;
     LiftedKoEntryFn kbase_csf_queue_bind;
+    LiftedKoEntryFn kbase_csf_queue_kick;
+    LiftedKoEntryFn kbase_csf_queue_terminate;
     LiftedKoEntryFn kbasep_cs_queue_group_create_1_6;
     LiftedKoEntryFn kbasep_cs_queue_group_create_1_18;
+    LiftedKoEntryFn kbase_csf_queue_group_terminate;
     LiftedKoEntryFn kbasep_cs_tiler_heap_init;
     LiftedKoEntryFn kbasep_cs_tiler_heap_init_1_13;
     LiftedKoEntryFn kbase_ioctl;

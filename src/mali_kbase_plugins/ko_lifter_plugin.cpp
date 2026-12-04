@@ -103,6 +103,9 @@ ForeignFunctionRegistry buildLinuxKernelForeignRegistry(
     reg.registerKernelShim("kbase_csf_firmware_get_glb_iface", KO_SHIM_KBASE_CSF_FIRMWARE_GET_GLB_IFACE);
     reg.registerKernelShim("csf_queue_register_internal", KO_SHIM_CSF_QUEUE_REGISTER_INTERNAL);
     reg.registerKernelShim("create_queue_group", KO_SHIM_CREATE_QUEUE_GROUP);
+    reg.registerKernelShim("kbase_region_tracker_find_region_enclosing_address", KO_SHIM_REGION_FIND_ENCLOSING);
+    reg.registerKernelShim("__list_add_valid", KO_SHIM_LIST_ADD_VALID);
+    reg.registerKernelShim("__list_del_entry_valid", KO_SHIM_LIST_DEL_ENTRY_VALID);
     reg.registerKernelShim("kbase_csf_queue_group_create", KO_SHIM_CREATE_QUEUE_GROUP);
     reg.registerKernelShim("kbase_csf_tiler_heap_init", KO_SHIM_KBASE_CSF_TILER_HEAP_INIT);
     reg.registerKernelShim("jd_submit_atom", KO_SHIM_JD_SUBMIT_ATOM);

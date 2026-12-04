@@ -42,8 +42,11 @@ extern "C" {
     extern int64_t PREFIX##_kbase_csf_queue_register(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbase_csf_queue_register_ex(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbase_csf_queue_bind(LiftedKbaseCPU *cpu) LINKAGE; \
+    extern int64_t PREFIX##_kbase_csf_queue_kick(LiftedKbaseCPU *cpu) LINKAGE; \
+    extern int64_t PREFIX##_kbase_csf_queue_terminate(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbasep_cs_queue_group_create_1_6(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbasep_cs_queue_group_create_1_18(LiftedKbaseCPU *cpu) LINKAGE; \
+    extern int64_t PREFIX##_kbase_csf_queue_group_terminate(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbasep_cs_tiler_heap_init(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbasep_cs_tiler_heap_init_1_13(LiftedKbaseCPU *cpu) LINKAGE; \
     extern int64_t PREFIX##_kbase_ioctl(LiftedKbaseCPU *cpu) LINKAGE;
@@ -70,8 +73,11 @@ namespace {
     &PREFIX##_kbase_csf_queue_register, \
     &PREFIX##_kbase_csf_queue_register_ex, \
     &PREFIX##_kbase_csf_queue_bind, \
+    &PREFIX##_kbase_csf_queue_kick, \
+    &PREFIX##_kbase_csf_queue_terminate, \
     &PREFIX##_kbasep_cs_queue_group_create_1_6, \
     &PREFIX##_kbasep_cs_queue_group_create_1_18, \
+    &PREFIX##_kbase_csf_queue_group_terminate, \
     &PREFIX##_kbasep_cs_tiler_heap_init, \
     &PREFIX##_kbasep_cs_tiler_heap_init_1_13, \
     &PREFIX##_kbase_ioctl, \
@@ -314,6 +320,31 @@ void stubKbaseShimHook(LiftedKbaseCPU *cpu, const char *ko_profile, const char *
             ctx->csf_ring_gpu_va = reg->buffer_gpu_addr;
             ctx->csf_ring_size = reg->buffer_size ? reg->buffer_size : 4096U;
             csfEngineRegisterQueue(ctx, reg->buffer_gpu_addr, ctx->csf_ring_size);
+            // Populate synthetic struct kbase_queue and link into kctx->csf.queue_list
+            // so lifted kbase_csf_queue_bind and kbase_csf_queue_kick execute natively.
+            if (ctx->sim_kctx && ctx->sim_csf_queues && ctx->sim_csf_queue_count < kStubMaxQueues) {
+                const auto &lay = dev.activeProfile();
+                uint8_t *q = ctx->sim_csf_queues + ctx->sim_csf_queue_count * 512U;
+                ctx->sim_csf_queue_count++;
+                std::memset(q, 0, 512U);
+                *reinterpret_cast<uint64_t *>(q + lay.queue_base_addr_off) = reg->buffer_gpu_addr;
+                *reinterpret_cast<uint64_t *>(q + lay.queue_group_off) = 0ULL;
+                *reinterpret_cast<uint32_t *>(q + lay.queue_kick_state_off) = 2U;
+                // Initialize queue->pending_kick_link as self-linked empty list_head.
+                uint64_t pkl = reinterpret_cast<uintptr_t>(q + lay.queue_pending_kick_link_off);
+                *reinterpret_cast<uint64_t *>(q + lay.queue_pending_kick_link_off) = pkl;
+                *reinterpret_cast<uint64_t *>(q + lay.queue_pending_kick_link_off + 8U) = pkl;
+                // Insert queue->link at head of kctx->csf.queue_list.
+                uint64_t head_addr = reinterpret_cast<uintptr_t>(ctx->sim_kctx + lay.kctx_csf_queue_list_off);
+                uint64_t old_next = *reinterpret_cast<uint64_t *>(ctx->sim_kctx + lay.kctx_csf_queue_list_off);
+                uint64_t node_addr = reinterpret_cast<uintptr_t>(q + lay.queue_link_off);
+                *reinterpret_cast<uint64_t *>(q + lay.queue_link_off) = old_next;
+                *reinterpret_cast<uint64_t *>(q + lay.queue_link_off + 8U) = head_addr;
+                *reinterpret_cast<uint64_t *>(ctx->sim_kctx + lay.kctx_csf_queue_list_off) = node_addr;
+                if (old_next != 0ULL) {
+                    *reinterpret_cast<uint64_t *>(static_cast<uintptr_t>(old_next) + 8U) = node_addr;
+                }
+            }
         }
         cpu->cpu.x[0] = 0;
         return;
@@ -327,7 +358,54 @@ void stubKbaseShimHook(LiftedKbaseCPU *cpu, const char *ko_profile, const char *
             cg->out.group_handle = h;
             cg->out.group_uid = 0x1000U + h;
         }
+        if (ctx->sim_kctx && h < 16U) {
+            const auto &lay = dev.activeProfile();
+            // Allocate from lifted_ko bump-heap when available so lifted kbase_csf_queue_group_terminate's
+            // kfree(group) releases cleanly with zero out-of-arena warnings.
+            uint8_t *grp = ctx->ko_cpu
+                ? static_cast<uint8_t *>(lifted_ko_heap_alloc(ctx->ko_cpu, 1024U))
+                : (ctx->sim_csf_groups ? ctx->sim_csf_groups + static_cast<size_t>(h) * 1024U : nullptr);
+            if (grp) {
+                std::memset(grp, 0, 1024U);
+                *reinterpret_cast<uint64_t *>(grp + lay.group_kctx_off) =
+                    reinterpret_cast<uintptr_t>(ctx->sim_kctx);
+                *reinterpret_cast<uint8_t *>(grp + lay.group_handle_off) = h;
+                *reinterpret_cast<uint32_t *>(grp + lay.group_run_state_off) = 0U;
+                // Initialize group->error_fatal / timer list_head as self-linked empty list_head
+                // so r47p0 inlined list_del_init() in kbase_csf_queue_group_terminate is safe.
+                uint64_t lh = reinterpret_cast<uintptr_t>(grp + lay.group_timer_work_off);
+                *reinterpret_cast<uint64_t *>(grp + lay.group_timer_work_off) = lh;
+                *reinterpret_cast<uint64_t *>(grp + lay.group_timer_work_off + 8U) = lh;
+                *reinterpret_cast<uint64_t *>(ctx->sim_kctx + lay.kctx_csf_queue_groups_off + static_cast<size_t>(h) * 8U) =
+                    reinterpret_cast<uintptr_t>(grp);
+            }
+        }
         cpu->cpu.x[0] = h;
+        return;
+    }
+    if (std::strcmp(callee, "kbase_region_tracker_find_region_enclosing_address") == 0) {
+        uint64_t query_addr = cpu->cpu.x[1];
+        const auto &lay = dev.activeProfile();
+        if (ctx->sim_csf_queues && ctx->sim_vma_region) {
+            for (uint32_t i = 0; i < ctx->sim_csf_queue_count; ++i) {
+                uint8_t *q = ctx->sim_csf_queues + static_cast<size_t>(i) * 512U;
+                uint64_t base = *reinterpret_cast<uint64_t *>(q + lay.queue_base_addr_off);
+                if (base == query_addr || (base >> 12) == query_addr) {
+                    std::memset(ctx->sim_vma_region, 0, 256U);
+                    *reinterpret_cast<uint32_t *>(ctx->sim_vma_region + lay.vma_region_flags_off) = 0U;
+                    *reinterpret_cast<uint64_t *>(ctx->sim_vma_region + lay.vma_region_queue_off) =
+                        reinterpret_cast<uintptr_t>(q);
+                    cpu->cpu.x[0] = reinterpret_cast<uintptr_t>(ctx->sim_vma_region);
+                    return;
+                }
+            }
+        }
+        cpu->cpu.x[0] = 0;
+        return;
+    }
+    if (std::strcmp(callee, "__list_add_valid") == 0 ||
+        std::strcmp(callee, "__list_del_entry_valid") == 0) {
+        cpu->cpu.x[0] = 1;
         return;
     }
     if (std::strcmp(callee, "kbase_csf_firmware_get_glb_iface") == 0) {
@@ -498,23 +576,85 @@ int stubRouteIoctl(StubDeviceState &dev, StubContext *ctx, int fd,
         uint32_t before = ctx->registered_queues;
         LiftedKoFn reg_fn = is_ex ? ops.kbase_csf_queue_register_ex
                                   : ops.kbase_csf_queue_register;
+        int32_t lifted_rc = -1;
         if (ctx->ko_cpu && reg_fn) {
-            int32_t rc = static_cast<int32_t>(stubInvokeKo(
+            lifted_rc = static_cast<int32_t>(stubInvokeKo(
                 ctx->ko_cpu, reg_fn, reinterpret_cast<uintptr_t>(ctx->sim_kctx),
                 reinterpret_cast<uintptr_t>(arg), 0, 0, 0));
-            if (rc < 0 && ctx->registered_queues == before) {
-                errno = -rc;
+            if (lifted_rc < 0 && ctx->registered_queues == before) {
+                errno = -lifted_rc;
                 return -1;
             }
         }
-        if (ctx->registered_queues == before) {
-            const auto *qr = static_cast<const struct kbase_ioctl_cs_queue_register *>(arg);
-            dev.csf_queues.fetch_add(1, std::memory_order_relaxed);
-            ctx->registered_queues++;
-            ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
-            ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
-            csfEngineRegisterQueue(ctx, qr->buffer_gpu_addr, ctx->csf_ring_size);
+        if (lifted_rc == 0 && ctx->registered_queues > before) {
+            dev.ko_csf_queue_register_lifted_ok.fetch_add(1, std::memory_order_relaxed);
+        } else {
+            dev.ko_csf_queue_register_fallbacks.fetch_add(1, std::memory_order_relaxed);
+            if (ctx->registered_queues == before) {
+                const auto *qr = static_cast<const struct kbase_ioctl_cs_queue_register *>(arg);
+                dev.csf_queues.fetch_add(1, std::memory_order_relaxed);
+                ctx->registered_queues++;
+                ctx->csf_ring_gpu_va = qr->buffer_gpu_addr;
+                ctx->csf_ring_size = qr->buffer_size ? qr->buffer_size : 4096U;
+                csfEngineRegisterQueue(ctx, qr->buffer_gpu_addr, ctx->csf_ring_size);
+            }
         }
+        return 0;
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_BIND) {
+        int32_t lifted_rc = -1;
+        if (ctx->ko_cpu && ops.kbase_csf_queue_bind) {
+            lifted_rc = static_cast<int32_t>(stubInvokeKo(
+                ctx->ko_cpu, ops.kbase_csf_queue_bind,
+                reinterpret_cast<uintptr_t>(ctx->sim_kctx),
+                reinterpret_cast<uintptr_t>(arg), 0, 0, 0));
+        }
+        if (lifted_rc == 0) {
+            // Complete bind state (1 -> 2, KBASE_CSF_QUEUE_BOUND) matching USER_IO mmap.
+            if (ctx->sim_csf_queues) {
+                const auto &lay = dev.activeProfile();
+                for (uint32_t i = 0; i < ctx->sim_csf_queue_count; ++i) {
+                    uint8_t *q = ctx->sim_csf_queues + static_cast<size_t>(i) * 512U;
+                    auto *st = reinterpret_cast<uint32_t *>(q + lay.queue_bind_state_off);
+                    if (*st == 1U) *st = 2U;
+                }
+            }
+            dev.ko_csf_queue_bind_lifted_ok.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        dev.ko_csf_queue_bind_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        return csfEngineHandleBindIoctl(ctx, arg, trace_enabled);
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_KICK) {
+        int32_t lifted_rc = -1;
+        if (ctx->ko_cpu && ops.kbase_csf_queue_kick) {
+            lifted_rc = static_cast<int32_t>(stubInvokeKo(
+                ctx->ko_cpu, ops.kbase_csf_queue_kick,
+                reinterpret_cast<uintptr_t>(ctx->sim_kctx),
+                reinterpret_cast<uintptr_t>(arg), 0, 0, 0));
+        }
+        if (lifted_rc == 0) {
+            dev.ko_csf_queue_kick_lifted_ok.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        dev.ko_csf_queue_kick_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        return csfEngineHandleKickIoctl(ctx, fd, arg, trace_enabled);
+    }
+    if (req == KBASE_IOCTL_CS_QUEUE_GROUP_TERMINATE) {
+        const auto *term = static_cast<const struct kbase_ioctl_cs_queue_group_term *>(arg);
+        int32_t lifted_rc = -1;
+        if (ctx->ko_cpu && ops.kbase_csf_queue_group_terminate) {
+            lifted_rc = static_cast<int32_t>(stubInvokeKo(
+                ctx->ko_cpu, ops.kbase_csf_queue_group_terminate,
+                reinterpret_cast<uintptr_t>(ctx->sim_kctx),
+                static_cast<uint64_t>(term->group_handle), 0, 0, 0));
+        }
+        if (lifted_rc == 0) {
+            dev.ko_csf_group_term_lifted_ok.fetch_add(1, std::memory_order_relaxed);
+            g_ko_ioctl_router_lifted_ok.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        dev.ko_csf_group_term_fallbacks.fetch_add(1, std::memory_order_relaxed);
         return 0;
     }
     if (req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 || req == KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_112 ||
