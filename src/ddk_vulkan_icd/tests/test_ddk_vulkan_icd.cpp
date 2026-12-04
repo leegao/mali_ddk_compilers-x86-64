@@ -2447,6 +2447,83 @@ static void test_v55_strict_compute_dispatch_and_dfc_config() {
     std::printf("[PASS] test_v55_strict_compute_dispatch_and_dfc_config\n");
 }
 
+static void test_v56_multi_profile_lifted_ko_dispatch() {
+    using mali_bionic::kbase_stub::KbaseProfileLayout;
+    using mali_bionic::kbase_stub::StubContext;
+    using mali_bionic::kbase_stub::StubDeviceState;
+    using mali_bionic::kbase_stub::initSimulatedKernelStructsForProfile;
+    using mali_bionic::kbase_stub::kRegisteredProfiles;
+    using mali_bionic::kbase_stub::kStubFdBase;
+    using mali_bionic::kbase_stub::stubRouteIoctl;
+
+    // Exercise real lifted Tier-1 (MEM_ALLOC validation/rejection) and Tier-2
+    // (SET_FLAGS, GET_GPUPROPS, CS_GET_GLB_IFACE) IOCTL dispatch across all 3
+    // registered .ko profiles: husky_r54p1, mt6878_r44p1, and gs201_r47p0_csf.
+    for (const KbaseProfileLayout *prof : kRegisteredProfiles) {
+        StubDeviceState dev;
+        dev.profile_layout = prof;
+
+        StubContext &ctx = dev.ctxs[0];
+        ctx.in_use = true;
+        ctx.owner = &dev;
+        ctx.next_gpu_va = 0x10000000ULL;
+        ctx.next_csg_handle = 1U;
+        ctx.event_pipe[0] = -1;
+        ctx.event_pipe[1] = -1;
+        ctx.ko_cpu = static_cast<LiftedKbaseCPU *>(std::calloc(1, sizeof(LiftedKbaseCPU)));
+        ctx.sim_kctx = static_cast<uint8_t *>(std::calloc(1, 65536U));
+        ctx.sim_kbdev = static_cast<uint8_t *>(std::calloc(1, 65536U));
+        ctx.sim_csg_groups = static_cast<uint8_t *>(std::calloc(prof->csf_max_groups, prof->csf_group_info_stride));
+        ctx.sim_gpu_props = static_cast<uint8_t *>(std::calloc(1, 4096U));
+        ctx.sim_file = static_cast<uint8_t *>(std::calloc(1, 4096U));
+        ctx.sim_kfile = static_cast<uint64_t *>(std::calloc(32, sizeof(uint64_t)));
+
+        initSimulatedKernelStructsForProfile(ctx);
+
+        // Tier-1: valid MEM_ALLOC must pass lifted kbase_check_alloc_flags + kbase_check_alloc_sizes.
+        union kbase_ioctl_mem_alloc alloc_ok{};
+        alloc_ok.in.va_pages = 4;
+        alloc_ok.in.commit_pages = 4;
+        alloc_ok.in.extension = 0;
+        alloc_ok.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR |
+                            BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR | BASE_MEM_SAME_VA;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_MEM_ALLOC, &alloc_ok, false) == 0);
+        VK_CHECK(alloc_ok.out.gpu_va != 0ULL);
+        VK_CHECK(dev.ko_tier1_validations.load(std::memory_order_relaxed) == 1);
+        VK_CHECK(dev.ko_tier1_rejections.load(std::memory_order_relaxed) == 0);
+
+        // Tier-1: invalid MEM_ALLOC (both system + local coherency bits set) must be rejected by lifted .ko.
+        union kbase_ioctl_mem_alloc alloc_bad{};
+        alloc_bad.in.va_pages = 4;
+        alloc_bad.in.commit_pages = 4;
+        alloc_bad.in.flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_GPU_RD |
+                             BASE_MEM_COHERENT_SYSTEM | BASE_MEM_COHERENT_LOCAL;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_MEM_ALLOC, &alloc_bad, false) == -1);
+        VK_CHECK(dev.ko_tier1_validations.load(std::memory_order_relaxed) == 2);
+        VK_CHECK(dev.ko_tier1_rejections.load(std::memory_order_relaxed) == 1);
+
+        // Tier-2: SET_FLAGS + GET_GPUPROPS + CS_GET_GLB_IFACE through profile-selected lifted .ko.
+        struct kbase_ioctl_set_flags sf{};
+        sf.create_flags = 0;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_SET_FLAGS, &sf, false) == 0);
+
+        uint8_t tlv[512]{};
+        struct kbase_ioctl_get_gpuprops gp{};
+        gp.buffer = reinterpret_cast<uint64_t>(tlv);
+        gp.size = sizeof(tlv);
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_GET_GPUPROPS, &gp, false) > 0);
+
+        union kbase_ioctl_cs_get_glb_iface glb{};
+        glb.in.max_group_num = 8;
+        glb.in.max_total_stream_num = 64;
+        VK_CHECK(stubRouteIoctl(dev, &ctx, kStubFdBase, KBASE_IOCTL_CS_GET_GLB_IFACE, &glb, false) == 0);
+        VK_CHECK(glb.out.glb_version != 0U && glb.out.total_stream_num > 0U);
+
+        dev.resetAll();
+    }
+    std::printf("[PASS] test_v56_multi_profile_lifted_ko_dispatch (husky_r54p1, mt6878_r44p1, gs201_r47p0_csf Tier-1 & Tier-2)\n");
+}
+
 int main() {
     test_v50_jit_plugin_name_propagation();
     testPluginDualModeLowering();
@@ -2491,5 +2568,6 @@ int main() {
     test_v53_stub_device_state_multi_instance();
     test_v55_multi_ko_profile_layouts();
     test_v55_strict_compute_dispatch_and_dfc_config();
+    test_v56_multi_profile_lifted_ko_dispatch();
     return 0;
 }

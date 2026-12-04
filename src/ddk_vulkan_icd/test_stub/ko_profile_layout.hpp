@@ -43,6 +43,9 @@ struct KbaseProfileLayout {
 
     // struct kbase_context field byte offsets
     size_t kctx_kbdev_off;
+
+    // ABI flag: r54p1 kbase_check_alloc_flags takes (kctx, flags); r44p1/r47p0 takes (flags).
+    bool alloc_flags_takes_kctx;
 };
 
 // Pixel 8 Pro (Husky) Mali-G715 / Valhall r54p1 kernel module layout.
@@ -71,6 +74,7 @@ inline constexpr KbaseProfileLayout kHuskyR54p1Layout{
     /*csf_group_info_stream_num_off=*/24U,
     /*csf_max_groups=*/8U,
     /*kctx_kbdev_off=*/8U,
+    /*alloc_flags_takes_kctx=*/true,
 };
 
 // MediaTek MT6878 (Mali-G615 / Valhall Gen 4) r44p1 kernel module layout.
@@ -101,6 +105,7 @@ inline constexpr KbaseProfileLayout kMt6878R44p1Layout{
     /*csf_group_info_stream_num_off=*/24U,
     /*csf_max_groups=*/8U,
     /*kctx_kbdev_off=*/8U,
+    /*alloc_flags_takes_kctx=*/false,
 };
 
 // Tensor GS201 (Mali-G710 / Valhall Gen 3) r47p0 CSF kernel module layout.
@@ -130,6 +135,7 @@ inline constexpr KbaseProfileLayout kGs201R47p0CsfLayout{
     /*csf_group_info_stream_num_off=*/24U,
     /*csf_max_groups=*/8U,
     /*kctx_kbdev_off=*/8U,
+    /*alloc_flags_takes_kctx=*/false,
 };
 
 inline constexpr const KbaseProfileLayout* kRegisteredProfiles[] = {

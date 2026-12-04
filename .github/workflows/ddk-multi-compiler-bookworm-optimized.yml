@@ -184,9 +184,24 @@ jobs:
           echo "expected ${{ matrix.target }} to fail without arguments" >&2
           exit 1
         fi
-        timeout 180 "$BIN" --spirv nop.spv \
-          && echo "${{ matrix.target }} compiled nop.spv OK" \
-          || echo "note: ${{ matrix.target }} run on nop.spv returned non-zero"
+        case "${{ matrix.tag }}" in
+          google_r54p3)
+            python3 scripts/run_valhall_isa_smoke.py \
+              --compiler "$BIN" \
+              --variant "${{ matrix.tag }}"
+            ;;
+          *bifrost*)
+            timeout 180 "$BIN" --spirv nop.spv \
+              && echo "${{ matrix.target }} compiled nop.spv OK" \
+              || echo "note: ${{ matrix.target }} run on nop.spv returned non-zero"
+            ;;
+          *)
+            python3 scripts/run_valhall_isa_smoke.py \
+              --compiler "$BIN" \
+              --variant "${{ matrix.tag }}" \
+              || echo "note: ${{ matrix.target }} 5-probe smoke returned non-zero (see Wave v58-A)"
+            ;;
+        esac
 
     - name: Stage bundle + static library
       if: always()

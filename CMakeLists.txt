@@ -574,12 +574,20 @@ if(LLVM21_LINK_LIBS)
                     list(APPEND _DEPS "${_AOT_SEED_PATH}")
                 endif()
             endif()
+            set(_VARIANT_OPT_ARGS)
+            if(MALI_ORACLE_OPTIMIZED)
+                list(APPEND _VARIANT_OPT_ARGS --optimized)
+            endif()
             add_custom_command(
-                OUTPUT "${_LIFTED_OBJ}" "${_GEN_DIR}/r54p3_plt_imports.inc" "${_GEN_DIR}/aot_ll_manifest.txt"
-                COMMAND $<TARGET_FILE:bionic2llvm> "${_SO_PATH}" "${_GEN_DIR}/r54p3_lifted"
-                    --prefix r54p3 ${_CLOSURE_ARGS}
-                    --chunk-size ${MALI_AOT_CHUNK_SIZE}
-                    ${MALI_ORACLE_LIFT_FLAGS}
+                OUTPUT "${_LIFTED_OBJ}"
+                       "${_GEN_DIR}/aot_fde_table.inc"
+                       "${_GEN_DIR}/aot_globals.inc"
+                       "${_GEN_DIR}/r54p3_plt_imports.inc"
+                       "${_GEN_DIR}/aot_ll_manifest.txt"
+                COMMAND ${CMAKE_COMMAND} -E env MALI_AOT_JOBS=${MALI_AOT_LIFT_JOBS} --
+                    $<TARGET_FILE:bionic2llvm> --lift-so "${_SO_PATH}" "${_GEN_DIR}"
+                    ${_CLOSURE_ARGS}
+                    ${_VARIANT_OPT_ARGS}
                     --hook-Vulkan-calls --emit-ll-only
                 COMMAND $<TARGET_FILE:bionic2llvm> --compile-ll-dir "${_GEN_DIR}/aot_ll_manifest.txt" "${_LIFTED_OBJ}" -j ${MALI_AOT_COMPILE_JOBS}
                 DEPENDS ${_DEPS}
@@ -598,10 +606,10 @@ if(LLVM21_LINK_LIBS)
                 "${PROFILE_SRC}"
                 src/ddk_compiler/r54p3_pass_hooks.cpp
                 src/ddk_compiler/mali_plt_dispatch.cpp
-                src/ddk_compiler/generated/mali_aot_forwarders_autogen.cpp
+                src/ddk_compiler/host_dispatcher.cpp
                 "${_LIFTED_OBJ}"
+                "${BIONIC_RUNTIME_HELPERS_OBJ}"
                 ${PANTHOR_LIBCPP_OBJ}
-                "${BIONIC_HELPERS_OBJ}"
                 ${_EMBED_SRCS}
                 ${PANTHOR_EMBED_LIBCPP_ASM}
             )

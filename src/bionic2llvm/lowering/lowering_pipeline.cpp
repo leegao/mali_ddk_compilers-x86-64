@@ -254,6 +254,18 @@ LoweringResult lowerIrFileToOutput(const std::string& in_path,
             return res;
         }
     } else {
+        const char* buf_start = LLVMGetBufferStart(mem_buf);
+        const size_t buf_size = LLVMGetBufferSize(mem_buf);
+        if (buf_size >= 4 &&
+            static_cast<unsigned char>(buf_start[0]) == 0x7f &&
+            buf_start[1] == 'E' && buf_start[2] == 'L' && buf_start[3] == 'F') {
+            LLVMDisposeMemoryBuffer(mem_buf);
+            res.error = "Input '" + in_path +
+                        "' is an ELF binary, not LLVM IR (.ll/.bc). "
+                        "Pass '--lift-so <guest.so> <out_dir>' to lift a shared library.";
+            emitDiagf(diag, DiagLevel::Error, "LoweringPipeline", "%s", res.error.c_str());
+            return res;
+        }
         if (LLVMParseIRInContext(ctx.ref, mem_buf, &mod.ref, &err_msg) != 0) {
             res.error = "LLVMParseIRInContext failed for " + in_path + ": " +
                         (err_msg ? err_msg : "unknown LLVM IR parse error");
