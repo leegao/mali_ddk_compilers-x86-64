@@ -322,14 +322,25 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_simd(IRBuilder &builder, const Decode
             }
             return true;
         }
-        // Single-lane LD1 {vT}[lane]
+        // Single-lane LD1..4 / ST1..4 {vT..}[lane]
+        const unsigned nregs = inst.vec_nregs ? inst.vec_nregs : 1U;
         const IRType vty_t = vecIntTypeFor(16U / esz, esz * 8U);
         const IRType ety_t = intTypeForBytes(esz);
-        const IRValue elem = emitGuestLoad(ety_t, addr_val, inst.pc, 1);
-        const IRValue cur_v = loadVec(inst.rd, vty_t);
-        storeVec(inst.rd, builder.CreateInsertElement(vty_t, cur_v, elem, inst.vec_lane_idx, "ld1_v"), false);
+        for (unsigned ri = 0; ri < nregs; ++ri) {
+            const unsigned vreg = (inst.rd + ri) & 31U;
+            const IRValue cur_addr = (ri == 0U) ? addr_val : builder.CreateAdd(IRType::Int64, addr_val, IRValue::imm_u64(ri * esz));
+            if (inst.is_load) {
+                const IRValue elem = emitGuestLoad(ety_t, cur_addr, inst.pc, 1);
+                const IRValue cur_v = loadVec(vreg, vty_t);
+                storeVec(vreg, builder.CreateInsertElement(vty_t, cur_v, elem, inst.vec_lane_idx, "ld1_v"), false);
+            } else {
+                const IRValue cur_v = loadVec(vreg, vty_t);
+                const IRValue elem = builder.CreateExtractElement(vty_t, ety_t, cur_v, inst.vec_lane_idx, "st1_e");
+                emitGuestStore(elem, cur_addr, inst.pc, 1);
+            }
+        }
         if (inst.is_post_index) {
-            const IRValue delta = (inst.rm == 31U) ? IRValue::imm_u64(esz) : loadGpr(inst.rm, true);
+            const IRValue delta = (inst.rm == 31U) ? IRValue::imm_u64(nregs * esz) : loadGpr(inst.rm, true);
             storeGprOrSp(inst.rn, builder.CreateAdd(IRType::Int64, addr_val, delta), true);
         }
         return true;

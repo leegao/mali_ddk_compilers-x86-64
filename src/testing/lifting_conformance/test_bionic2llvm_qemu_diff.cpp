@@ -1039,6 +1039,142 @@ std::vector<DiffCase> buildConformanceCorpus() {
     }, false});
     }
 
+    // v61: Scalar FMOV (immediate) f32 across b=1 (0.125..1.9375) and b=0 (2.0..31.0)
+    {
+        std::vector<uint32_t> c;
+        auto enc_fmov_s_imm = [](uint32_t sd, uint32_t imm8) -> uint32_t {
+            return 0x1e201000U | ((imm8 & 0xFFU) << 13) | (sd & 31U);
+        };
+        auto enc_fmov_w_s = [](uint32_t wd, uint32_t sn) -> uint32_t {
+            return 0x1e260000U | ((sn & 31U) << 5) | (wd & 31U);
+        };
+        // imm8=0x70 (1.0f), 0x60 (0.5f), 0x40 (0.125f), 0xf0 (-1.0f),
+        //      0x00 (2.0f), 0x10 (4.0f), 0x30 (16.0f), 0x88 (-3.0f), 0x3f (31.0f)
+        const uint32_t imms[] = {0x70U, 0x60U, 0x40U, 0xf0U, 0x00U, 0x10U, 0x30U, 0x88U, 0x3fU};
+        for (uint32_t i = 0; i < 9U; ++i) {
+            c.push_back(enc_fmov_s_imm(i, imms[i]));
+            c.push_back(enc_fmov_w_s(i, i));
+        }
+        cases.push_back({"v61_fmov_imm_f32_all_octants", c, false});
+    }
+    // v61: Scalar FMOV (immediate) f64 across b=1 and b=0
+    {
+        std::vector<uint32_t> c;
+        auto enc_fmov_d_imm = [](uint32_t dd, uint32_t imm8) -> uint32_t {
+            return 0x1e601000U | ((imm8 & 0xFFU) << 13) | (dd & 31U);
+        };
+        const uint32_t imms[] = {0x70U, 0x60U, 0xf0U, 0x00U, 0x30U, 0x8cU};
+        for (uint32_t i = 0; i < 6U; ++i) {
+            c.push_back(enc_fmov_d_imm(i, imms[i]));
+            c.push_back(enc_fmov_d_to_gp(i, i));
+        }
+        cases.push_back({"v61_fmov_imm_f64_all_octants", c, false});
+    }
+    // v61: AdvSIMD FMOV (vector, immediate) v4s, v2s, v2d across b=1 and b=0
+    {
+        std::vector<uint32_t> c;
+        auto enc_simd_fmov = [](uint32_t Q, uint32_t op, uint32_t imm8, uint32_t vd) -> uint32_t {
+            const uint32_t abc = (imm8 >> 5) & 7U;
+            const uint32_t defgh = imm8 & 0x1FU;
+            return (Q << 30) | (op << 29) | 0x0f00f400U | (abc << 16) | (defgh << 5) | (vd & 31U);
+        };
+        c.push_back(enc_simd_fmov(1, 0, 0x70U, 0)); // fmov v0.4s, #1.0
+        c.push_back(enc_simd_fmov(0, 0, 0x00U, 1)); // fmov v1.2s, #2.0
+        c.push_back(enc_simd_fmov(1, 1, 0x70U, 2)); // fmov v2.2d, #1.0
+        c.push_back(enc_simd_fmov(1, 1, 0x80U, 3)); // fmov v3.2d, #-2.0
+        cases.push_back({"v61_simd_fmov_imm_v4s_v2s_v2d", c, false});
+    }
+    // v61: FpCvtInt rounding modes (FCVTNS/NU, FCVTPS/PU, FCVTMS/MU, FCVTAS/AU)
+    {
+        std::vector<uint32_t> c;
+        // d0 = 1.5, d1 = -1.5, d2 = 2.5, s3 = 1.25f
+        emitLoadU64(c, 0, 0x3ff8000000000000ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        emitLoadU64(c, 0, 0xbff8000000000000ULL);
+        c.push_back(enc_fmov_gp_to_d(1, 0));
+        emitLoadU64(c, 0, 0x4004000000000000ULL);
+        c.push_back(enc_fmov_gp_to_d(2, 0));
+        c.push_back(0x9e600000U); // fcvtns x0, d0 -> 2
+        c.push_back(0x9e600041U); // fcvtns x1, d2 -> 2 (ties to even)
+        c.push_back(0x9e680022U); // fcvtps x2, d1 -> -1
+        c.push_back(0x9e690003U); // fcvtpu x3, d0 -> 2
+        c.push_back(0x9e700024U); // fcvtms x4, d1 -> -2
+        c.push_back(0x9e710005U); // fcvtmu x5, d0 -> 1
+        c.push_back(0x9e640006U); // fcvtas x6, d0 -> 2
+        c.push_back(0x9e640047U); // fcvtas x7, d2 -> 3 (ties away from zero)
+        c.push_back(0x9e640028U); // fcvtas x8, d1 -> -2
+        cases.push_back({"v61_fcvt_rmodes_f64", c, false});
+    }
+    // v61: FMOV Vd.D[1], Xn and FMOV Xd, Vn.D[1]
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 1, 0x1122334455667788ULL);
+        emitLoadU64(c, 2, 0x99aabbccddeeff00ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 1)); // fmov d0, x1
+        c.push_back(0x9eaf0040U);            // fmov v0.d[1], x2
+        c.push_back(0x9eae0003U);            // fmov x3, v0.d[1]
+        c.push_back(enc_fmov_d_to_gp(4, 0)); // fmov x4, d0
+        cases.push_back({"v61_fmov_d1_gp", c, false});
+    }
+    // v61: FMAX / FMIN / FMAXNM / FMINNM with NaN and finite operands
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 1, 0x3ff0000000000000ULL); // 1.0
+        emitLoadU64(c, 2, 0x7ff8000000000000ULL); // qNaN
+        c.push_back(enc_fmov_gp_to_d(0, 1));
+        c.push_back(enc_fmov_gp_to_d(1, 2));
+        c.push_back(0x1e616802U); // fmaxnm d2, d0, d1 -> 1.0
+        c.push_back(0x1e606823U); // fmaxnm d3, d1, d0 -> 1.0
+        c.push_back(0x1e617804U); // fminnm d4, d0, d1 -> 1.0
+        c.push_back(0x1e607825U); // fminnm d5, d1, d0 -> 1.0
+        c.push_back(enc_fmov_d_to_gp(0, 2));
+        c.push_back(enc_fmov_d_to_gp(3, 3));
+        c.push_back(enc_fmov_d_to_gp(4, 4));
+        c.push_back(enc_fmov_d_to_gp(5, 5));
+        cases.push_back({"v61_fmaxnm_fminnm_nan", c, false});
+    }
+    // v61: LD1/ST1 single-lane 8-bit (.b[lane]) and 32-bit (.s[lane])
+    {
+        std::vector<uint32_t> c;
+        c.push_back(0xd10103ffU); // sub sp, sp, #64
+        c.push_back(0x910003e9U); // mov x9, sp
+        emitLoadU64(c, 0, 0x0706050403020100ULL);
+        emitLoadU64(c, 1, 0x0f0e0d0c0b0a0908ULL);
+        c.push_back(0xf9000120U); // str x0, [x9, #0]
+        c.push_back(0xf9000521U); // str x1, [x9, #8]
+        c.push_back(0x4f000400U); // movi v0.16b, #0
+        c.push_back(0x9100052aU); // add x10, x9, #1
+        c.push_back(0x9100352bU); // add x11, x9, #13
+        c.push_back(0x0d400520U); // ld1 {v0.b}[1], [x9]       (Q=0, S=0, size=1 -> lane 1)
+        c.push_back(0x4d401540U); // ld1 {v0.b}[13], [x10]     (Q=1, S=1, size=1 -> lane 13)
+        c.push_back(0x4d401d60U); // ld1 {v0.b}[15], [x11]     (Q=1, S=1, size=3 -> lane 15)
+        // Store v0.b[13] to [x9 + 32] and v0.b[15] to [x9 + 33]
+        c.push_back(0x9100812cU); // add x12, x9, #32
+        c.push_back(0x4d001580U); // st1 {v0.b}[13], [x12]
+        c.push_back(0x9100852dU); // add x13, x9, #33
+        c.push_back(0x4d001da0U); // st1 {v0.b}[15], [x13]
+        c.push_back(0x39408122U); // ldrb w2, [x9, #32]
+        c.push_back(0x39408523U); // ldrb w3, [x9, #33]
+        c.push_back(0x910103ffU); // add sp, sp, #64
+        // Zero out pointer regs x9..x13 so stack address differences don't trigger GPR diff
+        c.push_back(0xd2800009U); // mov x9, #0
+        c.push_back(0xd280000aU); // mov x10, #0
+        c.push_back(0xd280000bU); // mov x11, #0
+        c.push_back(0xd280000cU); // mov x12, #0
+        c.push_back(0xd280000dU); // mov x13, #0
+        cases.push_back({"v61_ld1_st1_single_lane_byte", c, false});
+    }
+    // v61: SMOV signed lane extract
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x80ff7f01fe800001ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x0e072c01U); // smov w1, v0.b[3] (0xfe -> -2)
+        c.push_back(0x4e072c02U); // smov x2, v0.b[3] (0xfe -> -2)
+        c.push_back(0x4e0e2c03U); // smov x3, v0.h[3] (0x80ff -> -32513)
+        cases.push_back({"v61_smov_lanes", c, false});
+    }
+
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
 }

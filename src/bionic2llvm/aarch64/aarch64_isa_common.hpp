@@ -66,7 +66,7 @@ inline std::pair<uint64_t, uint64_t> decode_bit_masks_pair(unsigned sf, unsigned
 }
 
 inline constexpr uint64_t vfp_expand_imm(uint32_t imm8, unsigned N) {
-    unsigned E = (N == 32) ? 8 : 11;
+    unsigned E = (N == 16) ? 5 : ((N == 32) ? 8 : 11);
     unsigned F = N - E - 1;
     uint64_t sign = (imm8 >> 7) & 1;
     uint64_t b6 = (imm8 >> 6) & 1;

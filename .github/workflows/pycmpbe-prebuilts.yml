@@ -1,0 +1,208 @@
+name: Build pycmpbe Prebuilts Bundle (r54p3)
+
+# Builds both Google r54p3 compiler variants in parallel:
+#   1. optimized   (-DMALI_ORACLE_OPTIMIZED=ON  -DMALI_ORACLE_FULL_CLOSURE=ON)
+#   2. jit+tracing (-DMALI_ORACLE_OPTIMIZED=OFF -DMALI_ORACLE_FULL_CLOSURE=OFF)
+# then assembles the exact third_party/prebuilts/{ddk,r54p3} directory tree
+# expected by downstream pycmpbe, compresses it with `xz -9`, and uploads the
+# resulting .tar.xz artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: 'Target Debian container image'
+        type: choice
+        default: 'debian:bookworm'
+        options:
+          - 'debian:bookworm'
+          - 'debian:trixie'
+  workflow_call:
+    inputs:
+      distro:
+        description: 'Target Debian container image'
+        type: string
+        default: 'debian:bookworm'
+
+permissions:
+  contents: read
+
+env:
+  DDK_BASE_URL: https://github.com/leegao/mali_ddk_compilers-x86-64/releases/download/original-ddk-dump
+
+jobs:
+  build:
+    name: Build r54p3 (${{ matrix.mode }}, ${{ inputs.distro || 'debian:bookworm' }})
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.distro || 'debian:bookworm' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - mode: optimized
+            cmake_flags: '-DMALI_ORACLE_OPTIMIZED=ON -DMALI_ORACLE_FULL_CLOSURE=ON'
+          - mode: tracing
+            cmake_flags: '-DMALI_ORACLE_OPTIMIZED=OFF -DMALI_ORACLE_FULL_CLOSURE=OFF'
+    steps:
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          ca-certificates curl gnupg git
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install build dependencies (LLVM 21)
+      env:
+        DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
+      run: |
+        CODENAME="${DISTRO##*:}"
+        apt-get update
+        apt-get install -y --no-install-recommends \
+          build-essential cmake ninja-build pkg-config python3 \
+          zlib1g-dev libzstd-dev libvulkan-dev \
+          xz-utils binutils
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+          | gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME}-21 main" \
+          > /etc/apt/sources.list.d/llvm-21.list
+        apt-get update
+        apt-get install -y --no-install-recommends llvm-21-dev
+        llvm-config-21 --version
+
+    - name: Fetch r54p3 DDK libraries
+      run: |
+        set -euo pipefail
+        mkdir -p ddk
+        if [ ! -f ddk/libGLES_mali.so ]; then
+          curl -fsSL -L -o ddk/libGLES_mali.so "$DDK_BASE_URL/libGLES_mali.so"
+        fi
+        if [ ! -f ddk/libc++_shared.so ]; then
+          curl -fsSL -L -o ddk/libc++_shared.so "$DDK_BASE_URL/libc++_shared.so"
+        fi
+        test -s ddk/libGLES_mali.so
+        test -s ddk/libc++_shared.so
+        ls -lh ddk/
+
+    - name: Configure (${{ matrix.mode }})
+      env:
+        LLVM_CONFIG: /usr/bin/llvm-config-21
+      run: |
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DLLVM21_CONFIG=/usr/bin/llvm-config-21 \
+          ${{ matrix.cmake_flags }} \
+          -DMALI_AOT_LIFT_JOBS=16 \
+          -DMALI_AOT_COMPILE_JOBS=16
+
+    - name: Build ddk_google_r54p3_compiler & smoke tests
+      run: |
+        cmake --build build \
+          --target ddk_google_r54p3_compiler test_cli_options test_chunk_cache test_bionic_runtime_mt \
+          -j "$(nproc)"
+        test -x build/ddk_google_r54p3_compiler
+
+    - name: Run unit tests & Valhall ISA smoke test
+      run: |
+        ./build/src/bionic2llvm/test_cli_options
+        ./build/src/bionic2llvm/test_chunk_cache
+        ./build/src/bionic_runtime/test_bionic_runtime_mt
+        python3 scripts/run_valhall_isa_smoke.py \
+          --compiler build/ddk_google_r54p3_compiler \
+          --variant google_r54p3
+
+    - name: Stage ${{ matrix.mode }} outputs
+      run: |
+        set -euo pipefail
+        rm -rf stage
+        mkdir -p stage
+        if [ "${{ matrix.mode }}" = "optimized" ]; then
+          cp build/ddk_google_r54p3_compiler stage/ddk_google_r54p3_compiler
+        else
+          cp build/ddk_google_r54p3_compiler stage/ddk_google_r54p3_compiler_tracing
+          cp build/libmali_jit.so stage/libmali_jit.so
+          LLVM_SO="$(ldd build/libmali_jit.so | awk '/libLLVM/ {print $3; exit}')"
+          if [ -z "$LLVM_SO" ] || [ ! -f "$LLVM_SO" ]; then
+            LLVM_SO="$(find /usr/lib /lib \( -name 'libLLVM.so.21.1' -o -name 'libLLVM-21.so.1' \) 2>/dev/null | head -n1)"
+          fi
+          test -n "$LLVM_SO"
+          test -f "$LLVM_SO"
+          cp -L "$LLVM_SO" stage/libLLVM.so.21.1
+          cp ddk/libc++_shared.so stage/libc++_shared.so
+          cp ddk/libGLES_mali.so stage/libGLES_mali.so
+        fi
+        ls -lh stage/
+
+    - name: Upload ${{ matrix.mode }} staging artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: pycmpbe-stage-${{ matrix.mode }}
+        path: stage/*
+        retention-days: 1
+
+  package:
+    name: Package third_party/prebuilts tarball (-9)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+    - name: Download optimized staging artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: pycmpbe-stage-optimized
+        path: stage/optimized
+
+    - name: Download tracing staging artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: pycmpbe-stage-tracing
+        path: stage/tracing
+
+    - name: Assemble third_party/prebuilts tree and compress (.tar.xz -9)
+      env:
+        DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
+      run: |
+        set -euo pipefail
+        CODENAME="${DISTRO##*:}"
+        rm -rf third_party out
+        mkdir -p third_party/prebuilts/ddk third_party/prebuilts/r54p3 out
+
+        cp stage/tracing/libc++_shared.so third_party/prebuilts/ddk/libc++_shared.so
+        cp stage/tracing/libGLES_mali.so third_party/prebuilts/ddk/libGLES_mali.so
+
+        cp stage/optimized/ddk_google_r54p3_compiler third_party/prebuilts/r54p3/ddk_google_r54p3_compiler
+        cp stage/tracing/ddk_google_r54p3_compiler_tracing third_party/prebuilts/r54p3/ddk_google_r54p3_compiler_tracing
+        cp stage/tracing/libLLVM.so.21.1 third_party/prebuilts/r54p3/libLLVM.so.21.1
+        cp stage/tracing/libmali_jit.so third_party/prebuilts/r54p3/libmali_jit.so
+
+        chmod +x \
+          third_party/prebuilts/r54p3/ddk_google_r54p3_compiler \
+          third_party/prebuilts/r54p3/ddk_google_r54p3_compiler_tracing
+
+        for f in \
+          third_party/prebuilts/ddk/libc++_shared.so \
+          third_party/prebuilts/ddk/libGLES_mali.so \
+          third_party/prebuilts/r54p3/ddk_google_r54p3_compiler \
+          third_party/prebuilts/r54p3/ddk_google_r54p3_compiler_tracing \
+          third_party/prebuilts/r54p3/libLLVM.so.21.1 \
+          third_party/prebuilts/r54p3/libmali_jit.so; do
+          test -s "$f"
+        done
+
+        find third_party -maxdepth 4 | sort
+        sha256sum \
+          third_party/prebuilts/ddk/* \
+          third_party/prebuilts/r54p3/*
+
+        ARCHIVE="out/pycmpbe-prebuilts-r54p3-${CODENAME}.tar.xz"
+        tar -cf - third_party/ | xz -9 -T0 -c > "$ARCHIVE"
+        ls -lh "$ARCHIVE"
+        tar -tJf "$ARCHIVE"
+
+    - name: Upload pycmpbe prebuilts tarball
+      uses: actions/upload-artifact@v4
+      with:
+        name: pycmpbe-prebuilts-r54p3
+        path: out/pycmpbe-prebuilts-r54p3-*.tar.xz
+        retention-days: 14

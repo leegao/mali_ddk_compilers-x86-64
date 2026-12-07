@@ -507,67 +507,7 @@ int64_t sextField(uint64_t v, unsigned bits) {
     return static_cast<int64_t>((v ^ m) - m);
 }
 
-uint64_t expandAdvSimdImmLocal(unsigned op, unsigned cmode, unsigned imm8) {
-    uint64_t r = 0;
-    if ((cmode & 0x9U) == 0x0U) {
-        const unsigned shift = ((cmode >> 1) & 3U) * 8U;
-        const uint32_t w = static_cast<uint32_t>(imm8) << shift;
-        r = static_cast<uint64_t>(w) | (static_cast<uint64_t>(w) << 32);
-    } else if ((cmode & 0x9U) == 0x1U) {
-        const unsigned shift = ((cmode >> 1) & 3U) * 8U;
-        const uint32_t w = static_cast<uint32_t>(imm8) << shift;
-        r = static_cast<uint64_t>(w) | (static_cast<uint64_t>(w) << 32);
-    } else if ((cmode & 0xDU) == 0x8U) {
-        const unsigned shift = ((cmode >> 1) & 1U) * 8U;
-        const uint16_t h = static_cast<uint16_t>(imm8 << shift);
-        r = static_cast<uint64_t>(h) | (static_cast<uint64_t>(h) << 16) |
-            (static_cast<uint64_t>(h) << 32) | (static_cast<uint64_t>(h) << 48);
-    } else if ((cmode & 0xDU) == 0x9U) {
-        const unsigned shift = ((cmode >> 1) & 1U) * 8U;
-        const uint16_t h = static_cast<uint16_t>(imm8 << shift);
-        r = static_cast<uint64_t>(h) | (static_cast<uint64_t>(h) << 16) |
-            (static_cast<uint64_t>(h) << 32) | (static_cast<uint64_t>(h) << 48);
-    } else if ((cmode & 0xEU) == 0xCU) {
-        const unsigned ones_bits = ((cmode & 1U) ? 16U : 8U);
-        const uint32_t w = (static_cast<uint32_t>(imm8) << ones_bits) | ((1U << ones_bits) - 1U);
-        r = static_cast<uint64_t>(w) | (static_cast<uint64_t>(w) << 32);
-    } else if (cmode == 0xEU) {
-        if (op == 0) {
-            r = static_cast<uint64_t>(imm8) * 0x0101010101010101ULL;
-        } else {
-            for (unsigned b = 0; b < 8; ++b) {
-                if ((imm8 >> b) & 1U) r |= (0xFFULL << (b * 8));
-            }
-        }
-    } else if (cmode == 0xFU) {
-        const uint64_t sign = (imm8 >> 7) & 1U;
-        const uint64_t exp_b = (imm8 >> 6) & 1U;
-        const uint64_t exp_rest = (imm8 >> 4) & 3U;
-        const uint64_t mant = imm8 & 0xFU;
-        if (op == 0) {
-            const uint32_t exp8 = static_cast<uint32_t>((exp_b ? 0x80U : 0x7CU) | exp_rest);
-            const uint32_t f32 = (static_cast<uint32_t>(sign) << 31) | (exp8 << 23) | (static_cast<uint32_t>(mant) << 19);
-            r = static_cast<uint64_t>(f32) | (static_cast<uint64_t>(f32) << 32);
-        } else {
-            const uint64_t exp11 = (exp_b ? 0x400ULL : 0x3FCULL) | exp_rest;
-            r = (sign << 63) | (exp11 << 52) | (mant << 48);
-        }
-    }
-    return r;
-}
 
-uint64_t expandVfpImm8(unsigned imm8, bool is64) {
-    const uint64_t sign = (imm8 >> 7) & 1U;
-    const uint64_t exp_b = (imm8 >> 6) & 1U;
-    const uint64_t exp_rest = (imm8 >> 4) & 3U;
-    const uint64_t mant = imm8 & 0xFU;
-    if (is64) {
-        const uint64_t exp11 = (exp_b ? 0x400ULL : 0x3FCULL) | exp_rest;
-        return (sign << 63) | (exp11 << 52) | (mant << 48);
-    }
-    const uint32_t exp8 = static_cast<uint32_t>((exp_b ? 0x80U : 0x7CU) | exp_rest);
-    return (static_cast<uint32_t>(sign) << 31) | (exp8 << 23) | (static_cast<uint32_t>(mant) << 19);
-}
 
 // Parse vector arrangement suffix from LLVM opcode names like "SQADDv4i32", "MULv8i16_indexed", "FMLAv2f64_indexed".
 bool parseVecShapeFromOpcode(std::string_view name, uint8_t &esize, uint8_t &lanes, bool &is_q, bool &is_fp) {
@@ -889,14 +829,21 @@ void populateLoadStoreAtomic(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
                 out.vec_nregs = static_cast<uint8_t>(((S << 1) | R) + 1U);
                 out.vec_lanes = static_cast<uint8_t>((out.vec_q ? 16U : 8U) / out.vec_esize);
             } else {
-                out.sub_op = 0U; // single-lane load
+                out.sub_op = 0U; // single-lane load/store (LD1..4 / ST1..4)
                 const unsigned esz = (opcode == 4U || opcode == 5U) ? ((sz_bits & 1U) ? 8U : 4U) : (1U << (opcode >> 1));
-                const unsigned lane = (esz == 8U) ? (out.vec_q ? 1U : 0U)
-                                    : ((esz == 4U) ? ((out.vec_q ? 2U : 0U) | S)
-                                                   : ((out.vec_q ? 4U : 0U) | (S << 1) | (sz_bits >> 1)));
+                unsigned lane = 0U;
+                if (esz == 8U) {
+                    lane = out.vec_q ? 1U : 0U;
+                } else if (esz == 4U) {
+                    lane = (out.vec_q ? 2U : 0U) | S;
+                } else if (esz == 2U) {
+                    lane = (out.vec_q ? 4U : 0U) | (S << 1) | (sz_bits >> 1);
+                } else {
+                    lane = (out.vec_q ? 8U : 0U) | (S << 2) | sz_bits;
+                }
                 out.vec_esize = static_cast<uint8_t>(esz);
                 out.vec_lane_idx = static_cast<uint8_t>(lane);
-                out.vec_nregs = 1U;
+                out.vec_nregs = static_cast<uint8_t>((((opcode & 1U) << 1) | R) + 1U);
             }
             return;
         }
@@ -1069,14 +1016,11 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             } else if (((insn >> 10) & 0x3FU) == 0x08U) {
                 out.kind = AArch64OpcodeKind::FpCmp;
                 out.sub_op = static_cast<uint8_t>(insn & 0x1FU); // opc (bit 3 = compare with 0.0)
-            } else if (((insn >> 10) & 0x7U) == 0x4U && ((insn >> 12) & 1U) == 0U && ((insn >> 10) & 3U) == 0U) {
-                out.kind = AArch64OpcodeKind::FpCcmp;
-                out.cond = static_cast<uint8_t>((insn >> 12) & 0xFU);
-                out.imm2 = insn & 0xFU; // nzcv
             } else if (((insn >> 5) & 0xFFU) == 0x80U) {
                 out.kind = AArch64OpcodeKind::FpMovImm;
                 const unsigned imm8 = (insn >> 13) & 0xFFU;
-                out.vec_imm64 = expandVfpImm8(imm8, ftype == 1U);
+                const unsigned fp_n = (ftype == 1U) ? 64U : ((ftype == 3U) ? 16U : 32U);
+                out.vec_imm64 = mali_bionic::lifter::isa::vfp_expand_imm(imm8, fp_n);
             } else if (((insn >> 10) & 3U) == 3U) {
                 out.kind = AArch64OpcodeKind::FpCsel;
                 out.cond = static_cast<uint8_t>((insn >> 12) & 0xFU);
@@ -1139,7 +1083,7 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             const unsigned cmode = (insn >> 12) & 0xFU;
             const unsigned imm8 = (((insn >> 16) & 7U) << 5) | ((insn >> 5) & 0x1FU);
             out.sub_op = static_cast<uint8_t>(cmode);
-            out.vec_imm64 = expandAdvSimdImmLocal(out.vec_u ? 1U : 0U, cmode, imm8);
+            out.vec_imm64 = mali_bionic::lifter::isa::simd_expand_imm(out.vec_u ? 1U : 0U, cmode, imm8);
             return;
         }
         // AdvSIMD Copy (UMOV, DUP, INS)
