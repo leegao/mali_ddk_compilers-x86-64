@@ -74,7 +74,7 @@ jobs:
 
     - name: Fetch r54p3 DDK libraries
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p ddk
         if [ ! -f ddk/libGLES_mali.so ]; then
           curl -fsSL -L -o ddk/libGLES_mali.so "$DDK_BASE_URL/libGLES_mali.so"
@@ -115,7 +115,7 @@ jobs:
 
     - name: Stage ${{ matrix.mode }} outputs
       run: |
-        set -euo pipefail
+        set -eu
         rm -rf stage
         mkdir -p stage
         if [ "${{ matrix.mode }}" = "optimized" ]; then
@@ -163,7 +163,7 @@ jobs:
       env:
         DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
       run: |
-        set -euo pipefail
+        set -eu
         CODENAME="${DISTRO##*:}"
         rm -rf third_party out
         mkdir -p third_party/prebuilts/ddk third_party/prebuilts/r54p3 out
