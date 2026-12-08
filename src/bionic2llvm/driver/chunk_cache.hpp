@@ -19,7 +19,7 @@ struct ChunkCacheConfig {
 // leaf-safe symbol digest, and exact .ll bytes.
 class ChunkCache {
 public:
-    static constexpr const char* kVersionTag = "mali_bionic_chunk_cache_v65_1";
+    static constexpr const char* kVersionTag = "mali_bionic_chunk_cache_v66_1";
 
     explicit ChunkCache(ChunkCacheConfig cfg);
 

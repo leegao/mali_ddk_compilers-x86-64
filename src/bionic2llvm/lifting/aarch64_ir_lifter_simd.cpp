@@ -1136,6 +1136,36 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_across(IRBuilder &builder, const Deco
     const IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
     const IRType sty_t = intTypeForBytes(esz);
     const IRValue vin = loadVec(inst.rn, vty_t);
+    if (opcode == 0x03U && esz <= 4U) { // SADDLV (U=0) / UADDLV (U=1)
+        const unsigned wide_bits = esz * 16U;
+        const IRType wide_sty = intTypeForBytes(esz * 2U);
+        const char *ext_op = U ? "zext" : "sext";
+        if (!inst.vec_q) {
+            const IRType wide_vty = vecIntTypeFor(lanes, wide_bits);
+            const IRValue wvin = builder.cast(ext_op, vin, wide_vty, "vaddlv_w");
+            const std::string intr = "llvm.vector.reduce.add.v" + std::to_string(lanes) + "i" + std::to_string(wide_bits);
+            const IRValue res = builder.CreateCall(wide_sty, intr, {wvin}, "vaddlv", IROpTag::RawIR);
+            storeVec(inst.rd, res, true);
+        } else {
+            const unsigned half_lanes = lanes / 2U;
+            const IRType half_narrow_t = vecIntTypeFor(half_lanes, esz * 8U);
+            const IRType half_wide_t = vecIntTypeFor(half_lanes, wide_bits);
+            std::vector<int> lo_m, hi_m;
+            for (unsigned i = 0; i < half_lanes; ++i) {
+                lo_m.push_back(static_cast<int>(i));
+                hi_m.push_back(static_cast<int>(half_lanes + i));
+            }
+            const IRValue lo_h = builder.CreateShuffleVector(vty_t, vin, IRValue::poison(vty_t), lo_m, "vaddlv_lo", half_narrow_t);
+            const IRValue hi_h = builder.CreateShuffleVector(vty_t, vin, IRValue::poison(vty_t), hi_m, "vaddlv_hi", half_narrow_t);
+            const IRValue lo_w = builder.cast(ext_op, lo_h, half_wide_t, "vaddlv_lw");
+            const IRValue hi_w = builder.cast(ext_op, hi_h, half_wide_t, "vaddlv_hw");
+            const IRValue sum_w = builder.binop("add", half_wide_t, lo_w, hi_w, "vaddlv_s");
+            const std::string intr = "llvm.vector.reduce.add.v" + std::to_string(half_lanes) + "i" + std::to_string(wide_bits);
+            const IRValue res = builder.CreateCall(wide_sty, intr, {sum_w}, "vaddlv", IROpTag::RawIR);
+            storeVec(inst.rd, res, true);
+        }
+        return true;
+    }
     std::string red_op;
     if (opcode == 0x1BU && !U) red_op = "add";
     else if (opcode == 0x0AU) red_op = U ? "umax" : "smax";

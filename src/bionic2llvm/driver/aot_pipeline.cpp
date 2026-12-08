@@ -777,6 +777,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                    stat_total_instructions, stat_jump_tables, stat_simd_ops,
                    stat_crypto_sha1, stat_atomics, stat_unhandled_insns, total_ir_bytes,
                    emitLlOnly ? emitted_ll_files.size() : chunk_objs.size());
+            int max_uh = cli.max_unhandled;
+            if (max_uh < 0) {
+                if (const char *env_uh = std::getenv("MALI_AOT_MAX_UNHANDLED")) {
+                    max_uh = std::atoi(env_uh);
+                }
+            }
             const char *dump_uh = std::getenv("MALI_AOT_DUMP_UNHANDLED");
             if (dump_uh && dump_uh[0] == '1' && !stat_unhandled_opcodes.empty()) {
                 std::vector<std::pair<int, std::string>> ranked;
@@ -792,6 +798,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                 for (const auto &kv : ranked) {
                     printf("    %6d  %s\n", kv.first, kv.second.c_str());
                 }
+            }
+            if (max_uh >= 0 && stat_unhandled_insns > max_uh) {
+                emitDiagf(diag, DiagLevel::Error, "AotPipeline",
+                          "Unhandled instruction count %d exceeds --max-unhandled=%d",
+                          stat_unhandled_insns, max_uh);
+                rc = 1;
             }
         }
         if (rc != 0) return rc;

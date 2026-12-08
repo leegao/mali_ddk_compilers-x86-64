@@ -235,6 +235,8 @@ std::optional<AotCliConfig> AotCliConfig::parse(int argc, char** argv, std::stri
                 cfg.relocatable_guest_base = false;
             } else if (std::strcmp(argv[i], "--direct-llvm-lowering") == 0) {
                 cfg.direct_llvm_lowering = true;
+            } else if (std::strncmp(argv[i], "--max-unhandled=", 16) == 0) {
+                cfg.max_unhandled = std::atoi(argv[i] + 16);
             } else if (std::strcmp(argv[i], "--verify-jtables") == 0) {
                 cfg.verify_jtables = true;
             } else if ((std::strcmp(argv[i], "-j") == 0 || std::strcmp(argv[i], "--jobs") == 0) && i + 1 < argc) {

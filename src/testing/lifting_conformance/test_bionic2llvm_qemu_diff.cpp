@@ -1317,6 +1317,20 @@ std::vector<DiffCase> buildConformanceCorpus() {
         c.push_back(0x5e21d888U); // scvtf s8, s4
         cases.push_back({"v65_fp_fixed_cvt_and_scalar_simd_cvt", c, false});
     }
+    // v66: AdvSIMD SADDLV / UADDLV (.8b, .16b, .4h, .8h, .4s)
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x80ff7f01fe810203ULL);
+        emitLoadU64(c, 1, 0x1020304050607080ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U);
+        c.push_back(0x2e303801U); // uaddlv h1, v0.8b
+        c.push_back(0x6e303802U); // uaddlv h2, v0.16b
+        c.push_back(0x0e303803U); // saddlv h3, v0.8b
+        c.push_back(0x4e703804U); // saddlv s4, v0.8h
+        c.push_back(0x6eb03805U); // uaddlv d5, v0.4s
+        cases.push_back({"v66_simd_saddlv_uaddlv", c, false});
+    }
 
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
@@ -1553,9 +1567,9 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
                     uint32_t opc = rng.range(2) ? 0x01U : 0x05U; // SQADD/UQADD or SQSUB/UQSUB
                     insns.push_back((Q << 30) | (U << 29) | 0x0e200400U | (sz << 22) | (vm << 16) | (opc << 11) | (vn << 5) | vd);
                 } else {
-                    static constexpr uint32_t kAcrossOpc[] = {0x1B, 0x0A, 0x1A}; // ADDV, S/UMAXV, S/UMINV
-                    uint32_t pick = rng.range(3);
-                    uint32_t sz = (pick == 0) ? rng.range(3) : rng.range(3);
+                    static constexpr uint32_t kAcrossOpc[] = {0x1B, 0x0A, 0x1A, 0x03}; // ADDV, S/UMAXV, S/UMINV, S/UADDLV
+                    uint32_t pick = rng.range(4);
+                    uint32_t sz = rng.range(3);
                     if (sz == 2 && Q == 0) Q = 1; // 4s required for across-lanes
                     uint32_t u_eff = (pick == 0) ? 0U : U;
                     insns.push_back((Q << 30) | (u_eff << 29) | 0x0e300800U | (sz << 22) | (kAcrossOpc[pick] << 12) | (vn << 5) | vd);

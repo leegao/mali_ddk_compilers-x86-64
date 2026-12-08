@@ -51,6 +51,7 @@ struct AotCliConfig {
     bool emit_ll_only = false;
     bool emit_bc_only = false;
     bool verify_jtables = false;
+    int max_unhandled = -1; // -1 => unlimited (or MALI_AOT_MAX_UNHANDLED env var)
 
     // Codegen / release-mode CLI overrides (-1 = inherit from environment/default, 0 = off, 1 = on)
     bool optimized = false;
