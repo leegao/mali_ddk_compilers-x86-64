@@ -1000,6 +1000,14 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             }
         }
 
+        // Scalar Fixed-Point Integer -> FP conversions (SCVTF/UCVTF with fbits = 64 - scale)
+        if ((insn & 0x7F3E0000U) == 0x1E020000U) {
+            out.kind = AArch64OpcodeKind::FpFixedCvt;
+            out.is_64bit = sf;
+            out.vec_u = (((insn >> 16) & 1U) != 0U); // 0=SCVTF, 1=UCVTF
+            out.shift_amount = static_cast<uint8_t>(64U - ((insn >> 10) & 0x3FU)); // fbits
+            return;
+        }
         // Scalar FP <-> Integer conversions & FMOV GP <-> FP
         if ((insn & 0x7F20FC00U) == 0x1E200000U) {
             out.kind = AArch64OpcodeKind::FpCvtInt;
@@ -1138,6 +1146,21 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
         // AdvSIMD Scalar Pairwise ADDP dD, vN.2d
         if ((insn & 0xFFFFFC00U) == 0x5EF1B800U) {
             out.kind = AArch64OpcodeKind::SimdScalarAddp;
+            return;
+        }
+        // AdvSIMD Scalar Two-Reg Misc SCVTF/UCVTF (sD/dD, sN/dN)
+        if ((insn & 0xDFBFFC00U) == 0x5E21D800U) {
+            out.kind = AArch64OpcodeKind::SimdScalarCvtInt;
+            out.fp_bits = (((insn >> 22) & 1U) != 0U) ? 64U : 32U;
+            return;
+        }
+        // AdvSIMD Three-Different Widening Add/Sub (S/UADDL{2}, S/UADDW{2}, S/USUBL{2}, S/USUBW{2})
+        if ((insn & 0x9F200C00U) == 0x0E200000U && ((insn >> 22) & 3U) <= 2U && ((insn >> 12) & 0xFU) <= 3U) {
+            out.kind = AArch64OpcodeKind::SimdThreeDiff;
+            const unsigned sz = (insn >> 22) & 3U;
+            out.vec_esize = static_cast<uint8_t>(1U << sz);
+            out.vec_lanes = static_cast<uint8_t>(8U / out.vec_esize);
+            out.sub_op = static_cast<uint8_t>((insn >> 12) & 0xFU); // 0=ADDL, 1=ADDW, 2=SUBL, 3=SUBW
             return;
         }
         // AdvSIMD Three-Same (ADD / SUB / CM* / SHL / SMAX / UMAX / SMIN / UMIN / MUL / MLA / MLS / FP32+FP64)

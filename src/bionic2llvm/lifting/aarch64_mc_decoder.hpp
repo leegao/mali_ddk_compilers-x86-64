@@ -113,6 +113,9 @@ enum class AArch64OpcodeKind : uint8_t {
     SimdTbl,          // TBL / TBX
     SimdDot,          // SDOT / UDOT (ARMv8.2-DotProd)
     SimdScalarAddp,   // Scalar ADDP dD, vN.2d
+    SimdThreeDiff,    // SADDL/UADDL/SADDW/UADDW/SSUBL/USUBL/SSUBW/USUBW
+    FpFixedCvt,       // Scalar fixed-point SCVTF/UCVTF (GP -> FP)
+    SimdScalarCvtInt, // Scalar-SIMD SCVTF/UCVTF (sN/dN -> sD/dD)
 };
 
 /// Register classification resolved from LLVM's AArch64 MCRegisterInfo.

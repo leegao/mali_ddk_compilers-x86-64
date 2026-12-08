@@ -172,6 +172,57 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_simd(IRBuilder &builder, const DecodedA
             storeVec(inst.rd, builder.binop("add", IRType::Int64, e0, e1, "addp_s"), true);
             return true;
         }
+        case AArch64OpcodeKind::FpFixedCvt: {
+            if (inst.fp_bits != 32U && inst.fp_bits != 64U) return false;
+            const bool is_f64 = (inst.fp_bits == 64U);
+            const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
+            const IRType bty_t = is_f64 ? IRType::Int64 : IRType::Int32;
+            const IRValue iv = loadGpr(inst.rn, inst.is_64bit);
+            const IRValue fv = builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "fxcvt_f");
+            const uint64_t scale_bits = is_f64
+                ? (static_cast<uint64_t>(1023U - inst.shift_amount) << 52)
+                : (static_cast<uint64_t>(127U - inst.shift_amount) << 23);
+            const IRValue scale_v = builder.cast("bitcast", IRValue::imm(bty_t, scale_bits), fty_t, "fxcvt_s");
+            storeVec(inst.rd, builder.binop("fmul", fty_t, fv, scale_v, "fxcvt"), true);
+            return true;
+        }
+        case AArch64OpcodeKind::SimdScalarCvtInt: {
+            const bool is_f64 = (inst.fp_bits == 64U);
+            const IRType ity_t = is_f64 ? IRType::Int64 : IRType::Int32;
+            const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
+            const IRValue iv = loadVec(inst.rn, ity_t);
+            storeVec(inst.rd, builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "scvt_i2f"), true);
+            return true;
+        }
+        case AArch64OpcodeKind::SimdThreeDiff: {
+            const unsigned esz = inst.vec_esize;
+            const unsigned lanes = inst.vec_lanes;
+            const bool Q = inst.vec_q;
+            const bool U = inst.vec_u;
+            const unsigned op = inst.sub_op; // 0=ADDL, 1=ADDW, 2=SUBL, 3=SUBW
+            const bool is_wide_lhs = (op == 1U || op == 3U);
+            const bool is_sub = (op == 2U || op == 3U);
+            const IRType full_narrow_t = vecIntTypeFor(lanes * 2U, esz * 8U);
+            const IRType half_narrow_t = vecIntTypeFor(lanes, esz * 8U);
+            const IRType wide_t = vecIntTypeFor(lanes, esz * 16U);
+            std::vector<int> half_mask;
+            half_mask.reserve(lanes);
+            for (unsigned i = 0; i < lanes; ++i) half_mask.push_back(static_cast<int>(i + (Q ? lanes : 0U)));
+            const char *ext_op = U ? "zext" : "sext";
+            IRValue lhs;
+            if (is_wide_lhs) {
+                lhs = loadVec(inst.rn, wide_t);
+            } else {
+                const IRValue vn_full = loadVec(inst.rn, full_narrow_t);
+                const IRValue vn_half = builder.CreateShuffleVector(full_narrow_t, vn_full, IRValue::poison(full_narrow_t), half_mask, "v3d_nh", half_narrow_t);
+                lhs = builder.cast(ext_op, vn_half, wide_t, "v3d_nl");
+            }
+            const IRValue vm_full = loadVec(inst.rm, full_narrow_t);
+            const IRValue vm_half = builder.CreateShuffleVector(full_narrow_t, vm_full, IRValue::poison(full_narrow_t), half_mask, "v3d_mh", half_narrow_t);
+            const IRValue rhs = builder.cast(ext_op, vm_half, wide_t, "v3d_ml");
+            storeVec(inst.rd, builder.binop(is_sub ? "sub" : "add", wide_t, lhs, rhs, "v3d"), false);
+            return true;
+        }
         default:
             return false;
     }
@@ -647,6 +698,28 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_shift_imm(IRBuilder &builder, const D
             const IRValue res = builder.binop(U ? "lshr" : "ashr", vty_t, vn, splatUIntVec(vty_t, lanes, bits, sh), "vshr_i");
             storeVec(inst.rd, res, !Q);
         }
+    } else if (opcode == 0x10U && !U && esz <= 4U) { // SHRN / SHRN2
+        const unsigned nlanes = 8U / esz;
+        const unsigned wide_bits = esz * 16U;
+        const unsigned sh = wide_bits - imm_hb;
+        const IRType wide_t = vecIntTypeFor(nlanes, wide_bits);
+        const IRType narrow_t = vecIntTypeFor(nlanes, esz * 8U);
+        const IRValue src = loadVec(inst.rn, wide_t);
+        const IRValue shifted = builder.binop("lshr", wide_t, src, splatUIntVec(wide_t, nlanes, wide_bits, sh), "vshrn_s");
+        const IRValue tr = builder.cast("trunc", shifted, narrow_t, "vshrn");
+        if (!Q) {
+            storeVec(inst.rd, tr, true);
+        } else {
+            const IRType full_t = vecIntTypeFor(nlanes * 2U, esz * 8U);
+            const IRValue cur = loadVec(inst.rd, full_t);
+            const IRValue tr_lo = builder.CreateShuffleVector(narrow_t, tr, IRValue::poison(narrow_t),
+                [nlanes]() { std::vector<int> m; for (unsigned i = 0; i < nlanes * 2U; ++i) m.push_back(static_cast<int>(i % nlanes)); return m; }(),
+                "vshrn_ext", full_t);
+            std::vector<int> merge_m;
+            for (unsigned i = 0; i < nlanes; ++i) merge_m.push_back(static_cast<int>(i));
+            for (unsigned i = 0; i < nlanes; ++i) merge_m.push_back(static_cast<int>(nlanes * 2U + i));
+            storeVec(inst.rd, builder.CreateShuffleVector(full_t, cur, tr_lo, merge_m, "vshrn2"), false);
+        }
     } else {
         return false;
     }
@@ -907,6 +980,64 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
     } else if (opcode == 0x0BU && U) { // NEG
         const IRValue vin = loadVec(inst.rn, vty_t);
         storeVec(inst.rd, builder.binop("sub", vty_t, IRValue::zero_vec(vty_t), vin, "vneg"), !Q);
+    } else if (((opcode == 0x14U) || (opcode == 0x12U && U)) && sz <= 2U) { // SQXTN / UQXTN / SQXTUN (+2)
+        const unsigned narrow_esz = 1U << sz;
+        const unsigned nlanes = 8U / narrow_esz;
+        const unsigned wide_bits = narrow_esz * 16U;
+        const unsigned narrow_bits = narrow_esz * 8U;
+        const IRType wide_t = vecIntTypeFor(nlanes, wide_bits);
+        const IRType narrow_t = vecIntTypeFor(nlanes, narrow_bits);
+        const IRValue src = loadVec(inst.rn, wide_t);
+        IRValue clamped;
+        if (opcode == 0x14U && !U) { // SQXTN: signed -> signed
+            const int64_t lo_s = -(1LL << (narrow_bits - 1U));
+            const int64_t hi_s = (1LL << (narrow_bits - 1U)) - 1LL;
+            const IRValue vlo = splatIntVec(wide_t, nlanes, wide_bits, lo_s);
+            const IRValue vhi = splatIntVec(wide_t, nlanes, wide_bits, hi_s);
+            const IRValue c_lo = builder.icmp("slt", wide_t, src, vlo, "sqx_cl");
+            const IRValue t1 = builder.select(wide_t, c_lo, vlo, src, "sqx_t1");
+            const IRValue c_hi = builder.icmp("sgt", wide_t, t1, vhi, "sqx_ch");
+            clamped = builder.select(wide_t, c_hi, vhi, t1, "sqx_c");
+        } else if (opcode == 0x14U && U) { // UQXTN: unsigned -> unsigned
+            const uint64_t hi_u = (1ULL << narrow_bits) - 1ULL;
+            const IRValue vhi = splatUIntVec(wide_t, nlanes, wide_bits, hi_u);
+            const IRValue c_hi = builder.icmp("ugt", wide_t, src, vhi, "uqx_ch");
+            clamped = builder.select(wide_t, c_hi, vhi, src, "uqx_c");
+        } else { // SQXTUN: signed -> unsigned
+            const uint64_t hi_u = (1ULL << narrow_bits) - 1ULL;
+            const IRValue vhi = splatUIntVec(wide_t, nlanes, wide_bits, hi_u);
+            const IRValue c_lo = builder.icmp("slt", wide_t, src, IRValue::zero_vec(wide_t), "sqxu_cl");
+            const IRValue t1 = builder.select(wide_t, c_lo, IRValue::zero_vec(wide_t), src, "sqxu_t1");
+            const IRValue c_hi = builder.icmp("sgt", wide_t, t1, vhi, "sqxu_ch");
+            clamped = builder.select(wide_t, c_hi, vhi, t1, "sqxu_c");
+        }
+        const IRValue tr = builder.cast("trunc", clamped, narrow_t, "vqxt");
+        if (!Q) {
+            storeVec(inst.rd, tr, true);
+        } else {
+            const IRType full_t = vecIntTypeFor(nlanes * 2U, narrow_bits);
+            const IRValue cur = loadVec(inst.rd, full_t);
+            const IRValue tr_lo = builder.CreateShuffleVector(narrow_t, tr, IRValue::poison(narrow_t),
+                [nlanes]() { std::vector<int> m; for (unsigned i = 0; i < nlanes * 2U; ++i) m.push_back(static_cast<int>(i % nlanes)); return m; }(),
+                "vqxt_ext", full_t);
+            std::vector<int> merge_m;
+            for (unsigned i = 0; i < nlanes; ++i) merge_m.push_back(static_cast<int>(i));
+            for (unsigned i = 0; i < nlanes; ++i) merge_m.push_back(static_cast<int>(nlanes * 2U + i));
+            storeVec(inst.rd, builder.CreateShuffleVector(full_t, cur, tr_lo, merge_m, "vqxt2"), false);
+        }
+    } else if (opcode == 0x13U && U && sz <= 2U) { // SHLL / SHLL2
+        const unsigned narrow_esz = 1U << sz;
+        const unsigned nlanes = 8U / narrow_esz;
+        const IRType full_narrow_t = vecIntTypeFor(nlanes * 2U, narrow_esz * 8U);
+        const IRType half_narrow_t = vecIntTypeFor(nlanes, narrow_esz * 8U);
+        const IRType wide_t = vecIntTypeFor(nlanes, narrow_esz * 16U);
+        const IRValue src = loadVec(inst.rn, full_narrow_t);
+        std::vector<int> mask;
+        for (unsigned i = 0; i < nlanes; ++i) mask.push_back(static_cast<int>(i + (Q ? nlanes : 0U)));
+        const IRValue half = builder.CreateShuffleVector(full_narrow_t, src, IRValue::poison(full_narrow_t), mask, "vshll_h", half_narrow_t);
+        const IRValue zx = builder.cast("zext", half, wide_t, "vshll_z");
+        const IRValue res = builder.binop("shl", wide_t, zx, splatUIntVec(wide_t, nlanes, narrow_esz * 16U, narrow_esz * 8U), "vshll");
+        storeVec(inst.rd, res, false);
     } else if (opcode == 0x12U && !U) { // XTN / XTN2
         const unsigned narrow_esz = 1U << sz;
         const unsigned nlanes = 8U / narrow_esz;

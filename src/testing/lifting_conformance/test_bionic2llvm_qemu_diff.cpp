@@ -1260,6 +1260,63 @@ std::vector<DiffCase> buildConformanceCorpus() {
         c.push_back(0x5ef1b808U); // addp   d8, v0.2d
         cases.push_back({"v63_simd_mla_addlp_dot_addp", c, false});
     }
+    // v65: AdvSIMD Three-Different Widening Add/Sub (S/UADDL{2}, S/UADDW{2}, S/USUBL{2}, S/USUBW{2})
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x80017fff00fffe01ULL);
+        emitLoadU64(c, 1, 0xffffffff00000001ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U);
+        emitLoadU64(c, 2, 0x7fff800001020304ULL);
+        emitLoadU64(c, 3, 0x1020304050607080ULL);
+        c.push_back(enc_fmov_gp_to_d(1, 2));
+        c.push_back(0x9eaf0061U);
+        c.push_back(0x0e610002U); // saddl  v2.4s, v0.4h, v1.4h
+        c.push_back(0x6e610003U); // uaddl2 v3.4s, v0.8h, v1.8h
+        c.push_back(0x2ea11004U); // uaddw  v4.2d, v0.2d, v1.2s
+        c.push_back(0x6ea11005U); // uaddw2 v5.2d, v0.2d, v1.4s
+        c.push_back(0x0e611006U); // saddw  v6.4s, v0.4s, v1.4h
+        c.push_back(0x4e611007U); // saddw2 v7.4s, v0.4s, v1.8h
+        c.push_back(0x2ea13008U); // usubw  v8.2d, v0.2d, v1.2s
+        c.push_back(0x6ea13009U); // usubw2 v9.2d, v0.2d, v1.4s
+        c.push_back(0x0e21200aU); // ssubl  v10.8h, v0.8b, v1.8b
+        cases.push_back({"v65_simd_widening_add_sub", c, false});
+    }
+    // v65: SQXTN{2}, UQXTN{2}, SQXTUN{2}, SHLL{2}, SHRN{2}
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x800001007fff007fULL);
+        emitLoadU64(c, 1, 0xfffffe0000010000ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U);
+        c.push_back(0x0e214801U); // sqxtn  v1.8b, v0.8h
+        c.push_back(0x4e214801U); // sqxtn2 v1.16b, v0.8h
+        c.push_back(0x2e214802U); // uqxtn  v2.8b, v0.8h
+        c.push_back(0x6e214802U); // uqxtn2 v2.16b, v0.8h
+        c.push_back(0x2e612803U); // sqxtun v3.4h, v0.4s
+        c.push_back(0x6e612803U); // sqxtun2 v3.8h, v0.4s
+        c.push_back(0x2ea13804U); // shll   v4.2d, v0.2s, #32
+        c.push_back(0x6ea13805U); // shll2  v5.2d, v0.4s, #32
+        c.push_back(0x0f1c8406U); // shrn   v6.4h, v0.4s, #4
+        c.push_back(0x4f1c8406U); // shrn2  v6.8h, v0.4s, #4
+        cases.push_back({"v65_simd_sqxtn_uqxtn_sqxtun_shll_shrn", c, false});
+    }
+    // v65: Fixed-point scalar SCVTF/UCVTF and Scalar-SIMD SCVTF/UCVTF
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x0000000000001234ULL);
+        emitLoadU64(c, 1, 0xfffffffffffff000ULL); // -4096
+        c.push_back(0x9e03e000U); // ucvtf s0, x0, #8   (scale=56 -> 64-56=8)
+        c.push_back(0x9e42d021U); // scvtf d1, x1, #12  (scale=52 -> 64-52=12)
+        c.push_back(0x1e43f002U); // ucvtf d2, w0, #4   (scale=60 -> 64-60=4)
+        c.push_back(enc_fmov_gp_to_d(3, 0));
+        c.push_back(enc_fmov_gp_to_d(4, 1));
+        c.push_back(0x7e61d865U); // ucvtf d5, d3
+        c.push_back(0x5e61d886U); // scvtf d6, d4
+        c.push_back(0x7e21d867U); // ucvtf s7, s3
+        c.push_back(0x5e21d888U); // scvtf s8, s4
+        cases.push_back({"v65_fp_fixed_cvt_and_scalar_simd_cvt", c, false});
+    }
 
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
@@ -1314,7 +1371,7 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
         uint32_t rn = rng.range(7);
         uint32_t rm = rng.range(7);
         bool is64 = rng.range(2) != 0;
-        switch (rng.range(22)) {
+        switch (rng.range(26)) {
             case 0: insns.push_back(enc_add_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 1: insns.push_back(enc_sub_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 2: insns.push_back(enc_add_imm(rd, rn, static_cast<uint16_t>(rng.range(4096)), is64, false)); break;
@@ -1521,6 +1578,51 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
                     insns.push_back((Q << 30) | 0x0e000800U | (sz << 22) | (vm << 16) | (kPerm[rng.range(6)] << 12) | (vn << 5) | vd);
                 } else {
                     insns.push_back(0x5e280800U | (vn << 5) | vd); // SHA1H
+                }
+                break;
+            }
+            case 22: {
+                // v65: AdvSIMD Three-Different Widening Add/Sub (S/UADDL{2}, S/UADDW{2}, S/USUBL{2}, S/USUBW{2})
+                uint32_t vn = rng.range(4), vm = rng.range(4), vd = rng.range(4);
+                uint32_t Q = rng.range(2), U = rng.range(2), sz = rng.range(3), op = rng.range(4);
+                insns.push_back((Q << 30) | (U << 29) | 0x0e200000U | (sz << 22) | (vm << 16) | (op << 12) | (vn << 5) | vd);
+                break;
+            }
+            case 23: {
+                // v65: AdvSIMD SQXTN{2} / UQXTN{2} / SQXTUN{2}
+                uint32_t vn = rng.range(4), vd = rng.range(4);
+                uint32_t Q = rng.range(2), sz = rng.range(3), pick = rng.range(3);
+                uint32_t U = (pick == 0) ? 0U : 1U;
+                uint32_t opc = (pick == 2) ? 0x12U : 0x14U;
+                insns.push_back((Q << 30) | (U << 29) | 0x0e210800U | (sz << 22) | (opc << 12) | (vn << 5) | vd);
+                break;
+            }
+            case 24: {
+                // v65: AdvSIMD SHLL{2} and SHRN{2}
+                uint32_t vn = rng.range(4), vd = rng.range(4);
+                uint32_t Q = rng.range(2), sz = rng.range(3);
+                if (rng.range(2)) {
+                    insns.push_back((Q << 30) | 0x2e213800U | (sz << 22) | (vn << 5) | vd); // SHLL{2}
+                } else {
+                    uint32_t narrow_bits = 8U << sz;
+                    uint32_t sh = 1U + rng.range(narrow_bits);
+                    uint32_t imm_hb = (narrow_bits * 2U) - sh;
+                    insns.push_back((Q << 30) | 0x0f008400U | (imm_hb << 16) | (vn << 5) | vd); // SHRN{2}
+                }
+                break;
+            }
+            case 25: {
+                // v65: Fixed-point scalar SCVTF/UCVTF and Scalar-SIMD SCVTF/UCVTF
+                uint32_t vd = rng.range(4);
+                uint32_t U = rng.range(2);
+                if (rng.range(2)) {
+                    uint32_t ftype = rng.range(2); // 0=f32, 1=f64
+                    uint32_t fbits = 1U + rng.range(is64 ? 64U : 32U);
+                    uint32_t scale = 64U - fbits;
+                    insns.push_back((is64 ? 0x9e020000U : 0x1e020000U) | (ftype << 22) | (U << 16) | (scale << 10) | (rn << 5) | vd);
+                } else {
+                    uint32_t vn = rng.range(4), sz = rng.range(2);
+                    insns.push_back(0x5e21d800U | (U << 29) | (sz << 22) | (vn << 5) | vd);
                 }
                 break;
             }
