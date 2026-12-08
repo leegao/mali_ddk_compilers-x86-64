@@ -730,7 +730,11 @@ void AArch64ToLLVMIRLiftingPass::liftFunction(uint64_t faddr, IRModule &M, IRFun
                     LifterEmitContext ec = makeEmitContext(ctx);
                     plugin->onInstructionLifted(ec, d);
                 }
-                lift_instruction(*B, d, ctx, terminated);
+                if (!lift_instruction(*B, d, ctx, terminated)) {
+                    stats.unhandled_instructions++;
+                    const std::string op_key = d.opcode_name.empty() ? "UNKNOWN" : std::string(d.opcode_name);
+                    stats.unhandled_opcode_counts[op_key]++;
+                }
                 if (terminated) break;
             }
 

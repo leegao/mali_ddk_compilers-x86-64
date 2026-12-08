@@ -170,7 +170,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
                 return true;
             }
         }
-        if (inst.fp_bits != 32U && inst.fp_bits != 64U) return true;
+        if (inst.fp_bits != 32U && inst.fp_bits != 64U) return false;
         const bool is_f64 = (inst.fp_bits == 64U);
         const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
         const IRType bty_t = is_f64 ? IRType::Int64 : IRType::Int32;
@@ -205,6 +205,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         } else if (opcode == 7U) { // FMOV FP <- GP
             const IRValue iv = loadGpr(rn, is64);
             storeVec(rd, iv, true);
+        } else {
+            return false;
         }
         return true;
     }
@@ -217,7 +219,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
     }
 
     const bool is_f64 = (inst.fp_bits == 64U);
-    if (!is_f64 && inst.fp_bits != 32U) return true;
+    if (!is_f64 && inst.fp_bits != 32U) return false;
     const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
     const IRType bty_t = is_f64 ? IRType::Int64 : IRType::Int32;
     const std::string fty = is_f64 ? "f64" : "f32";
@@ -244,8 +246,6 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         } else if (opc == 5U) {
             // FCVT Dd, Sn (fpext float->double); avoid invalid fpext double->double
             res = is_f64 ? a : builder.cast("fpext", a, IRType::Double, "fcvt");
-        } else if (opc == 7U) {
-            res = a;
         } else if (opc == 8U) {
             res = builder.CreateCall(fty_t, "llvm.roundeven." + fty, {a}, "frintn", IROpTag::RawIR);
         } else if (opc == 9U) {
@@ -261,7 +261,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         } else if (opc == 15U) {
             res = builder.CreateCall(fty_t, "llvm.nearbyint." + fty, {a}, "frinti", IROpTag::RawIR);
         } else {
-            res = a;
+            return false;
         }
         storeVec(rd, res, true);
         return true;
@@ -314,11 +314,12 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_scalar(IRBuilder &builder, const Decode
         else if (opc == 4U) res = builder.CreateCall(fty_t, "llvm.maximum." + fty, {a, b}, "fmax", IROpTag::RawIR);
         else if (opc == 5U) res = builder.CreateCall(fty_t, "llvm.minimum." + fty, {a, b}, "fmin", IROpTag::RawIR);
         else if (opc == 6U) res = builder.CreateCall(fty_t, "llvm.maxnum." + fty, {a, b}, "fmaxnm", IROpTag::RawIR);
-        else if (opc == 7U) res = builder.CreateCall(fty_t, "llvm.minnum." + fty, {a, b}, "fminnm", IROpTag::RawIR); else if (opc == 8U) {
+        else if (opc == 7U) res = builder.CreateCall(fty_t, "llvm.minnum." + fty, {a, b}, "fminnm", IROpTag::RawIR);
+        else if (opc == 8U) {
             const IRValue p = builder.binop("fmul", fty_t, a, b, "fnmul_p");
             res = builder.CreateFNeg(fty_t, p, "fnmul");
         } else {
-            res = a;
+            return false;
         }
         storeVec(rd, res, true);
         return true;
@@ -564,6 +565,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_copy(IRBuilder &builder, const Decode
         const IRValue vd = loadVec(inst.rd, full_vty_t);
         const IRValue el = builder.CreateExtractElement(full_vty_t, sty_t, vn, inst.vec_lane_idx2, "insel_v");
         storeVec(inst.rd, builder.CreateInsertElement(full_vty_t, vd, el, idx, "insel_out"), false);
+    } else {
+        return false;
     }
     return true;
 }
@@ -612,6 +615,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_shift_imm(IRBuilder &builder, const D
             const IRValue res = builder.binop(U ? "lshr" : "ashr", vty_t, vn, splatUIntVec(vty_t, lanes, bits, sh), "vshr_i");
             storeVec(inst.rd, res, !Q);
         }
+    } else {
+        return false;
     }
     return true;
 }
@@ -770,7 +775,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
     const bool U = inst.vec_u;
     const IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
 
-    if (opcode == 0x05U) {
+    if (opcode == 0x05U && sz == 0U) {
         if (!U) {
             const unsigned clanes = Q ? 16U : 8U;
             const IRType cty_t = vecIntTypeFor(clanes, 8U);
@@ -788,6 +793,12 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
                 storeVec(inst.rd, builder.binop("xor", IRType::Int64, vin, IRValue::imm(IRType::Int64, ~0ULL), "vmvn8"), true);
             }
         }
+    } else if (opcode == 0x05U && U && sz == 1U) { // RBIT vD.{8b,16b}, vN.{8b,16b}
+        const unsigned rlanes = Q ? 16U : 8U;
+        const IRType rty_t = vecIntTypeFor(rlanes, 8U);
+        const IRValue vin = loadVec(inst.rn, rty_t);
+        const IRValue vout = builder.CreateCall(rty_t, "llvm.bitreverse.v" + std::to_string(rlanes) + "i8", {vin}, "vrbit", IROpTag::RawIR);
+        storeVec(inst.rd, vout, !Q);
     } else if (opcode == 0x08U || opcode == 0x09U || (opcode == 0x0AU && !U)) {
         const char *pred = "eq";
         if (opcode == 0x08U && !U) pred = "sgt";
@@ -867,6 +878,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
         std::vector<int> mask;
         for (unsigned i = 0; i < lanes; ++i) mask.push_back(static_cast<int>(i ^ 1U));
         storeVec(inst.rd, builder.CreateShuffleVector(vty_t, vin, IRValue::poison(vty_t), mask, "vrev16"), !Q);
+    } else {
+        return false;
     }
     return true;
 }
@@ -883,11 +896,12 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_across(IRBuilder &builder, const Deco
     if (opcode == 0x1BU && !U) red_op = "add";
     else if (opcode == 0x0AU) red_op = U ? "umax" : "smax";
     else if (opcode == 0x1AU) red_op = U ? "umin" : "smin";
-    if (!red_op.empty()) {
-        const std::string intr = "llvm.vector.reduce." + red_op + ".v" + std::to_string(lanes) + "i" + std::to_string(esz * 8U);
-        const IRValue res = builder.CreateCall(sty_t, intr, {vin}, "vred", IROpTag::RawIR);
-        storeVec(inst.rd, res, true);
+    if (red_op.empty()) {
+        return false;
     }
+    const std::string intr = "llvm.vector.reduce." + red_op + ".v" + std::to_string(lanes) + "i" + std::to_string(esz * 8U);
+    const IRValue res = builder.CreateCall(sty_t, intr, {vin}, "vred", IROpTag::RawIR);
+    storeVec(inst.rd, res, true);
     return true;
 }
 

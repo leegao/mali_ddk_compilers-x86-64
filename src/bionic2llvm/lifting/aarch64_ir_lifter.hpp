@@ -49,6 +49,8 @@ public:
         int simd_ops_lifted = 0;
         int crypto_sha1_lifted = 0;
         int atomic_ops_lifted = 0;
+        int unhandled_instructions = 0;
+        std::map<std::string, int> unhandled_opcode_counts;
     };
 
     using JtVerifyFinding = mali_bionic::JtVerifyFinding;

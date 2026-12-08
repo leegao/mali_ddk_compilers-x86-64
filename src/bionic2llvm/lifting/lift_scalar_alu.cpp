@@ -70,6 +70,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_imm(IRBuilder &builder, const DecodedAA
                 const IRValue c1 = builder.binop("and", ty_t, cur, IRValue::imm(ty_t, cm), "movk1");
                 const IRValue c2 = builder.binop("or", ty_t, c1, IRValue::imm(ty_t, iv), "movk2");
                 storeGpr(rd, c2, is64);
+            } else {
+                return false;
             }
             return true;
         }
@@ -257,6 +259,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAA
                     crc = builder.select(IRType::Int32, is1, xpoly, shr, "crc_nx");
                 }
                 storeGpr(rd, crc, false);
+            } else {
+                return false;
             }
             return true;
         }
@@ -285,7 +289,7 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAA
                 const IRValue lz = builder.CreateCall(ty_t, "llvm.ctlz." + ty, {x, IRValue::imm(IRType::Int1, 0)}, "cls_lz", IROpTag::RawIR);
                 res = builder.binop("sub", ty_t, lz, IRValue::imm(ty_t, 1), "cls");
             } else {
-                res = builder.binop("add", ty_t, n, IRValue::imm(ty_t, 0), "dp1");
+                return false;
             }
             storeGpr(rd, res, is64);
             return true;
@@ -315,6 +319,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_dp_reg(IRBuilder &builder, const DecodedAA
                 const IRValue p128 = builder.binop("mul", IRType::Int128, n128, m128, "mh_p");
                 const IRValue sh128 = builder.binop("lshr", IRType::Int128, p128, IRValue::imm(IRType::Int128, 64), "mh_s");
                 storeGpr(rd, builder.cast("trunc", sh128, IRType::Int64, "mulh"), true);
+            } else {
+                return false;
             }
             return true;
         }

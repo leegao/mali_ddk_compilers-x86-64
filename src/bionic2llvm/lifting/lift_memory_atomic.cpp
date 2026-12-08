@@ -138,6 +138,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_atomic(IRBuilder &builder, const Deco
         } else if (inst.sub_op == 3U && bytes < 4U) {
             const IRValue lv = builder.CreateAtomicLoad(mty_t, ptr_v, bytes, mali_bionic::lifter::AtomicOrdering::Acquire);
             storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int32, "ldapursw_sx"), false);
+        } else {
+            return false;
         }
         return true;
     }
@@ -281,6 +283,8 @@ bool AArch64ToLLVMIRLiftingPass::lift_ldst_reg(IRBuilder &builder, const Decoded
         } else if (!inst.is_64bit && bytes < 4U) {
             const IRValue lv = emitGuestLoad(mty_t, addr_val, inst.pc, 1);
             storeGpr(inst.rd, builder.cast("sext", lv, IRType::Int32, "ldr_sx32"), false);
+        } else {
+            return false;
         }
     } else {
         if (inst.is_store) {

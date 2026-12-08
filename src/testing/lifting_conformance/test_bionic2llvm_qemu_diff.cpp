@@ -1174,6 +1174,17 @@ std::vector<DiffCase> buildConformanceCorpus() {
         c.push_back(0x4e0e2c03U); // smov x3, v0.h[3] (0x80ff -> -32513)
         cases.push_back({"v61_smov_lanes", c, false});
     }
+    // v62: AdvSIMD RBIT vD.{8b,16b} (previously mis-lifted as NOT/MVN due to missing sz==0 guard)
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x0123456789abcdefULL);
+        emitLoadU64(c, 1, 0xfedcba9876543210ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U); // fmov v0.d[1], x1
+        c.push_back(0x6e605801U); // rbit v1.16b, v0.16b
+        c.push_back(0x2e605802U); // rbit v2.8b, v0.8b
+        cases.push_back({"v62_simd_rbit_8b_16b", c, false});
+    }
 
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
@@ -1197,21 +1208,38 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
     std::vector<uint32_t> insns;
     // Reset NZCV deterministically (adds xzr, xzr, #0 -> Z=1, N=C=V=0)
     insns.push_back(0xb10003ffU);
+    // Allocate 64-byte stack scratch buffer at x15 for LD1/ST1 single-lane fuzzing
+    insns.push_back(0xd10103ffU); // sub sp, sp, #64
+    insns.push_back(0x910003efU); // mov x15, sp
     for (uint32_t r = 0; r < 7; ++r) {
         insns.push_back(enc_movz(r, static_cast<uint16_t>(rng.next() & 0xffffU), 0));
         if (rng.range(2)) {
             insns.push_back(enc_movk(r, static_cast<uint16_t>(rng.next() & 0xffffU), 1));
         }
     }
+    // Seed stack scratch memory [x15 + 0..31] from x0..x3
+    insns.push_back(0xf90001e0U); // str x0, [x15, #0]
+    insns.push_back(0xf90005e1U); // str x1, [x15, #8]
+    insns.push_back(0xf90009e2U); // str x2, [x15, #16]
+    insns.push_back(0xf9000de3U); // str x3, [x15, #24]
+    // Seed v0..v3 with valid finite FP64 values via FMOV dD, #imm8 so FCVT/FMAX/FMIN have defined inputs
+    for (uint32_t vr = 0; vr < 4; ++vr) {
+        uint32_t imm8 = rng.range(256);
+        insns.push_back(0x1e601000U | (imm8 << 13) | vr); // fmov d{vr}, #imm8
+    }
     static constexpr uint32_t kDp1Ops32[] = {0, 1, 2, 4, 5};
     static constexpr uint32_t kDp1Ops64[] = {0, 1, 2, 3, 4, 5};
+    // (rmode, opcode) pairs for FCVT{N,P,M,Z,A}{S,U}
+    static constexpr uint32_t kFcvtPairs[][2] = {
+        {0, 0}, {0, 1}, {1, 0}, {1, 1}, {2, 0}, {2, 1}, {3, 0}, {3, 1}, {0, 4}, {0, 5}
+    };
     const uint32_t body_len = 8 + rng.range(10);
     for (uint32_t i = 0; i < body_len; ++i) {
         uint32_t rd = rng.range(7);
         uint32_t rn = rng.range(7);
         uint32_t rm = rng.range(7);
         bool is64 = rng.range(2) != 0;
-        switch (rng.range(10)) {
+        switch (rng.range(16)) {
             case 0: insns.push_back(enc_add_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 1: insns.push_back(enc_sub_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 2: insns.push_back(enc_add_imm(rd, rn, static_cast<uint16_t>(rng.range(4096)), is64, false)); break;
@@ -1226,8 +1254,97 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
             }
             case 8: insns.push_back(enc_csel(rd, rn, rm, rng.range(14), rng.range(4), is64)); break;
             case 9: insns.push_back(enc_extr(rd, rn, rm, rng.range(is64 ? 64 : 32), is64)); break;
+            case 10: {
+                // Scalar FMOV sD/dD, #imm8 (all 256 imm8 encodings)
+                uint32_t vd = rng.range(4);
+                uint32_t imm8 = rng.range(256);
+                uint32_t ftype = is64 ? 1U : 0U;
+                insns.push_back(0x1e201000U | (ftype << 22) | (imm8 << 13) | vd);
+                break;
+            }
+            case 11: {
+                // Vector FMOV vD.{4s,2s,2d}, #imm8 (all 256 imm8 encodings)
+                uint32_t vd = rng.range(4);
+                uint32_t imm8 = rng.range(256);
+                uint32_t variant = rng.range(3);
+                uint32_t Q = (variant == 1) ? 0U : 1U;
+                uint32_t op = (variant == 2) ? 1U : 0U;
+                uint32_t abc = (imm8 >> 5) & 7U;
+                uint32_t defgh = imm8 & 0x1FU;
+                insns.push_back((Q << 30) | (op << 29) | 0x0f00f400U | (abc << 16) | (defgh << 5) | vd);
+                break;
+            }
+            case 12: {
+                // FCVT{N,P,M,Z,A}{S,U} (f32 or f64 -> wD or xD) from a fresh finite FMOV immediate
+                uint32_t vn = rng.range(4);
+                uint32_t imm8 = rng.range(256);
+                bool src_f64 = rng.range(2) != 0;
+                uint32_t ftype = src_f64 ? 1U : 0U;
+                insns.push_back(0x1e201000U | (ftype << 22) | (imm8 << 13) | vn);
+                uint32_t pi = rng.range(10);
+                uint32_t rmode = kFcvtPairs[pi][0];
+                uint32_t opc = kFcvtPairs[pi][1];
+                insns.push_back((is64 ? 0x9e200000U : 0x1e200000U) |
+                                (ftype << 22) | (rmode << 19) | (opc << 16) | (vn << 5) | rd);
+                break;
+            }
+            case 13: {
+                // Scalar FMAX / FMIN / FMAXNM / FMINNM (f32 or f64) on two fresh finite FMOV immediates
+                uint32_t vn = rng.range(4);
+                uint32_t vm = (vn + 1U + rng.range(3)) & 3U;
+                uint32_t vd = rng.range(4);
+                uint32_t ftype = is64 ? 1U : 0U;
+                insns.push_back(0x1e201000U | (ftype << 22) | (rng.range(256) << 13) | vn);
+                insns.push_back(0x1e201000U | (ftype << 22) | (rng.range(256) << 13) | vm);
+                uint32_t sub_op = 4U + rng.range(4); // 4=FMAX, 5=FMIN, 6=FMAXNM, 7=FMINNM
+                insns.push_back(0x1e200800U | (ftype << 22) | (vm << 16) | (sub_op << 12) | (vn << 5) | vd);
+                break;
+            }
+            case 14: {
+                // LD1 / ST1 single-lane (.b[0..15], .h[0..7], .s[0..3], .d[0..1]) at [x15]
+                uint32_t vt = rng.range(4);
+                bool is_load = rng.range(2) != 0;
+                uint32_t esz_sel = rng.range(4); // 0=b, 1=h, 2=s, 3=d
+                uint32_t Q = 0, S = 0, sz = 0, opcode = 0;
+                if (esz_sel == 0) {
+                    uint32_t lane = rng.range(16);
+                    Q = (lane >> 3) & 1U; S = (lane >> 2) & 1U; sz = lane & 3U; opcode = 0U;
+                } else if (esz_sel == 1) {
+                    uint32_t lane = rng.range(8);
+                    Q = (lane >> 2) & 1U; S = (lane >> 1) & 1U; sz = (lane & 1U) << 1; opcode = 2U;
+                } else if (esz_sel == 2) {
+                    uint32_t lane = rng.range(4);
+                    Q = (lane >> 1) & 1U; S = lane & 1U; sz = 0U; opcode = 4U;
+                } else {
+                    uint32_t lane = rng.range(2);
+                    Q = lane & 1U; S = 0U; sz = 1U; opcode = 4U;
+                }
+                insns.push_back((Q << 30) | 0x0d000000U | ((is_load ? 1U : 0U) << 22) |
+                                (opcode << 13) | (S << 12) | (sz << 10) | (15U << 5) | vt);
+                break;
+            }
+            case 15: {
+                // FMOV Vd.D[1], Xn / FMOV Xd, Vn.D[1] / SMOV wD/xD, vN.{b,h}[lane]
+                uint32_t pick = rng.range(3);
+                uint32_t vr = rng.range(4);
+                if (pick == 0) {
+                    insns.push_back(0x9eaf0000U | (rn << 5) | vr); // fmov v{vr}.d[1], x{rn}
+                } else if (pick == 1) {
+                    insns.push_back(0x9eae0000U | (vr << 5) | rd); // fmov x{rd}, v{vr}.d[1]
+                } else {
+                    bool is_h = rng.range(2) != 0;
+                    uint32_t imm5 = is_h ? ((rng.range(8) << 2) | 2U) : ((rng.range(16) << 1) | 1U);
+                    insns.push_back((is64 ? 0x4e002c00U : 0x0e002c00U) | (imm5 << 16) | (vr << 5) | rd);
+                }
+                break;
+            }
         }
     }
+    // Fold stack scratch memory [x15 + 0..15] into x5..x6 so ST1 memory writes are checked
+    insns.push_back(0xf94001e5U); // ldr x5, [x15, #0]
+    insns.push_back(0xf94005e6U); // ldr x6, [x15, #8]
+    insns.push_back(0x910103ffU); // add sp, sp, #64
+    insns.push_back(0xd280000fU); // mov x15, #0
     return insns;
 }
 
@@ -1987,5 +2104,26 @@ int main() {
     runSeededRandomFuzzer(fuzz_seed, fuzz_blocks);
     runMtExclusiveAtomicsTest();
     runV34UnitTests();
+    {
+        // v62: Verify unhandled SIMD/FP sub-opcodes are counted instead of silently returning true.
+        BatchSliceImageView img;
+        std::vector<uint32_t> words = {
+            0x4ea04820U, // cls v0.4s, v1.4s     (SimdMisc2 unhandled sub_op=4)
+            0x6e30f820U, // fmaxv s0, v1.4s      (SimdAcross unhandled sub_op)
+            0x1e23c020U, // fcvt h0, s1          (FpData1 unhandled sub_op=7)
+            0xd65f03c0U, // ret
+        };
+        img.addFunction(kBasePc, "v62_unhandled_probe", words);
+        mali_bionic::LifterConfig cfg;
+        mali_bionic::ForeignFunctionRegistry foreign;
+        mali_bionic::AArch64ToLLVMIRLiftingPass lifter(img, cfg, foreign, nullptr, false);
+        mali_bionic::lifter::Module mod("v62_unhandled_mod", "x86_64-pc-linux-gnu");
+        auto *ir_fn = mod.create_function("v62_unhandled_probe", kBasePc, kBasePc + img.getFuncExtent(kBasePc),
+                                          mali_bionic::lifter::TypeKind::Void, true);
+        lifter.liftFunction(kBasePc, mod, ir_fn);
+        QDIFF_CHECK(lifter.stats.unhandled_instructions == 3);
+        QDIFF_CHECK(lifter.stats.unhandled_opcode_counts.size() == 3);
+        std::printf("[PASS] v62 unhandled-opcode diagnostics (3/3 unhandled SIMD/FP opcodes reported, 0 silent fallthroughs)\n");
+    }
     return 0;
 }

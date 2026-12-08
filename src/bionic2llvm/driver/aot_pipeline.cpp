@@ -680,24 +680,27 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                     });
 
                 char sbuf[256];
-                std::snprintf(sbuf, sizeof(sbuf), "%d %d %d %d %d %zu",
+                std::snprintf(sbuf, sizeof(sbuf), "%d %d %d %d %d %zu %d",
                               lifter.stats.total_instructions, lifter.stats.jump_tables_lowered,
                               lifter.stats.simd_ops_lifted, lifter.stats.crypto_sha1_lifted,
-                              lifter.stats.atomic_ops_lifted, worker_ir_bytes);
+                              lifter.stats.atomic_ops_lifted, worker_ir_bytes,
+                              lifter.stats.unhandled_instructions);
                 stats_line = sbuf;
                 return wrc;
             };
 
+            int stat_unhandled_insns = 0;
             auto accumulate_stats = [&](const std::string &stats_line) {
-                int ti = 0, jt = 0, so = 0, cs = 0, ao = 0;
+                int ti = 0, jt = 0, so = 0, cs = 0, ao = 0, uh = 0;
                 size_t tib = 0;
-                if (std::sscanf(stats_line.c_str(), "%d %d %d %d %d %zu", &ti, &jt, &so, &cs, &ao, &tib) == 6) {
+                if (std::sscanf(stats_line.c_str(), "%d %d %d %d %d %zu %d", &ti, &jt, &so, &cs, &ao, &tib, &uh) >= 6) {
                     stat_total_instructions += ti;
                     stat_jump_tables += jt;
                     stat_simd_ops += so;
                     stat_crypto_sha1 += cs;
                     stat_atomics += ao;
                     total_ir_bytes += tib;
+                    stat_unhandled_insns += uh;
                 }
             };
 
@@ -757,9 +760,9 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                 }
             }
 
-            printf("  Lifted instructions : %d (%d PIC jump tables, %d SIMD ops, %d Crypto SHA-1 ops, %d Atomics, total_ir=%zu bytes across %zu chunks)\n",
+            printf("  Lifted instructions : %d (%d PIC jump tables, %d SIMD ops, %d Crypto SHA-1 ops, %d Atomics, %d Unhandled, total_ir=%zu bytes across %zu chunks)\n",
                    stat_total_instructions, stat_jump_tables, stat_simd_ops,
-                   stat_crypto_sha1, stat_atomics, total_ir_bytes,
+                   stat_crypto_sha1, stat_atomics, stat_unhandled_insns, total_ir_bytes,
                    emitLlOnly ? emitted_ll_files.size() : chunk_objs.size());
         }
         if (rc != 0) return rc;
