@@ -1185,6 +1185,81 @@ std::vector<DiffCase> buildConformanceCorpus() {
         c.push_back(0x2e605802U); // rbit v2.8b, v0.8b
         cases.push_back({"v62_simd_rbit_8b_16b", c, false});
     }
+    // v63: AdvSIMD FP32 three-same (FADD, FSUB, FMUL, FDIV, FMAX, FMIN, FMAXNM, FMINNM, FCMEQ, FCMGT, FCMGE, FMLA, FMLS)
+    {
+        std::vector<uint32_t> c;
+        // v0.4s = [1.0, -2.0, 3.5, 0.5], v1.4s = [2.0, 4.0, 3.5, -1.0]
+        emitLoadU64(c, 0, 0xc00000003f800000ULL);
+        emitLoadU64(c, 1, 0x3f00000040600000ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U); // fmov v0.d[1], x1
+        emitLoadU64(c, 2, 0x4080000040000000ULL);
+        emitLoadU64(c, 3, 0xbf80000040600000ULL);
+        c.push_back(enc_fmov_gp_to_d(1, 2));
+        c.push_back(0x9eaf0061U); // fmov v1.d[1], x3
+        c.push_back(0x4e21d402U); // fadd   v2.4s, v0.4s, v1.4s
+        c.push_back(0x4ea1d403U); // fsub   v3.4s, v0.4s, v1.4s
+        c.push_back(0x6e21dc04U); // fmul   v4.4s, v0.4s, v1.4s
+        c.push_back(0x6e21fc05U); // fdiv   v5.4s, v0.4s, v1.4s
+        c.push_back(0x4e21f406U); // fmax   v6.4s, v0.4s, v1.4s
+        c.push_back(0x4ea1f407U); // fmin   v7.4s, v0.4s, v1.4s
+        c.push_back(0x4e21c408U); // fmaxnm v8.4s, v0.4s, v1.4s
+        c.push_back(0x4ea1c409U); // fminnm v9.4s, v0.4s, v1.4s
+        c.push_back(0x4e21e40aU); // fcmeq  v10.4s, v0.4s, v1.4s
+        c.push_back(0x6ea1e40bU); // fcmgt  v11.4s, v0.4s, v1.4s
+        c.push_back(0x6e21e40cU); // fcmge  v12.4s, v0.4s, v1.4s
+        c.push_back(0x4e21cc02U); // fmla   v2.4s, v0.4s, v1.4s
+        c.push_back(0x4ea1cc03U); // fmls   v3.4s, v0.4s, v1.4s
+        cases.push_back({"v63_simd_fp32_three_same_all", c, false});
+    }
+    // v63: AdvSIMD FP64 three-same (FADD, FSUB, FMUL, FDIV, FMAX, FMIN, FMAXNM, FMINNM, FCMEQ, FCMGT, FCMGE, FMLA, FMLS)
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x3ff8000000000000ULL); // 1.5
+        emitLoadU64(c, 1, 0xc004000000000000ULL); // -2.5
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U);
+        emitLoadU64(c, 2, 0x4000000000000000ULL); // 2.0
+        emitLoadU64(c, 3, 0xc004000000000000ULL); // -2.5
+        c.push_back(enc_fmov_gp_to_d(1, 2));
+        c.push_back(0x9eaf0061U);
+        c.push_back(0x4e61d402U); // fadd   v2.2d, v0.2d, v1.2d
+        c.push_back(0x4ee1d403U); // fsub   v3.2d, v0.2d, v1.2d
+        c.push_back(0x6e61dc04U); // fmul   v4.2d, v0.2d, v1.2d
+        c.push_back(0x6e61fc05U); // fdiv   v5.2d, v0.2d, v1.2d
+        c.push_back(0x4e61f406U); // fmax   v6.2d, v0.2d, v1.2d
+        c.push_back(0x4ee1f407U); // fmin   v7.2d, v0.2d, v1.2d
+        c.push_back(0x4e61c408U); // fmaxnm v8.2d, v0.2d, v1.2d
+        c.push_back(0x4ee1c409U); // fminnm v9.2d, v0.2d, v1.2d
+        c.push_back(0x4e61e40aU); // fcmeq  v10.2d, v0.2d, v1.2d
+        c.push_back(0x6ee1e40bU); // fcmgt  v11.2d, v0.2d, v1.2d
+        c.push_back(0x6e61e40cU); // fcmge  v12.2d, v0.2d, v1.2d
+        c.push_back(0x4e61cc02U); // fmla   v2.2d, v0.2d, v1.2d
+        c.push_back(0x4ee1cc03U); // fmls   v3.2d, v0.2d, v1.2d
+        cases.push_back({"v63_simd_fp64_three_same_all", c, false});
+    }
+    // v63: AdvSIMD integer MLA/MLS, SADDLP/UADDLP, SDOT/UDOT, scalar ADDP dD, vN.2d
+    {
+        std::vector<uint32_t> c;
+        emitLoadU64(c, 0, 0x04030201fffe0102ULL);
+        emitLoadU64(c, 1, 0x10203040807f0506ULL);
+        c.push_back(enc_fmov_gp_to_d(0, 0));
+        c.push_back(0x9eaf0020U);
+        emitLoadU64(c, 2, 0x0102030405060708ULL);
+        emitLoadU64(c, 3, 0x090a0b0c0d0e0f10ULL);
+        c.push_back(enc_fmov_gp_to_d(1, 2));
+        c.push_back(0x9eaf0061U);
+        c.push_back(0x4f000402U); // movi v2.16b, #0
+        c.push_back(0x4ea19402U); // mla    v2.4s, v0.4s, v1.4s
+        c.push_back(0x6ea19402U); // mls    v2.4s, v0.4s, v1.4s
+        c.push_back(0x4ea02803U); // saddlp v3.2d, v0.4s
+        c.push_back(0x6ea02804U); // uaddlp v4.2d, v0.4s
+        c.push_back(0x2ea02805U); // uaddlp v5.1d, v0.2s
+        c.push_back(0x4e819406U); // sdot   v6.4s, v0.16b, v1.16b
+        c.push_back(0x6e819407U); // udot   v7.4s, v0.16b, v1.16b
+        c.push_back(0x5ef1b808U); // addp   d8, v0.2d
+        cases.push_back({"v63_simd_mla_addlp_dot_addp", c, false});
+    }
 
     QDIFF_CHECK(cases.size() >= 150);
     return cases;
@@ -1239,7 +1314,7 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
         uint32_t rn = rng.range(7);
         uint32_t rm = rng.range(7);
         bool is64 = rng.range(2) != 0;
-        switch (rng.range(16)) {
+        switch (rng.range(22)) {
             case 0: insns.push_back(enc_add_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 1: insns.push_back(enc_sub_reg(rd, rn, rm, is64, rng.range(2) != 0)); break;
             case 2: insns.push_back(enc_add_imm(rd, rn, static_cast<uint16_t>(rng.range(4096)), is64, false)); break;
@@ -1335,6 +1410,117 @@ std::vector<uint32_t> generateFuzzBlock(FuzzRng &rng) {
                     bool is_h = rng.range(2) != 0;
                     uint32_t imm5 = is_h ? ((rng.range(8) << 2) | 2U) : ((rng.range(16) << 1) | 1U);
                     insns.push_back((is64 ? 0x4e002c00U : 0x0e002c00U) | (imm5 << 16) | (vr << 5) | rd);
+                }
+                break;
+            }
+            case 16: {
+                // AdvSIMD FP32/FP64 Three-Same (FADD, FSUB, FMUL, FDIV, FMAX, FMIN, FMAXNM, FMINNM, FCMEQ, FCMGT, FCMGE, FMLA, FMLS)
+                uint32_t vn = rng.range(4);
+                uint32_t vm = (vn + 1U + rng.range(3)) & 3U;
+                uint32_t vd = rng.range(4);
+                uint32_t variant = rng.range(3); // 0=2s, 1=4s, 2=2d
+                uint32_t Q = (variant == 0) ? 0U : 1U;
+                uint32_t sz_lo = (variant == 2) ? 1U : 0U;
+                // Seed vn, vm, vd with finite vector floats via vector FMOV #imm8
+                uint32_t op_fmov = sz_lo;
+                auto push_vfmov = [&](uint32_t reg, uint32_t imm8) {
+                    insns.push_back((Q << 30) | (op_fmov << 29) | 0x0f00f400U |
+                                    (((imm8 >> 5) & 7U) << 16) | ((imm8 & 0x1FU) << 5) | reg);
+                };
+                push_vfmov(vn, rng.range(256));
+                push_vfmov(vm, rng.range(256));
+                push_vfmov(vd, rng.range(256));
+                // (U, op_hi, opcode)
+                static constexpr uint32_t kFp3Ops[][3] = {
+                    {0, 0, 0x1A}, {0, 1, 0x1A}, {1, 0, 0x1B}, {1, 0, 0x1F},
+                    {0, 0, 0x1E}, {0, 1, 0x1E}, {0, 0, 0x18}, {0, 1, 0x18},
+                    {0, 0, 0x1C}, {1, 1, 0x1C}, {1, 0, 0x1C}, {0, 0, 0x19}, {0, 1, 0x19}
+                };
+                uint32_t oi = rng.range(13);
+                uint32_t U = kFp3Ops[oi][0], op_hi = kFp3Ops[oi][1], opc = kFp3Ops[oi][2];
+                uint32_t sz = (op_hi << 1) | sz_lo;
+                insns.push_back((Q << 30) | (U << 29) | 0x0e200400U | (sz << 22) | (vm << 16) | (opc << 11) | (vn << 5) | vd);
+                break;
+            }
+            case 17: {
+                // AdvSIMD MLA/MLS (int32/16/8), SADDLP/UADDLP, SDOT/UDOT, scalar ADDP dD, vN.2d
+                uint32_t vn = rng.range(4);
+                uint32_t vm = rng.range(4);
+                uint32_t vd = rng.range(4);
+                uint32_t Q = rng.range(2);
+                uint32_t U = rng.range(2);
+                uint32_t pick = rng.range(4);
+                if (pick == 0) {
+                    uint32_t sz = rng.range(3); // 0=b, 1=h, 2=s
+                    insns.push_back((Q << 30) | (U << 29) | 0x0e209400U | (sz << 22) | (vm << 16) | (vn << 5) | vd); // MLA/MLS
+                } else if (pick == 1) {
+                    uint32_t sz = rng.range(3); // 0=b->h, 1=h->s, 2=s->d
+                    insns.push_back((Q << 30) | (U << 29) | 0x0e202800U | (sz << 22) | (vn << 5) | vd); // SADDLP/UADDLP
+                } else if (pick == 2) {
+                    insns.push_back((Q << 30) | (U << 29) | 0x0e809400U | (vm << 16) | (vn << 5) | vd); // SDOT/UDOT
+                } else {
+                    insns.push_back(0x5ef1b800U | (vn << 5) | vd); // ADDP dD, vN.2d
+                }
+                break;
+            }
+            case 18: {
+                // Exotic: CRC32{,C}{B,H,W,X}
+                uint32_t crc_op = 0x10U + rng.range(8); // 0x10..0x17
+                bool crc_x = (crc_op & 3U) == 3U;
+                insns.push_back((crc_x ? 0x9ac00000U : 0x1ac00000U) | (rm << 16) | (crc_op << 10) | (rn << 5) | rd);
+                break;
+            }
+            case 19: {
+                // Exotic: AdvSIMD RBIT / CNT / NOT / REV16 / REV32 / REV64
+                uint32_t vn = rng.range(4);
+                uint32_t vd = rng.range(4);
+                uint32_t Q = rng.range(2);
+                uint32_t pick = rng.range(6);
+                if (pick == 0) insns.push_back((Q << 30) | 0x2e605800U | (vn << 5) | vd); // RBIT
+                else if (pick == 1) insns.push_back((Q << 30) | 0x0e205800U | (vn << 5) | vd); // CNT
+                else if (pick == 2) insns.push_back((Q << 30) | 0x2e205800U | (vn << 5) | vd); // NOT
+                else if (pick == 3) insns.push_back((Q << 30) | 0x0e201800U | (vn << 5) | vd); // REV16 .b
+                else if (pick == 4) insns.push_back((Q << 30) | 0x2e200800U | (vn << 5) | vd); // REV32 .b
+                else insns.push_back((Q << 30) | 0x0e200800U | (rng.range(3) << 22) | (vn << 5) | vd); // REV64
+                break;
+            }
+            case 20: {
+                // Exotic: AdvSIMD Saturating SQADD/UQADD/SQSUB/UQSUB and Across-Lanes ADDV/SMAXV/UMAXV/SMINV/UMINV
+                uint32_t vn = rng.range(4);
+                uint32_t vm = rng.range(4);
+                uint32_t vd = rng.range(4);
+                uint32_t Q = rng.range(2);
+                uint32_t U = rng.range(2);
+                if (rng.range(2)) {
+                    uint32_t sz = rng.range(3); // 0=b, 1=h, 2=s
+                    uint32_t opc = rng.range(2) ? 0x01U : 0x05U; // SQADD/UQADD or SQSUB/UQSUB
+                    insns.push_back((Q << 30) | (U << 29) | 0x0e200400U | (sz << 22) | (vm << 16) | (opc << 11) | (vn << 5) | vd);
+                } else {
+                    static constexpr uint32_t kAcrossOpc[] = {0x1B, 0x0A, 0x1A}; // ADDV, S/UMAXV, S/UMINV
+                    uint32_t pick = rng.range(3);
+                    uint32_t sz = (pick == 0) ? rng.range(3) : rng.range(3);
+                    if (sz == 2 && Q == 0) Q = 1; // 4s required for across-lanes
+                    uint32_t u_eff = (pick == 0) ? 0U : U;
+                    insns.push_back((Q << 30) | (u_eff << 29) | 0x0e300800U | (sz << 22) | (kAcrossOpc[pick] << 12) | (vn << 5) | vd);
+                }
+                break;
+            }
+            case 21: {
+                // Exotic: AdvSIMD EXT, Permute (UZP1/UZP2/ZIP1/ZIP2/TRN1/TRN2), and SHA1H
+                uint32_t vn = rng.range(4);
+                uint32_t vm = rng.range(4);
+                uint32_t vd = rng.range(4);
+                uint32_t Q = rng.range(2);
+                uint32_t pick = rng.range(3);
+                if (pick == 0) {
+                    uint32_t imm4 = rng.range(Q ? 16 : 8);
+                    insns.push_back((Q << 30) | 0x2e000000U | (vm << 16) | (imm4 << 11) | (vn << 5) | vd); // EXT
+                } else if (pick == 1) {
+                    static constexpr uint32_t kPerm[] = {1, 2, 3, 5, 6, 7};
+                    uint32_t sz = rng.range(Q ? 4 : 3);
+                    insns.push_back((Q << 30) | 0x0e000800U | (sz << 22) | (vm << 16) | (kPerm[rng.range(6)] << 12) | (vn << 5) | vd);
+                } else {
+                    insns.push_back(0x5e280800U | (vn << 5) | vd); // SHA1H
                 }
                 break;
             }

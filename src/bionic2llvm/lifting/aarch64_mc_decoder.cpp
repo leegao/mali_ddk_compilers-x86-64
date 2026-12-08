@@ -1128,13 +1128,26 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             out.sub_op = static_cast<uint8_t>((insn >> 22) & 3U); // sz
             return;
         }
-        // AdvSIMD Three-Same (ADD / SUB / CM* / SHL / SMAX / UMAX / SMIN / UMIN / MUL)
+        // ARMv8.2-DotProd SDOT / UDOT (vector): 0 Q U 01110 100 Rm 100101 Rn Rd
+        if ((insn & 0x9FE0FC00U) == 0x0E809400U) {
+            out.kind = AArch64OpcodeKind::SimdDot;
+            out.vec_esize = 4U;
+            out.vec_lanes = out.vec_q ? 4U : 2U;
+            return;
+        }
+        // AdvSIMD Scalar Pairwise ADDP dD, vN.2d
+        if ((insn & 0xFFFFFC00U) == 0x5EF1B800U) {
+            out.kind = AArch64OpcodeKind::SimdScalarAddp;
+            return;
+        }
+        // AdvSIMD Three-Same (ADD / SUB / CM* / SHL / SMAX / UMAX / SMIN / UMIN / MUL / MLA / MLS / FP32+FP64)
         if (((insn >> 24) & 0x1FU) == 0x0EU && ((insn >> 21) & 1U) == 1U && ((insn >> 10) & 1U) == 1U) {
             out.kind = AArch64OpcodeKind::SimdThreeSame;
             const unsigned sz = (insn >> 22) & 3U;
             out.vec_esize = static_cast<uint8_t>(1U << sz);
             out.vec_lanes = static_cast<uint8_t>((out.vec_q ? 16U : 8U) / out.vec_esize);
             out.sub_op = static_cast<uint8_t>((insn >> 11) & 0x1FU);
+            out.sub_op2 = static_cast<uint8_t>(sz);
             return;
         }
         // AdvSIMD Permute (UZP1, TRN1, ZIP1, UZP2, TRN2, ZIP2)

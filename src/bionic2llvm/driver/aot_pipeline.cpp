@@ -611,7 +611,8 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
             auto run_worker = [&](size_t wid, const std::vector<uint64_t> &slice,
                                   std::vector<std::string> &ll_out,
                                   std::vector<std::string> &obj_out,
-                                  std::string &stats_line) -> int {
+                                  std::string &stats_line,
+                                  std::map<std::string, int> &unhandled_out) -> int {
                 AArch64ToLLVMIRLiftingPass lifter(loader, cfg, plt_index_map, instrumentCalls);
                 const std::string tag_prefix = (nworkers > 1) ? ("w" + std::to_string(wid) + "_") : "";
                 int wrc = 0;
@@ -686,10 +687,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                               lifter.stats.atomic_ops_lifted, worker_ir_bytes,
                               lifter.stats.unhandled_instructions);
                 stats_line = sbuf;
+                unhandled_out = lifter.stats.unhandled_opcode_counts;
                 return wrc;
             };
 
             int stat_unhandled_insns = 0;
+            std::map<std::string, int> stat_unhandled_opcodes;
             auto accumulate_stats = [&](const std::string &stats_line) {
                 int ti = 0, jt = 0, so = 0, cs = 0, ao = 0, uh = 0;
                 size_t tib = 0;
@@ -706,8 +709,10 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
 
             if (nworkers == 1) {
                 std::string stats_line;
-                int wrc = run_worker(0, slices[0], emitted_ll_files, chunk_objs, stats_line);
+                std::map<std::string, int> uh_map;
+                int wrc = run_worker(0, slices[0], emitted_ll_files, chunk_objs, stats_line, uh_map);
                 accumulate_stats(stats_line);
+                for (const auto &kv : uh_map) stat_unhandled_opcodes[kv.first] += kv.second;
                 if (wrc != 0) rc = wrc;
             } else {
                 std::vector<pid_t> pids;
@@ -723,10 +728,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                     if (pid == 0) {
                         std::vector<std::string> ll_out, obj_out;
                         std::string stats_line;
-                        int wrc = run_worker(w, slices[w], ll_out, obj_out, stats_line);
+                        std::map<std::string, int> uh_map;
+                        int wrc = run_worker(w, slices[w], ll_out, obj_out, stats_line, uh_map);
                         std::string mfPath = outDir + "/" + cfg.prefix + "_worker_" + std::to_string(w) + ".manifest";
                         std::ofstream mf(mfPath);
                         mf << "#stats " << stats_line << "\n";
+                        for (const auto &kv : uh_map) mf << "#unhandled " << kv.first << " " << kv.second << "\n";
                         for (const auto &p : ll_out) mf << p << "\n";
                         for (const auto &p : obj_out) mf << p << "\n";
                         mf.close();
@@ -750,6 +757,12 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                         if (line.empty()) continue;
                         if (line.rfind("#stats ", 0) == 0) {
                             accumulate_stats(line.substr(7));
+                        } else if (line.rfind("#unhandled ", 0) == 0) {
+                            std::string rest = line.substr(11);
+                            size_t sp = rest.rfind(' ');
+                            if (sp != std::string::npos) {
+                                stat_unhandled_opcodes[rest.substr(0, sp)] += std::atoi(rest.substr(sp + 1).c_str());
+                            }
                         } else if (emitLlOnly) {
                             emitted_ll_files.push_back(line);
                         } else {
@@ -764,6 +777,22 @@ int runLiftSoCommand(const AotCliConfig& cli, DiagnosticSink& diag) {
                    stat_total_instructions, stat_jump_tables, stat_simd_ops,
                    stat_crypto_sha1, stat_atomics, stat_unhandled_insns, total_ir_bytes,
                    emitLlOnly ? emitted_ll_files.size() : chunk_objs.size());
+            const char *dump_uh = std::getenv("MALI_AOT_DUMP_UNHANDLED");
+            if (dump_uh && dump_uh[0] == '1' && !stat_unhandled_opcodes.empty()) {
+                std::vector<std::pair<int, std::string>> ranked;
+                ranked.reserve(stat_unhandled_opcodes.size());
+                for (const auto &kv : stat_unhandled_opcodes) {
+                    ranked.emplace_back(kv.second, kv.first);
+                }
+                std::sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) {
+                    return a.first != b.first ? a.first > b.first : a.second < b.second;
+                });
+                printf("  [MALI_AOT_DUMP_UNHANDLED] Ranked unhandled opcodes (%zu distinct, %d total):\n",
+                       ranked.size(), stat_unhandled_insns);
+                for (const auto &kv : ranked) {
+                    printf("    %6d  %s\n", kv.first, kv.second.c_str());
+                }
+            }
         }
         if (rc != 0) return rc;
 

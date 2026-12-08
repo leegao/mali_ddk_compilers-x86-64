@@ -140,6 +140,38 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_simd(IRBuilder &builder, const DecodedA
             return lift_simd_across(builder, inst);
         case AArch64OpcodeKind::SimdTbl:
             return lift_simd_tbl(builder, inst);
+        case AArch64OpcodeKind::SimdDot: {
+            const unsigned lanes = inst.vec_lanes; // 2 (Q=0) or 4 (Q=1)
+            const unsigned byte_lanes = lanes * 4U;
+            const IRType bty_t = vecIntTypeFor(byte_lanes, 8U);
+            const IRType ity_t = vecIntTypeFor(lanes, 32U);
+            const IRValue vn = loadVec(inst.rn, bty_t);
+            const IRValue vm = loadVec(inst.rm, bty_t);
+            const IRValue vd = loadVec(inst.rd, ity_t);
+            const char *ext_op = inst.vec_u ? "zext" : "sext";
+            IRValue out = vd;
+            for (unsigned i = 0; i < lanes; ++i) {
+                IRValue acc = builder.CreateExtractElement(ity_t, IRType::Int32, vd, i, "dot_a");
+                for (unsigned k = 0; k < 4U; ++k) {
+                    const IRValue a8 = builder.CreateExtractElement(bty_t, IRType::Int8, vn, i * 4U + k, "dot_n8");
+                    const IRValue b8 = builder.CreateExtractElement(bty_t, IRType::Int8, vm, i * 4U + k, "dot_m8");
+                    const IRValue a32 = builder.cast(ext_op, a8, IRType::Int32, "dot_n32");
+                    const IRValue b32 = builder.cast(ext_op, b8, IRType::Int32, "dot_m32");
+                    const IRValue p = builder.binop("mul", IRType::Int32, a32, b32, "dot_p");
+                    acc = builder.binop("add", IRType::Int32, acc, p, "dot_s");
+                }
+                out = builder.CreateInsertElement(ity_t, out, acc, i, "dot_o");
+            }
+            storeVec(inst.rd, out, !inst.vec_q);
+            return true;
+        }
+        case AArch64OpcodeKind::SimdScalarAddp: {
+            const IRValue vn = loadVec(inst.rn, IRType::Vec2xI64);
+            const IRValue e0 = builder.CreateExtractElement(IRType::Vec2xI64, IRType::Int64, vn, 0, "addp_0");
+            const IRValue e1 = builder.CreateExtractElement(IRType::Vec2xI64, IRType::Int64, vn, 1, "addp_1");
+            storeVec(inst.rd, builder.binop("add", IRType::Int64, e0, e1, "addp_s"), true);
+            return true;
+        }
         default:
             return false;
     }
@@ -657,10 +689,65 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_logical(IRBuilder &builder, const Dec
 }
 
 bool AArch64ToLLVMIRLiftingPass::lift_simd_three_same(IRBuilder &builder, const DecodedAArch64Insn &inst) {
-    const unsigned esz = inst.vec_esize;
-    const unsigned lanes = inst.vec_lanes;
     const unsigned opcode = inst.sub_op;
     const bool U = inst.vec_u;
+    // AdvSIMD FP32/FP64 Three-Same (opcode 0x18..0x1F; bit 23 = op_hi, bit 22 = sz: 0=f32, 1=f64)
+    if (opcode >= 0x18U) {
+        const unsigned sz_bits = inst.sub_op2;
+        const bool is_f64 = (sz_bits & 1U) != 0U;
+        const bool op_hi = (sz_bits & 2U) != 0U;
+        if (is_f64 && !inst.vec_q) return false;
+        const unsigned flanes = is_f64 ? 2U : (inst.vec_q ? 4U : 2U);
+        const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
+        const IRType ivty_t = vecIntTypeFor(flanes, is_f64 ? 64U : 32U);
+        const std::string fstr = is_f64 ? "v2f64" : (inst.vec_q ? "v4f32" : "v2f32");
+        const IRValue a = loadVec(inst.rn, fvty_t);
+        const IRValue b = loadVec(inst.rm, fvty_t);
+        IRValue res;
+        if (!U && !op_hi && opcode == 0x1AU) {
+            res = builder.binop("fadd", fvty_t, a, b, "vfadd");
+        } else if (!U && op_hi && opcode == 0x1AU) {
+            res = builder.binop("fsub", fvty_t, a, b, "vfsub");
+        } else if (U && !op_hi && opcode == 0x1BU) {
+            res = builder.binop("fmul", fvty_t, a, b, "vfmul");
+        } else if (U && !op_hi && opcode == 0x1FU) {
+            res = builder.binop("fdiv", fvty_t, a, b, "vfdiv");
+        } else if (!U && !op_hi && opcode == 0x1EU) {
+            res = builder.CreateCall(fvty_t, "llvm.maximum." + fstr, {a, b}, "vfmax", IROpTag::RawIR);
+        } else if (!U && op_hi && opcode == 0x1EU) {
+            res = builder.CreateCall(fvty_t, "llvm.minimum." + fstr, {a, b}, "vfmin", IROpTag::RawIR);
+        } else if (!U && !op_hi && opcode == 0x18U) {
+            res = builder.CreateCall(fvty_t, "llvm.maxnum." + fstr, {a, b}, "vfmaxnm", IROpTag::RawIR);
+        } else if (!U && op_hi && opcode == 0x18U) {
+            res = builder.CreateCall(fvty_t, "llvm.minnum." + fstr, {a, b}, "vfminnm", IROpTag::RawIR);
+        } else if (!U && !op_hi && opcode == 0x1CU) {
+            const IRValue cmp = builder.fcmp("oeq", fvty_t, a, b, "vfcmeq_c");
+            storeVec(inst.rd, builder.cast("sext", cmp, ivty_t, "vfcmeq"), !inst.vec_q);
+            return true;
+        } else if (U && op_hi && opcode == 0x1CU) {
+            const IRValue cmp = builder.fcmp("ogt", fvty_t, a, b, "vfcmgt_c");
+            storeVec(inst.rd, builder.cast("sext", cmp, ivty_t, "vfcmgt"), !inst.vec_q);
+            return true;
+        } else if (U && !op_hi && opcode == 0x1CU) {
+            const IRValue cmp = builder.fcmp("oge", fvty_t, a, b, "vfcmge_c");
+            storeVec(inst.rd, builder.cast("sext", cmp, ivty_t, "vfcmge"), !inst.vec_q);
+            return true;
+        } else if (!U && !op_hi && opcode == 0x19U) {
+            const IRValue d = loadVec(inst.rd, fvty_t);
+            res = builder.CreateCall(fvty_t, "llvm.fma." + fstr, {a, b, d}, "vfmla", IROpTag::RawIR);
+        } else if (!U && op_hi && opcode == 0x19U) {
+            const IRValue d = loadVec(inst.rd, fvty_t);
+            const IRValue na = builder.CreateFNeg(fvty_t, a, "vfmls_n");
+            res = builder.CreateCall(fvty_t, "llvm.fma." + fstr, {na, b, d}, "vfmls", IROpTag::RawIR);
+        } else {
+            return false;
+        }
+        storeVec(inst.rd, res, !inst.vec_q);
+        return true;
+    }
+
+    const unsigned esz = inst.vec_esize;
+    const unsigned lanes = inst.vec_lanes;
     const IRType vty_t = vecIntTypeFor(lanes, esz * 8U);
     return emitVectorBinaryOp(inst, vty_t, [&](const IRValue &a, const IRValue &b, IRValue &res) {
         if (opcode == 0x10U) {
@@ -695,6 +782,10 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_three_same(IRBuilder &builder, const 
             res = emitVectorMinMax(builder, U ? "ugt" : "sgt", vty_t, a, b, "vmax_c", "vmax");
         } else if (opcode == 0x0DU) {
             res = emitVectorMinMax(builder, U ? "ult" : "slt", vty_t, a, b, "vmin_c", "vmin");
+        } else if (opcode == 0x12U) { // MLA (U=0) / MLS (U=1)
+            const IRValue d = loadVec(inst.rd, vty_t);
+            const IRValue p = builder.binop("mul", vty_t, a, b, "vmla_p");
+            res = builder.binop(U ? "sub" : "add", vty_t, d, p, U ? "vmls" : "vmla");
         } else if (opcode == 0x13U && !U) {
             res = builder.binop("mul", vty_t, a, b, "vmul");
         } else {
@@ -873,6 +964,28 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
             mask.push_back(static_cast<int>(grp + (per64 - 1U - (i % per64))));
         }
         storeVec(inst.rd, builder.CreateShuffleVector(vty_t, vin, IRValue::poison(vty_t), mask, "vrev64"), !Q);
+    } else if (opcode == 0x02U && sz <= 2U) { // SADDLP (U=0) / UADDLP (U=1)
+        const unsigned src_bits = esz * 8U;
+        const unsigned dst_bits = src_bits * 2U;
+        const unsigned dst_lanes = lanes / 2U;
+        const IRValue vin = loadVec(inst.rn, vty_t);
+        const char *ext_op = U ? "zext" : "sext";
+        const IRType dst_ety = intTypeForBytes(esz * 2U);
+        if (dst_lanes == 1U) {
+            const IRValue e0 = builder.cast(ext_op, builder.CreateExtractElement(vty_t, intTypeForBytes(esz), vin, 0, "addlp_0"), dst_ety, "addlp_e0");
+            const IRValue e1 = builder.cast(ext_op, builder.CreateExtractElement(vty_t, intTypeForBytes(esz), vin, 1, "addlp_1"), dst_ety, "addlp_e1");
+            storeVec(inst.rd, builder.binop("add", dst_ety, e0, e1, "addlp_s"), true);
+        } else {
+            const IRType dst_vty = vecIntTypeFor(dst_lanes, dst_bits);
+            IRValue out = IRValue::zero_vec(dst_vty);
+            for (unsigned i = 0; i < dst_lanes; ++i) {
+                const IRValue e0 = builder.cast(ext_op, builder.CreateExtractElement(vty_t, intTypeForBytes(esz), vin, 2U * i, "addlp_0"), dst_ety, "addlp_e0");
+                const IRValue e1 = builder.cast(ext_op, builder.CreateExtractElement(vty_t, intTypeForBytes(esz), vin, 2U * i + 1U, "addlp_1"), dst_ety, "addlp_e1");
+                const IRValue s = builder.binop("add", dst_ety, e0, e1, "addlp_s");
+                out = builder.CreateInsertElement(dst_vty, out, s, i, "addlp_o");
+            }
+            storeVec(inst.rd, out, !Q);
+        }
     } else if (opcode == 0x01U && !U) { // REV16
         const IRValue vin = loadVec(inst.rn, vty_t);
         std::vector<int> mask;

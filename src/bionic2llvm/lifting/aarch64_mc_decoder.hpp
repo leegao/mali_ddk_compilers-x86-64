@@ -111,6 +111,8 @@ enum class AArch64OpcodeKind : uint8_t {
     SimdMisc2,        // CNT / MVN / CM* #0 / ABS / NEG / FCVT* / etc.
     SimdAcross,       // ADDV / SMAXV / UMAXV / SMINV / UMINV
     SimdTbl,          // TBL / TBX
+    SimdDot,          // SDOT / UDOT (ARMv8.2-DotProd)
+    SimdScalarAddp,   // Scalar ADDP dD, vN.2d
 };
 
 /// Register classification resolved from LLVM's AArch64 MCRegisterInfo.
