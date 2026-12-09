@@ -143,7 +143,18 @@ std::string GuestImageBootstrap::detectMaliDdkRelease(const std::vector<uint8_t>
             d[i + 3] == 'p' &&
             d[i + 4] >= '0' && d[i + 4] <= '9' &&
             d[i + 5] == '-') {
-            if (i > 0 && d[i - 1] != 0 && d[i - 1] != ' ' && d[i - 1] != ':') continue;
+            // Reject matches embedded in a longer identifier/path (e.g.
+            // ".../r44p1-..." or "xr54p3-..."), but accept quoted version
+            // strings such as "r44p1-01eac0" (prev='"') found in MTK DDKs,
+            // which a {0, ' ', ':'} whitelist missed entirely.
+            if (i > 0) {
+                const uint8_t prev = d[i - 1];
+                const bool prev_is_word = (prev >= 'A' && prev <= 'Z') ||
+                                          (prev >= 'a' && prev <= 'z') ||
+                                          (prev >= '0' && prev <= '9') ||
+                                          prev == '_' || prev == '/' || prev == '.' || prev == '-';
+                if (prev_is_word) continue;
+            }
             size_t end = i + 6;
             while (end < n && end < i + 24 &&
                    ((d[end] >= '0' && d[end] <= '9') ||

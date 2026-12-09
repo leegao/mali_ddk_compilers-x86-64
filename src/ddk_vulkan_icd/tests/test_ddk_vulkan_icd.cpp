@@ -734,18 +734,28 @@ void exerciseGuestBootstrap() {
     VK_CHECK(res.ok == 1);
     VK_CHECK(res.libcpp_mapped == 1);
     VK_CHECK(res.libcpp_image_base == mali_bionic::mem::kGuestLibcppBase);
-    VK_CHECK(res.bss_seeded == 1);
+    auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
+    VK_CHECK(get_ddk_rel != nullptr);
+    const char *rel = get_ddk_rel();
+    VK_CHECK(rel != nullptr && rel[0] != '\0');
+    const bool is_r54p3_boot = (std::strncmp(rel, "r54p3-", 6) == 0 || std::strcmp(rel, "r54p3") == 0);
+    if (is_r54p3_boot) {
+        VK_CHECK(res.bss_seeded == 1);
+    } else {
+        // Only r54p3 has a known MaliDdkBssLayout. Other DDKs (e.g.
+        // mtk_r44p1-nice) intentionally skip static BSS seeding -- writing
+        // r54p3 offsets into a differently laid-out guest image would
+        // corrupt it (cf. has_r54p3_icd_bss_init=false in ddk_compiler
+        // profiles) -- so bss_seeded==0 is expected there.
+        std::printf("[ddk_vulkan_icd:guest_bootstrap] non-r54p3 DDK %s: bss_seeded=%u (skipped, no known BSS layout)\n",
+                    rel, res.bss_seeded);
+    }
     VK_CHECK(is_ready() == 1);
     VK_CHECK(res.image_base == mali_bionic::mem::kGuestDriverBase);
     VK_CHECK(res.image_size > 0x1000000ULL);
     VK_CHECK(res.relative_relocs_applied > 0);
     VK_CHECK(res.glob_dat_relocs_applied > 0);
     VK_CHECK(res.plt_slots_bound > 0);
-    auto get_ddk_rel = reinterpret_cast<const char *(*)()>(dlsym(h, "mali_vulkan_icd_get_detected_ddk_release"));
-    VK_CHECK(get_ddk_rel != nullptr);
-    const char *rel = get_ddk_rel();
-    VK_CHECK(rel != nullptr && rel[0] != '\0');
-    const bool is_r54p3_boot = (std::strncmp(rel, "r54p3-", 6) == 0 || std::strcmp(rel, "r54p3") == 0);
     if (is_r54p3_boot) {
         VK_CHECK(res.vk_entrypoints_discovered == 456);
     } else {
@@ -1597,18 +1607,26 @@ static void test_v38_phase_u4_bootstrap_and_plt_registry() {
     dlclose(h);
 
     // 2. Verify GuestImageBootstrap::verifyGuestBuildId enforces Build-ID unless overridden.
+    //    Use the actual DDK's own Build-ID as the "good" prefix rather than a
+    //    hardcoded r54p3 prefix ("6eda07"), which fails for other DDKs such
+    //    as mtk_r44p1-nice (Build-ID 713670...).
 #ifdef MALI_VULKAN_ICD_DDK_SO_PATH
     std::string actual_bid, err_msg;
     VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
-        MALI_VULKAN_ICD_DDK_SO_PATH, "6eda07", false, &actual_bid, &err_msg));
-    VK_CHECK(!actual_bid.empty());
+        MALI_VULKAN_ICD_DDK_SO_PATH, "", false, &actual_bid, &err_msg));
+    VK_CHECK(actual_bid.size() >= 6);
+    const std::string good_prefix = actual_bid.substr(0, 6);
+    std::string bad_prefix = good_prefix;
+    bad_prefix[0] = (bad_prefix[0] == '0' ? '1' : '0');
+    VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
+        MALI_VULKAN_ICD_DDK_SO_PATH, good_prefix.c_str(), false, &actual_bid, &err_msg));
     VK_CHECK(!mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
-        MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
+        MALI_VULKAN_ICD_DDK_SO_PATH, bad_prefix.c_str(), false, &actual_bid, &err_msg));
     VK_CHECK(err_msg.find("Build-ID mismatch") != std::string::npos);
     setenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH", "1", 1);
     mali_bionic::RuntimeConfig::reloadForTests();
     VK_CHECK(mali_bionic::GuestImageBootstrap::verifyGuestBuildId(
-        MALI_VULKAN_ICD_DDK_SO_PATH, "deadbeef", false, &actual_bid, &err_msg));
+        MALI_VULKAN_ICD_DDK_SO_PATH, bad_prefix.c_str(), false, &actual_bid, &err_msg));
     unsetenv("MALI_AOT_ALLOW_BUILD_ID_MISMATCH");
     mali_bionic::RuntimeConfig::reloadForTests();
 #endif

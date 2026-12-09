@@ -603,6 +603,12 @@ int mali_vulkan_icd_init_lifted_guest(const char *ddk_so_path,
     g_detected_ddk_release = mali_bionic::GuestImageBootstrap::detectMaliDdkRelease(loader.elf);
     const mali_bionic::MaliDdkBssLayout *ddk_layout =
         mali_bionic::GuestImageBootstrap::lookupDdkBssLayout(g_detected_ddk_release);
+    if (!ddk_layout) {
+        std::fprintf(stderr,
+                     "[mali_vulkan_icd] No known BSS layout for detected DDK release '%s'; "
+                     "skipping static BSS seeding (only r54p3 layouts are known)\n",
+                     g_detected_ddk_release.c_str());
+    }
     res.bss_seeded = seedMaliStaticBssPointers(static_cast<uint8_t *>(mapped), map_sz, ddk_layout) ? 1U : 0U;
 
     // Resolve own shared library handle and register guest dispatcher for pthread_once/pthread_create.
