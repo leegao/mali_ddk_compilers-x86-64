@@ -9,9 +9,30 @@ name: Mali DDK Vulkan ICD Builds (Parameterized Matrix)
 #   * Build mode: debug-mode (MALI_VULKAN_ICD_AOT_SEED=ON + JIT + tracing, ~20 min)
 #                 release-mode (MALI_VULKAN_ICD_AOT_FULL=ON, no-JIT, ~1 hr)
 #                 or both.
+#
+# Release tags: pushing a `release-*` tag (e.g. `release-v60.0`) overrides the
+# defaults above with a FULL optimized build: release-mode for every DDK in
+# the catalog (this workflow has no bifrost-flare variant), on the default
+# distro (debian:bookworm). Artifacts from tag builds are retained for 90
+# days (vs 5 days otherwise). When every matrix job succeeds, the `promote`
+# job also publishes a GitHub Release tagged `<tag>-vulkan-icd` (e.g.
+# `release-v60.0-vulkan-icd`) containing all variant bundles +
+# SHA256SUMS.txt; the compiler and pycmpbe workflows publish their own
+# separate releases (`<tag>-compiler`, `<tag>-pycmpbe-prebuilts`).
+# promote-release.yml remains available for manually assembling a combined
+# release. Note: `branches: ['**']` must accompany `tags:` or branch pushes
+# would stop triggering this workflow; path filters are not evaluated for
+# tag pushes.
 
 on:
   push:
+    branches:
+      - '**'
+    tags:
+      - 'release-*'
+      - '!release-*-compiler'
+      - '!release-*-vulkan-icd'
+      - '!release-*-pycmpbe-prebuilts'
     paths:
       - 'src/bionic2llvm/**'
       - 'src/bionic_runtime/**'
@@ -98,6 +119,8 @@ jobs:
       id: plan
       env:
         EVENT_NAME: ${{ github.event_name }}
+        REF_TYPE: ${{ github.ref_type }}
+        REF_NAME: ${{ github.ref_name }}
         IN_DISTRO: ${{ inputs.distro || 'debian:bookworm' }}
         IN_MODE: ${{ inputs.build_mode || 'debug-mode' }}
         SEL_google_r54p3: ${{ inputs.google_r54p3 }}
@@ -123,12 +146,21 @@ jobs:
             ("mtk_r38p1-corat", "libGLES_mali-corat-mtk-r38p1.so"),
         ]
         event = os.environ.get("EVENT_NAME", "push")
+        ref_type = os.environ.get("REF_TYPE", "")
+        ref_name = os.environ.get("REF_NAME", "")
+        is_release_tag = event == "push" and ref_type == "tag" and ref_name.startswith("release-") and not ref_name.endswith(("-compiler", "-vulkan-icd", "-pycmpbe-prebuilts"))
         distro = os.environ.get("IN_DISTRO") or "debian:bookworm"
         codename = distro.split(":")[-1]
         in_mode = os.environ.get("IN_MODE") or "debug-mode"
         modes = ["debug-mode", "release-mode"] if in_mode == "both" else [in_mode]
 
-        if event != "workflow_dispatch":
+        if is_release_tag:
+            # release-* tag: FULL optimized build of every DDK variant in the
+            # catalog (no bifrost-flare variant exists here), release-mode only.
+            print(f"Release tag {ref_name}: full release-mode matrix (all DDKs)")
+            modes = ["release-mode"]
+            ddks = list(catalog)
+        elif event != "workflow_dispatch":
             ddks = [("google_r54p3", "libGLES_mali.so"), ("mtk_r44p1-nice", "libGLES_mali.r44p1.so")]
         else:
             ddks = [
@@ -295,4 +327,55 @@ jobs:
       with:
         name: mali_${{ matrix.tag }}_vulkan_icd-${{ matrix.codename }}-${{ matrix.mode }}
         path: out/*.tar.xz
-        retention-days: 5
+        retention-days: ${{ startsWith(github.ref_name, 'release-') && 90 || 5 }}
+
+  promote:
+    name: Publish GitHub Release (${{ github.ref_name }}-vulkan-icd)
+    needs: build
+    if: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'release-') && !endsWith(github.ref_name, '-compiler') && !endsWith(github.ref_name, '-vulkan-icd') && !endsWith(github.ref_name, '-pycmpbe-prebuilts') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download Vulkan ICD artifacts from this run
+      uses: actions/download-artifact@v4
+      with:
+        pattern: 'mali_*_vulkan_icd-*'
+        path: release_staging/raw
+        merge-multiple: true
+
+    - name: Stage release assets + SHA256SUMS.txt
+      run: |
+        set -euo pipefail
+        mkdir -p release_staging/assets
+        find release_staging/raw -type f -name '*.tar.xz' -exec cp -v {} release_staging/assets/ \;
+        ls -lh release_staging/assets
+        test -n "$(find release_staging/assets -maxdepth 1 -name '*.tar.xz' -print -quit)"
+        (cd release_staging/assets && sha256sum -- *.tar.xz > SHA256SUMS.txt)
+        cat release_staging/assets/SHA256SUMS.txt
+
+    - name: Create/update GitHub Release (${{ github.ref_name }}-vulkan-icd)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.ref_name }}-vulkan-icd
+        TITLE: Mali Vulkan ICDs ${{ github.ref_name }}
+        SOURCE_TAG: ${{ github.ref_name }}
+        SOURCE_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        cat > release_staging/notes.md <<EOF
+        Optimized (release-mode: full-AOT, no-JIT) Mali Vulkan 1.3 ICD bundles for $SOURCE_TAG ($SOURCE_SHA), built by [workflow run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+        One .tar.xz bundle per DDK variant, each containing the kbase-direct ICD (and, in release-mode, the UAPI ICD), the kbase emu stub, and the original DDK libraries. Verify downloads against SHA256SUMS.txt.
+        EOF
+        if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          echo "Release $TAG already exists; uploading assets with --clobber"
+          gh release upload "$TAG" release_staging/assets/* --repo "${{ github.repository }}" --clobber
+        else
+          gh release create "$TAG" release_staging/assets/* \
+            --repo "${{ github.repository }}" \
+            --title "$TITLE" \
+            --notes-file release_staging/notes.md \
+            --target "$SOURCE_SHA"
+        fi
+        gh release view "$TAG" --repo "${{ github.repository }}" --json url,tagName,name --jq '"Published: \(.url) (\(.tagName) — \(.name))"'

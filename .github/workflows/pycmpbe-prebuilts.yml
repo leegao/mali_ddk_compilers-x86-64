@@ -6,8 +6,24 @@ name: Build pycmpbe Prebuilts Bundle (r54p3)
 # then assembles the exact third_party/prebuilts/{ddk,r54p3} directory tree
 # expected by downstream pycmpbe, compresses it with `xz -9`, and uploads the
 # resulting .tar.xz artifact.
+#
+# Release tags: pushing a `release-*` tag (e.g. `release-v60.0`) also runs this
+# workflow (default distro debian:bookworm) and retains the packaged tarball
+# for 90 days (vs 14 otherwise). Both matrix modes always build -- the bundle
+# cannot be assembled from the optimized compiler alone; the tracing build
+# provides libmali_jit.so, libLLVM and the DDK libraries. When the `package`
+# job succeeds, the `promote` job publishes a GitHub Release tagged
+# `<tag>-pycmpbe-prebuilts` (e.g. `release-v60.0-pycmpbe-prebuilts`) with the
+# packaged tarball + SHA256SUMS.txt; the compiler and ICD workflows publish
+# their own separate releases (`<tag>-compiler`, `<tag>-vulkan-icd`).
 
 on:
+  push:
+    tags:
+      - 'release-*'
+      - '!release-*-compiler'
+      - '!release-*-vulkan-icd'
+      - '!release-*-pycmpbe-prebuilts'
   workflow_dispatch:
     inputs:
       distro:
@@ -205,4 +221,54 @@ jobs:
       with:
         name: pycmpbe-prebuilts-r54p3
         path: out/pycmpbe-prebuilts-r54p3-*.tar.xz
-        retention-days: 14
+        retention-days: ${{ startsWith(github.ref_name, 'release-') && 90 || 14 }}
+
+  promote:
+    name: Publish GitHub Release (${{ github.ref_name }}-pycmpbe-prebuilts)
+    needs: package
+    if: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'release-') && !endsWith(github.ref_name, '-compiler') && !endsWith(github.ref_name, '-vulkan-icd') && !endsWith(github.ref_name, '-pycmpbe-prebuilts') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download pycmpbe prebuilts artifact from this run
+      uses: actions/download-artifact@v4
+      with:
+        name: pycmpbe-prebuilts-r54p3
+        path: release_staging/raw
+
+    - name: Stage release assets + SHA256SUMS.txt
+      run: |
+        set -euo pipefail
+        mkdir -p release_staging/assets
+        find release_staging/raw -type f -name '*.tar.xz' -exec cp -v {} release_staging/assets/ \;
+        ls -lh release_staging/assets
+        test -n "$(find release_staging/assets -maxdepth 1 -name '*.tar.xz' -print -quit)"
+        (cd release_staging/assets && sha256sum -- *.tar.xz > SHA256SUMS.txt)
+        cat release_staging/assets/SHA256SUMS.txt
+
+    - name: Create/update GitHub Release (${{ github.ref_name }}-pycmpbe-prebuilts)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.ref_name }}-pycmpbe-prebuilts
+        TITLE: pycmpbe Prebuilts (r54p3) ${{ github.ref_name }}
+        SOURCE_TAG: ${{ github.ref_name }}
+        SOURCE_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        cat > release_staging/notes.md <<EOF
+        pycmpbe prebuilts bundle for $SOURCE_TAG ($SOURCE_SHA), built by [workflow run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+        Contains the third_party/prebuilts tree expected by downstream pycmpbe: the optimized (release) and tracing/JIT Google r54p3 compilers, libmali_jit.so, libLLVM.so.21.1, and the original DDK libraries (libGLES_mali.so, libc++_shared.so). Verify downloads against SHA256SUMS.txt.
+        EOF
+        if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          echo "Release $TAG already exists; uploading assets with --clobber"
+          gh release upload "$TAG" release_staging/assets/* --repo "${{ github.repository }}" --clobber
+        else
+          gh release create "$TAG" release_staging/assets/* \
+            --repo "${{ github.repository }}" \
+            --title "$TITLE" \
+            --notes-file release_staging/notes.md \
+            --target "$SOURCE_SHA"
+        fi
+        gh release view "$TAG" --repo "${{ github.repository }}" --json url,tagName,name --jq '"Published: \(.url) (\(.tagName) — \(.name))"'

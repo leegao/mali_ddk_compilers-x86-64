@@ -3,6 +3,12 @@ name: Promote Successful DDK Builds to GitHub Release
 # Promotes artifacts from successful runs of the two main build workflows
 # (`ddk-compiler.yml` and `ddk-vulkan-icd.yml`) into a versioned GitHub Release
 # with generated SHA256SUMS.txt.
+#
+# Note: pushing a `release-*` tag already publishes three separate GitHub
+# Releases automatically (one per workflow, via each workflow's `promote` job):
+# `<tag>-compiler`, `<tag>-vulkan-icd`, and `<tag>-pycmpbe-prebuilts`. This
+# workflow remains for manually assembling a single combined release under an
+# arbitrary tag (e.g. `v59.0`) from previous runs.
 
 on:
   workflow_dispatch:
