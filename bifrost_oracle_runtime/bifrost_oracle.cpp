@@ -14,8 +14,8 @@ uint32_t bifrost_core_name_to_gpu_id(const std::string &core) {
 }
 
 void disassemble_bifrost_hook(FILE *fp, const void *code, size_t size,
-                              bool verbose, const cmpbe_chunk_CMMN * /*ctx*/) {
-    disassemble_bifrost(fp, code, size, verbose);
+                              bool /*verbose*/, const cmpbe_chunk_CMMN *ctx) {
+    (void)bifrost_disassemble_shader(fp, static_cast<const uint8_t *>(code), size, ctx, nullptr);
 }
 
 } // namespace
