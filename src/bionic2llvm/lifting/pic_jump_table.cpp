@@ -194,9 +194,14 @@ std::vector<uint64_t> detectPicJumpTable(
     if (max_idx < 0) {
         // Bounds check was in an earlier BB or implicit via enum/struct field:
         // scan consecutive valid in-function entries in the .rodata jump table.
+        // Sparse tables (e.g. MTK r44p1 sub_01cc9100: ~1066 entries with
+        // default-entry runs up to 448 long between valid entries) must not
+        // terminate the scan at a long default run -- default entries
+        // (target == end_addr) are legitimate table slots. The table ends
+        // at the first entry pointing outside the function (other than the
+        // end_addr default), where adjacent .rodata/other tables begin.
         int scanned = -1;
-        int trailing_end = 0;
-        for (int idx = 0; idx < 1024; ++idx) {
+        for (int idx = 0; idx < 8192; ++idx) {
             uint64_t eoff = tbl_addr + static_cast<uint64_t>(idx) * elem_sz;
             if (eoff + elem_sz > loader.elf.size()) break;
             int64_t sval = 0;
@@ -212,16 +217,12 @@ std::vector<uint64_t> detectPicJumpTable(
             }
             uint64_t t_rva = static_cast<uint64_t>(static_cast<int64_t>(base_addr) + (sval << 2));
             if (t_rva < faddr || t_rva > end_addr || (t_rva & 3ULL) != 0) break;
-            if (t_rva == end_addr) {
-                if (++trailing_end > 64) break;
-                continue;
-            }
-            trailing_end = 0;
+            if (t_rva == end_addr) continue;
             scanned = idx;
         }
         max_idx = scanned;
     }
-    if (max_idx < 0 || max_idx > 4096) return targets;
+    if (max_idx < 0 || max_idx > 8192) return targets;
 
     for (int idx = 0; idx <= max_idx; ++idx) {
         uint64_t eoff = tbl_addr + static_cast<uint64_t>(idx) * elem_sz;
