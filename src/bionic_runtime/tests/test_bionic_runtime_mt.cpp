@@ -1,10 +1,18 @@
+// This test intentionally uses assert() for side-effecting calls
+// (pthread_mutex_lock, dispatch, GuestVaArena::reserve, ...). CI builds
+// Release (-DNDEBUG), which would compile every assert out: reserve()
+// never ran, base()==0, mmap(0, MAP_FIXED) failed, and dereferencing
+// MAP_FAILED segfaulted. Keep asserts live regardless of build type.
+#undef NDEBUG
 #include "bionic_libcxx_string.hpp"
 #include <thread>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
+#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -963,7 +971,13 @@ static void test_guest_va_arena_relocation() {
     const bool blocked_hint = (blocker != MAP_FAILED);
 
     mali_bionic::GuestVaArena arena;
-    assert(arena.reserve(mali_bionic::mem::kGuestDriverBase, /*update_global_base=*/false));
+    // Not assert(): reserve() has the side effect of establishing base_,
+    // and a failure must abort here instead of cascading into mmap(0,...)
+    // and a dereference of MAP_FAILED.
+    if (!arena.reserve(mali_bionic::mem::kGuestDriverBase, /*update_global_base=*/false)) {
+        std::fprintf(stderr, "[FAIL] test_guest_va_arena_relocation: reserve() failed errno=%d\n", errno);
+        std::abort();
+    }
     assert(arena.isReserved());
     assert((arena.base() & (mali_bionic::GuestVaArena::kAlignment - 1)) == 0);
     if (blocked_hint) {
@@ -979,6 +993,11 @@ static void test_guest_va_arena_relocation() {
     void *drv_pg = ::mmap(reinterpret_cast<void *>(static_cast<uintptr_t>(arena.driverBase())),
                           4096U, PROT_READ | PROT_WRITE,
                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (drv_pg == MAP_FAILED) {
+        std::fprintf(stderr, "[FAIL] test_guest_va_arena_relocation: mmap(driverBase=0x%" PRIx64 ") failed errno=%d\n",
+                     arena.driverBase(), errno);
+        std::abort();
+    }
     assert(drv_pg != MAP_FAILED);
     const uint64_t rel_addend = 0x12340ULL;
     *reinterpret_cast<uint64_t *>(drv_pg) = arena.driverBase() + rel_addend;
@@ -987,6 +1006,11 @@ static void test_guest_va_arena_relocation() {
     void *heap_pg = ::mmap(reinterpret_cast<void *>(static_cast<uintptr_t>(arena.heapBase())),
                            4096U, PROT_READ | PROT_WRITE,
                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (heap_pg == MAP_FAILED) {
+        std::fprintf(stderr, "[FAIL] test_guest_va_arena_relocation: mmap(heapBase=0x%" PRIx64 ") failed errno=%d\n",
+                     arena.heapBase(), errno);
+        std::abort();
+    }
     assert(heap_pg != MAP_FAILED);
     *reinterpret_cast<uint64_t *>(heap_pg) = 0xCAFEBABE12345678ULL;
     assert(*reinterpret_cast<uint64_t *>(heap_pg) == 0xCAFEBABE12345678ULL);

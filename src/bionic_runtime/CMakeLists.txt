@@ -33,7 +33,10 @@ set_target_properties(test_bionic_runtime_mt PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
 )
-target_compile_options(test_bionic_runtime_mt PRIVATE -O2)
+# -UNDEBUG: test_bionic_runtime_mt.cpp relies on assert() for side-effecting
+# calls (lock/dispatch/reserve); Release -DNDEBUG would compile them out and
+# the arena test then dereferenced MAP_FAILED. The source also #undefs NDEBUG.
+target_compile_options(test_bionic_runtime_mt PRIVATE -O2 -UNDEBUG)
 target_link_libraries(test_bionic_runtime_mt PRIVATE mali_bionic_runtime mali_ddk_metadata pthread)
 add_test(NAME test_bionic_runtime_mt COMMAND test_bionic_runtime_mt)
 
@@ -51,7 +54,7 @@ if(MALI_ENABLE_TSAN_RUNTIME_TEST)
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_SOURCE_DIR}/src/aarch64_abi"
     )
-    target_compile_options(test_bionic_runtime_mt_tsan PRIVATE -O1 -g -fsanitize=thread)
+    target_compile_options(test_bionic_runtime_mt_tsan PRIVATE -O1 -g -fsanitize=thread -UNDEBUG)
     target_link_options(test_bionic_runtime_mt_tsan PRIVATE -fsanitize=thread)
     target_link_libraries(test_bionic_runtime_mt_tsan PRIVATE aarch64_abi mali_elf_image mali_ddk_metadata z pthread ${CMAKE_DL_LIBS})
     add_test(NAME test_bionic_runtime_mt_tsan COMMAND test_bionic_runtime_mt_tsan)
