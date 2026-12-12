@@ -886,19 +886,53 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_indexed(IRBuilder &builder, const Dec
     const unsigned lanes = inst.vec_lanes;
     const bool is_fp = (inst.sub_op & 4U) != 0U;
     const unsigned acc_mode = inst.sub_op & 3U; // 0=MUL, 1=MLA, 2=MLS
-    const IRType vty_t = is_fp ? vecFloatTypeFor(lanes, esz == 8U) : vecIntTypeFor(lanes, esz * 8U);
+    if (is_fp && esz != 4U && esz != 8U) return false;
+
     const unsigned full_lanes = 16U / esz;
+    if (lanes == 1U) {
+        if (!is_fp) return false;
+        const bool is_f64 = (esz == 8U);
+        const IRType fty = is_f64 ? IRType::Double : IRType::Float;
+        const IRType full_vty_t = vecFloatTypeFor(full_lanes, is_f64);
+        const IRValue vn = loadVec(inst.rn, fty);
+        const IRValue vm_full = loadVec(inst.rm, full_vty_t);
+        const IRValue vm_el = builder.CreateExtractElement(full_vty_t, fty, vm_full, inst.vec_lane_idx, "vidx_el");
+        IRValue res;
+        if (acc_mode == 0U) {
+            res = builder.binop("fmul", fty, vn, vm_el, "vidx_mul");
+        } else {
+            const IRValue vd = loadVec(inst.rd, fty);
+            const std::string fstr = is_f64 ? "f64" : "f32";
+            const IRValue lhs = (acc_mode == 2U) ? builder.CreateFNeg(fty, vn, "vidx_neg") : vn;
+            res = builder.CreateCall(fty, "llvm.fma." + fstr, {lhs, vm_el, vd},
+                                     acc_mode == 2U ? "vidx_fmls" : "vidx_fmla", IROpTag::RawIR);
+        }
+        storeVec(inst.rd, res, true);
+        return true;
+    }
+
+    const IRType vty_t = is_fp ? vecFloatTypeFor(lanes, esz == 8U) : vecIntTypeFor(lanes, esz * 8U);
     const IRType full_vty_t = is_fp ? vecFloatTypeFor(full_lanes, esz == 8U) : vecIntTypeFor(full_lanes, esz * 8U);
     const IRValue vn = loadVec(inst.rn, vty_t);
     const IRValue vm_full = loadVec(inst.rm, full_vty_t);
     std::vector<int> splat_mask(lanes, static_cast<int>(inst.vec_lane_idx));
     const IRValue vm_splat = builder.CreateShuffleVector(full_vty_t, vm_full, IRValue::poison(full_vty_t), splat_mask, "vidx_sp", vty_t);
-    const IRValue prod = builder.binop(is_fp ? "fmul" : "mul", vty_t, vn, vm_splat, "vidx_mul");
-    IRValue res = prod;
-    if (acc_mode != 0U) {
+    IRValue res;
+    if (is_fp && acc_mode != 0U) {
         const IRValue vd = loadVec(inst.rd, vty_t);
-        const char *acc_op = is_fp ? (acc_mode == 2U ? "fsub" : "fadd") : (acc_mode == 2U ? "sub" : "add");
-        res = builder.binop(acc_op, vty_t, vd, prod, "vidx_acc");
+        const bool is_f64 = (esz == 8U);
+        const std::string fstr = is_f64 ? "v2f64" : (lanes == 2U ? "v2f32" : "v4f32");
+        const IRValue lhs = (acc_mode == 2U) ? builder.CreateFNeg(vty_t, vn, "vidx_neg") : vn;
+        res = builder.CreateCall(vty_t, "llvm.fma." + fstr, {lhs, vm_splat, vd},
+                                 acc_mode == 2U ? "vidx_fmls" : "vidx_fmla", IROpTag::RawIR);
+    } else {
+        const IRValue prod = builder.binop(is_fp ? "fmul" : "mul", vty_t, vn, vm_splat, "vidx_mul");
+        res = prod;
+        if (acc_mode != 0U) {
+            const IRValue vd = loadVec(inst.rd, vty_t);
+            const char *acc_op = (acc_mode == 2U ? "sub" : "add");
+            res = builder.binop(acc_op, vty_t, vd, prod, "vidx_acc");
+        }
     }
     storeVec(inst.rd, res, !inst.vec_q);
     return true;

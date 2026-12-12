@@ -177,8 +177,36 @@ int main() {
 
         const auto d_fmla = dec.decode(0x3034ULL, 0x4fa21020U);
         assert(d_fmla.valid && d_fmla.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
-        assert(d_fmla.vec_q && d_fmla.vec_esize == 4U && d_fmla.sub_op == 1U);
+        assert(d_fmla.vec_q && d_fmla.vec_esize == 4U && d_fmla.sub_op == 5U);
         assert(d_fmla.rd == 0U && d_fmla.rn == 1U && d_fmla.rm == 2U && d_fmla.vec_lane_idx == 1U);
+
+        // Scalar FP32 indexed: FMUL s3, s7, v3.s[1] (0x5fa390e3) & FMUL s17, s17, v3.s[1] (0x5fa39231)
+        const auto d_sfmul = dec.decode(0x3038ULL, 0x5fa390e3U);
+        assert(d_sfmul.valid && d_sfmul.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(!d_sfmul.vec_q && d_sfmul.vec_esize == 4U && d_sfmul.vec_lanes == 1U && d_sfmul.sub_op == 4U);
+        assert(d_sfmul.rd == 3U && d_sfmul.rn == 7U && d_sfmul.rm == 3U && d_sfmul.vec_lane_idx == 1U);
+
+        const auto d_sfmul2 = dec.decode(0x303cULL, 0x5fa39231U);
+        assert(d_sfmul2.valid && d_sfmul2.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(!d_sfmul2.vec_q && d_sfmul2.vec_esize == 4U && d_sfmul2.vec_lanes == 1U && d_sfmul2.sub_op == 4U);
+        assert(d_sfmul2.rd == 17U && d_sfmul2.rn == 17U && d_sfmul2.rm == 3U && d_sfmul2.vec_lane_idx == 1U);
+
+        // Scalar FP64 indexed: FMUL d0, d1, v2.d[1] (0x5fe29820)
+        const auto d_dfmul = dec.decode(0x3040ULL, 0x5fe29820U);
+        assert(d_dfmul.valid && d_dfmul.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(!d_dfmul.vec_q && d_dfmul.vec_esize == 8U && d_dfmul.vec_lanes == 1U && d_dfmul.sub_op == 4U);
+        assert(d_dfmul.rd == 0U && d_dfmul.rn == 1U && d_dfmul.rm == 2U && d_dfmul.vec_lane_idx == 1U);
+
+        // Scalar FP32 FMLA/FMLS indexed: FMLA s0, s1, v2.s[3] (0x5fa21820), FMLS s0, s1, v2.s[2] (0x5fa25020)
+        const auto d_sfmla = dec.decode(0x3044ULL, 0x5fa21820U);
+        assert(d_sfmla.valid && d_sfmla.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(!d_sfmla.vec_q && d_sfmla.vec_esize == 4U && d_sfmla.vec_lanes == 1U && d_sfmla.sub_op == 5U);
+        assert(d_sfmla.rd == 0U && d_sfmla.rn == 1U && d_sfmla.rm == 2U && d_sfmla.vec_lane_idx == 3U);
+
+        const auto d_sfmls = dec.decode(0x3048ULL, 0x5fa25020U);
+        assert(d_sfmls.valid && d_sfmls.kind == mali_bionic::AArch64OpcodeKind::SimdIndexed);
+        assert(!d_sfmls.vec_q && d_sfmls.vec_esize == 4U && d_sfmls.vec_lanes == 1U && d_sfmls.sub_op == 6U);
+        assert(d_sfmls.rd == 0U && d_sfmls.rn == 1U && d_sfmls.rm == 2U && d_sfmls.vec_lane_idx == 2U);
     }
 
     // CryptoSha3 parity: EOR3 v0.16b, v1.16b, v2.16b, v3.16b (0xce020c20) & RAX1 v4.2d, v5.2d, v6.2d (0xce668ca4)

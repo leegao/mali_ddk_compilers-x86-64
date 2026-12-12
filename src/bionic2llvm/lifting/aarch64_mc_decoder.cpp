@@ -519,6 +519,8 @@ bool parseVecShapeFromOpcode(std::string_view name, uint8_t &esize, uint8_t &lan
         {"v4i16", 2, 4,  false, false},
         {"v4i32", 4, 4,  true,  false},
         {"v2i32", 4, 2,  false, false},
+        {"v1i32", 4, 1,  false, false},
+        {"v1i16", 2, 1,  false, false},
         {"v2i64", 8, 2,  true,  false},
         {"v1i64", 8, 1,  false, false},
         {"v4f32", 4, 4,  true,  true},
@@ -974,12 +976,15 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             }
         }
 
-        // AdvSIMD Indexed element ops (MUL/MLA/MLS/FMUL/FMLA/FMLS by lane) decoded via LLVM opcode_name
+        // AdvSIMD Indexed element ops (MUL/MLA/MLS/FMUL/FMLA/FMLS by lane) decoded via LLVM opcode_name.
+        // Note: LLVM names FP indexed ops with integer lane tags (e.g. FMULv1i32_indexed, FMLAv4i32_indexed,
+        // FMULv2i64_indexed), so floating-pointness MUST come from the 'F' mnemonic prefix, not the shape tag.
         if (name.find("_indexed") != std::string_view::npos &&
             (startsWith(name, "MULv") || startsWith(name, "MLAv") || startsWith(name, "MLSv") ||
              startsWith(name, "FMULv") || startsWith(name, "FMLAv") || startsWith(name, "FMLSv"))) {
-            bool is_fp = false;
-            if (parseVecShapeFromOpcode(name, out.vec_esize, out.vec_lanes, out.vec_q, is_fp)) {
+            bool shape_is_fp = false;
+            if (parseVecShapeFromOpcode(name, out.vec_esize, out.vec_lanes, out.vec_q, shape_is_fp)) {
+                const bool is_fp = (name[0] == 'F') || shape_is_fp;
                 out.kind = AArch64OpcodeKind::SimdIndexed;
                 const bool is_accum = (startsWith(name, "MLA") || startsWith(name, "MLS") ||
                                        startsWith(name, "FMLA") || startsWith(name, "FMLS"));
