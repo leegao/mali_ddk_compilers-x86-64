@@ -177,21 +177,54 @@ bool AArch64ToLLVMIRLiftingPass::lift_fp_simd(IRBuilder &builder, const DecodedA
             const bool is_f64 = (inst.fp_bits == 64U);
             const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
             const IRType bty_t = is_f64 ? IRType::Int64 : IRType::Int32;
-            const IRValue iv = loadGpr(inst.rn, inst.is_64bit);
-            const IRValue fv = builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "fxcvt_f");
-            const uint64_t scale_bits = is_f64
-                ? (static_cast<uint64_t>(1023U - inst.shift_amount) << 52)
-                : (static_cast<uint64_t>(127U - inst.shift_amount) << 23);
-            const IRValue scale_v = builder.cast("bitcast", IRValue::imm(bty_t, scale_bits), fty_t, "fxcvt_s");
-            storeVec(inst.rd, builder.binop("fmul", fty_t, fv, scale_v, "fxcvt"), true);
+            if (inst.sub_op == 0U) {
+                const IRValue iv = loadGpr(inst.rn, inst.is_64bit);
+                const IRValue fv = builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "fxcvt_f");
+                const uint64_t scale_bits = is_f64
+                    ? (static_cast<uint64_t>(1023U - inst.shift_amount) << 52)
+                    : (static_cast<uint64_t>(127U - inst.shift_amount) << 23);
+                const IRValue scale_v = builder.cast("bitcast", IRValue::imm(bty_t, scale_bits), fty_t, "fxcvt_s");
+                storeVec(inst.rd, builder.binop("fmul", fty_t, fv, scale_v, "fxcvt"), true);
+            } else {
+                const IRValue fv = loadVec(inst.rn, fty_t);
+                const uint64_t scale_bits = is_f64
+                    ? (static_cast<uint64_t>(1023U + inst.shift_amount) << 52)
+                    : (static_cast<uint64_t>(127U + inst.shift_amount) << 23);
+                const IRValue scale_v = builder.cast("bitcast", IRValue::imm(bty_t, scale_bits), fty_t, "fxcvt_s");
+                const IRValue scaled = builder.binop("fmul", fty_t, fv, scale_v, "fxcvt_m");
+                const IRType dst_t = inst.is_64bit ? IRType::Int64 : IRType::Int32;
+                const std::string intr = std::string(inst.vec_u ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") +
+                                         (inst.is_64bit ? "i64." : "i32.") + (is_f64 ? "f64" : "f32");
+                storeGpr(inst.rd, builder.CreateCall(dst_t, intr, {scaled}, "fxcvt_i", IROpTag::RawIR), inst.is_64bit);
+            }
             return true;
         }
         case AArch64OpcodeKind::SimdScalarCvtInt: {
             const bool is_f64 = (inst.fp_bits == 64U);
             const IRType ity_t = is_f64 ? IRType::Int64 : IRType::Int32;
             const IRType fty_t = is_f64 ? IRType::Double : IRType::Float;
-            const IRValue iv = loadVec(inst.rn, ity_t);
-            storeVec(inst.rd, builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "scvt_i2f"), true);
+            const std::string fty = is_f64 ? "f64" : "f32";
+            if (inst.sub_op == 0x1DU || inst.sub_op == 0U) {
+                const IRValue iv = loadVec(inst.rn, ity_t);
+                storeVec(inst.rd, builder.cast(inst.vec_u ? "uitofp" : "sitofp", iv, fty_t, "scvt_i2f"), true);
+                return true;
+            }
+            IRValue fv = loadVec(inst.rn, fty_t);
+            const bool op_hi = (inst.sub_op2 & 2U) != 0U;
+            if (inst.sub_op == 0x1AU && !op_hi) {
+                fv = builder.CreateCall(fty_t, "llvm.roundeven." + fty, {fv}, "sfcvtn_r", IROpTag::RawIR);
+            } else if (inst.sub_op == 0x1AU && op_hi) {
+                fv = builder.CreateCall(fty_t, "llvm.ceil." + fty, {fv}, "sfcvtp_r", IROpTag::RawIR);
+            } else if (inst.sub_op == 0x1BU && !op_hi) {
+                fv = builder.CreateCall(fty_t, "llvm.floor." + fty, {fv}, "sfcvtm_r", IROpTag::RawIR);
+            } else if (inst.sub_op == 0x1CU && !op_hi) {
+                fv = builder.CreateCall(fty_t, "llvm.round." + fty, {fv}, "sfcvta_r", IROpTag::RawIR);
+            } else if (!(inst.sub_op == 0x1BU && op_hi)) {
+                return false;
+            }
+            const std::string intr = std::string(inst.vec_u ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") +
+                                     (is_f64 ? "i64.f64" : "i32.f32");
+            storeVec(inst.rd, builder.CreateCall(ity_t, intr, {fv}, "scvt_f2i", IROpTag::RawIR), true);
             return true;
         }
         case AArch64OpcodeKind::SimdThreeDiff: {
@@ -720,6 +753,33 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_shift_imm(IRBuilder &builder, const D
             for (unsigned i = 0; i < nlanes; ++i) merge_m.push_back(static_cast<int>(nlanes * 2U + i));
             storeVec(inst.rd, builder.CreateShuffleVector(full_t, cur, tr_lo, merge_m, "vshrn2"), false);
         }
+    } else if ((opcode == 0x1CU || opcode == 0x1FU) && (esz == 4U || esz == 8U)) {
+        // AdvSIMD Vector Fixed-Point SCVTF/UCVTF (0x1C) and FCVTZS/FCVTZU (0x1F)
+        const bool is_f64 = (esz == 8U);
+        if (is_f64 && !Q) return false;
+        const unsigned flanes = is_f64 ? 2U : (Q ? 4U : 2U);
+        const unsigned fbits = (bits * 2U) - imm_hb;
+        const IRType ivty_t = vecIntTypeFor(flanes, bits);
+        const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
+        if (opcode == 0x1CU) {
+            const IRValue vin = loadVec(inst.rn, ivty_t);
+            const IRValue fv = builder.cast(U ? "uitofp" : "sitofp", vin, fvty_t, "vfxcvt_f");
+            const uint64_t scale_bits = is_f64
+                ? (static_cast<uint64_t>(1023U - fbits) << 52)
+                : (static_cast<uint64_t>(127U - fbits) << 23);
+            const IRValue scale_v = builder.cast("bitcast", splatUIntVec(ivty_t, flanes, bits, scale_bits), fvty_t, "vfxcvt_s");
+            storeVec(inst.rd, builder.binop("fmul", fvty_t, fv, scale_v, "vfxcvt"), !Q);
+        } else {
+            const IRValue fv = loadVec(inst.rn, fvty_t);
+            const uint64_t scale_bits = is_f64
+                ? (static_cast<uint64_t>(1023U + fbits) << 52)
+                : (static_cast<uint64_t>(127U + fbits) << 23);
+            const IRValue scale_v = builder.cast("bitcast", splatUIntVec(ivty_t, flanes, bits, scale_bits), fvty_t, "vfxcvt_s");
+            const IRValue scaled = builder.binop("fmul", fvty_t, fv, scale_v, "vfxcvt_m");
+            const std::string suffix = is_f64 ? "v2i64.v2f64" : (Q ? "v4i32.v4f32" : "v2i32.v2f32");
+            const std::string intr = std::string(U ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") + suffix;
+            storeVec(inst.rd, builder.CreateCall(ivty_t, intr, {scaled}, "vfxcvt_i", IROpTag::RawIR), !Q);
+        }
     } else {
         return false;
     }
@@ -1099,14 +1159,27 @@ bool AArch64ToLLVMIRLiftingPass::lift_simd_misc2(IRBuilder &builder, const Decod
         const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
         const IRValue vin = loadVec(inst.rn, ivty_t);
         storeVec(inst.rd, builder.cast(U ? "uitofp" : "sitofp", vin, fvty_t, "vcvt_i2f"), !Q);
-    } else if (opcode == 0x1BU) { // FCVTZS / FCVTZU vector (ARMv8 saturating)
+    } else if (opcode == 0x1AU || opcode == 0x1BU || (opcode == 0x1CU && (sz & 2U) == 0U)) {
+        // Vector FCVT{N,P,M,Z,A}{S,U} (ARMv8 saturating FP->Int with explicit rounding mode)
         const bool is_f64 = (sz & 1U) != 0U;
+        const bool op_hi = (sz & 2U) != 0U;
+        if (is_f64 && !Q) return false;
         const unsigned flanes = is_f64 ? 2U : (Q ? 4U : 2U);
         const IRType ivty_t = vecIntTypeFor(flanes, is_f64 ? 64U : 32U);
         const IRType fvty_t = vecFloatTypeFor(flanes, is_f64);
-        const IRValue vin = loadVec(inst.rn, fvty_t);
-        const std::string suffix = is_f64 ? "v2i64.v2f64" : (Q ? "v4i32.v4f32" : "v2i32.v2f32");
-        const std::string intr = std::string(U ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") + suffix;
+        const std::string fvec = is_f64 ? "v2f64" : (Q ? "v4f32" : "v2f32");
+        const std::string ivec = is_f64 ? "v2i64" : (Q ? "v4i32" : "v2i32");
+        IRValue vin = loadVec(inst.rn, fvty_t);
+        if (opcode == 0x1AU && !op_hi) {
+            vin = builder.CreateCall(fvty_t, "llvm.roundeven." + fvec, {vin}, "vfcvtn_r", IROpTag::RawIR);
+        } else if (opcode == 0x1AU && op_hi) {
+            vin = builder.CreateCall(fvty_t, "llvm.ceil." + fvec, {vin}, "vfcvtp_r", IROpTag::RawIR);
+        } else if (opcode == 0x1BU && !op_hi) {
+            vin = builder.CreateCall(fvty_t, "llvm.floor." + fvec, {vin}, "vfcvtm_r", IROpTag::RawIR);
+        } else if (opcode == 0x1CU && !op_hi) {
+            vin = builder.CreateCall(fvty_t, "llvm.round." + fvec, {vin}, "vfcvta_r", IROpTag::RawIR);
+        }
+        const std::string intr = std::string(U ? "llvm.fptoui.sat." : "llvm.fptosi.sat.") + ivec + "." + fvec;
         storeVec(inst.rd, builder.CreateCall(ivty_t, intr, {vin}, "vcvt_f2i", IROpTag::RawIR), !Q);
     } else if (opcode == 0x0FU && (sz & 2U) != 0U) { // FABS / FNEG vector
         const bool is_f64 = (sz & 1U) != 0U;

@@ -1005,11 +1005,14 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             }
         }
 
-        // Scalar Fixed-Point Integer -> FP conversions (SCVTF/UCVTF with fbits = 64 - scale)
-        if ((insn & 0x7F3E0000U) == 0x1E020000U) {
+        // Scalar Fixed-Point Integer <-> FP conversions (fbits = 64 - scale):
+        //   SCVTF/UCVTF (GP -> FP): (insn & 0x7F3E0000) == 0x1E020000 (sub_op = 0)
+        //   FCVTZS/FCVTZU (FP -> GP): (insn & 0x7F3E0000) == 0x1E180000 (sub_op = 1)
+        if ((insn & 0x7F3E0000U) == 0x1E020000U || (insn & 0x7F3E0000U) == 0x1E180000U) {
             out.kind = AArch64OpcodeKind::FpFixedCvt;
             out.is_64bit = sf;
-            out.vec_u = (((insn >> 16) & 1U) != 0U); // 0=SCVTF, 1=UCVTF
+            out.sub_op = ((insn & 0x00180000U) == 0x00180000U) ? 1U : 0U;
+            out.vec_u = (((insn >> 16) & 1U) != 0U); // 0=signed, 1=unsigned
             out.shift_amount = static_cast<uint8_t>(64U - ((insn >> 10) & 0x3FU)); // fbits
             return;
         }
@@ -1153,11 +1156,18 @@ void populateFpSimd(DecodedAArch64Insn &out, uint32_t insn, bool sf) {
             out.kind = AArch64OpcodeKind::SimdScalarAddp;
             return;
         }
-        // AdvSIMD Scalar Two-Reg Misc SCVTF/UCVTF (sD/dD, sN/dN)
-        if ((insn & 0xDFBFFC00U) == 0x5E21D800U) {
-            out.kind = AArch64OpcodeKind::SimdScalarCvtInt;
-            out.fp_bits = (((insn >> 22) & 1U) != 0U) ? 64U : 32U;
-            return;
+        // AdvSIMD Scalar Two-Reg Misc SCVTF/UCVTF and FCVT{N,P,M,Z,A}{S,U} (sD/dD, sN/dN)
+        if ((insn & 0xDF3E0C00U) == 0x5E200800U) {
+            const unsigned op = (insn >> 12) & 0x1FU;
+            const unsigned sz = (insn >> 22) & 3U;
+            if ((op == 0x1DU && (sz & 2U) == 0U) || op == 0x1AU || op == 0x1BU ||
+                (op == 0x1CU && (sz & 2U) == 0U)) {
+                out.kind = AArch64OpcodeKind::SimdScalarCvtInt;
+                out.fp_bits = ((sz & 1U) != 0U) ? 64U : 32U;
+                out.sub_op = static_cast<uint8_t>(op);
+                out.sub_op2 = static_cast<uint8_t>(sz);
+                return;
+            }
         }
         // AdvSIMD Three-Different Widening Add/Sub (S/UADDL{2}, S/UADDW{2}, S/USUBL{2}, S/USUBW{2})
         if ((insn & 0x9F200C00U) == 0x0E200000U && ((insn >> 22) & 3U) <= 2U && ((insn >> 12) & 0xFU) <= 3U) {

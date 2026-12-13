@@ -244,6 +244,34 @@ int main() {
         assert(d_bfi.wmask == 0xFF00ULL && d_bfi.tmask == 0xFFFFULL);
     }
 
+    // Scalar fixed-point FCVTZS/FCVTZU and AdvSIMD scalar FCVT{N,P,M,Z,A}{S,U}
+    {
+        // fcvtzs w0, s1, #16 => sf=0, type=00, rmode=11, opcode=000, scale=48(0x30) => 0x1e18c020
+        const auto d_fcvtzs_fx = dec.decode(0x3060ULL, 0x1e18c020U);
+        assert(d_fcvtzs_fx.valid && d_fcvtzs_fx.kind == mali_bionic::AArch64OpcodeKind::FpFixedCvt);
+        assert(!d_fcvtzs_fx.is_64bit && d_fcvtzs_fx.sub_op == 1U && !d_fcvtzs_fx.vec_u && d_fcvtzs_fx.shift_amount == 16U);
+
+        // fcvtzu x2, d3, #8 => sf=1, type=01, rmode=11, opcode=001, scale=56(0x38) => 0x9e59e062
+        const auto d_fcvtzu_fx = dec.decode(0x3064ULL, 0x9e59e062U);
+        assert(d_fcvtzu_fx.valid && d_fcvtzu_fx.kind == mali_bionic::AArch64OpcodeKind::FpFixedCvt);
+        assert(d_fcvtzu_fx.is_64bit && d_fcvtzu_fx.sub_op == 1U && d_fcvtzu_fx.vec_u && d_fcvtzu_fx.shift_amount == 8U);
+
+        // AdvSIMD scalar fcvtzs s0, s1 => U=0, sz=10, op=0x1B => 0x5ea1b820
+        const auto d_sfcvtzs = dec.decode(0x3068ULL, 0x5ea1b820U);
+        assert(d_sfcvtzs.valid && d_sfcvtzs.kind == mali_bionic::AArch64OpcodeKind::SimdScalarCvtInt);
+        assert(d_sfcvtzs.fp_bits == 32U && d_sfcvtzs.sub_op == 0x1BU && d_sfcvtzs.sub_op2 == 2U);
+
+        // AdvSIMD scalar fcvtmu d4, d5 => U=1, sz=11, op=0x1B => 0x7ee1b8a4
+        const auto d_sfcvtmu = dec.decode(0x306cULL, 0x7ee1b8a4U);
+        assert(d_sfcvtmu.valid && d_sfcvtmu.kind == mali_bionic::AArch64OpcodeKind::SimdScalarCvtInt);
+        assert(d_sfcvtmu.fp_bits == 64U && d_sfcvtmu.sub_op == 0x1BU && d_sfcvtmu.sub_op2 == 3U);
+
+        // AdvSIMD scalar fcvtas s6, s7 => U=0, sz=00, op=0x1C => 0x5e21c8e6
+        const auto d_sfcvtas = dec.decode(0x3070ULL, 0x5e21c8e6U);
+        assert(d_sfcvtas.valid && d_sfcvtas.kind == mali_bionic::AArch64OpcodeKind::SimdScalarCvtInt);
+        assert(d_sfcvtas.fp_bits == 32U && d_sfcvtas.sub_op == 0x1CU && d_sfcvtas.sub_op2 == 0U);
+    }
+
     std::printf("[PASS] test_aarch64_mc_decoder\n");
     return 0;
 }
