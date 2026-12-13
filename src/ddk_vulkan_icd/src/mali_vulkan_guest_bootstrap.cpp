@@ -1,5 +1,6 @@
 #include <cwchar>
 #include "mali_vulkan_guest_bootstrap.h"
+#include "mali_vulkan_aapcs64_trampolines.h"
 #include "guest_memory_map.h"
 #include "mali_vulkan_icd_surface.h"
 #include "mali_bionic_runtime_abi.h"
@@ -408,6 +409,7 @@ bool mali_bionic_invoke_guest_va(AOTCPUState *cpu, uint64_t target_va) {
 
 void mali_vk_dispatch_indirect_target(AOTCPUState *cpu, uint64_t pc) {
     if (tryDispatchGuestVa(cpu, pc)) return;
+    if (mali_vulkan_icd_try_dispatch_host_callback(cpu, pc)) return;
     g_unlifted_guest_hits.fetch_add(1, std::memory_order_relaxed);
     if (pltTraceEnabled()) {
         bool first = false;

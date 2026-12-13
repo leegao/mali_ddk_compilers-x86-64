@@ -126,6 +126,61 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
     return fn(&filtered, pAllocator, pInstance);
 }
 
+int32_t mali_vkEnumerateDeviceExtensionProperties_lifted_wrapper(void *physicalDevice,
+                                                               const char *pLayerName,
+                                                               uint32_t *pPropertyCount,
+                                                               VkExtensionPropertiesLocal *pProperties) {
+    using EnumDevExtFn = int32_t (*)(void *, const char *, uint32_t *, VkExtensionPropertiesLocal *);
+    void *raw = icdContext().lifted_dispatch
+                    ? icdContext().lifted_dispatch(physicalDevice, "vkEnumerateDeviceExtensionProperties")
+                    : nullptr;
+    if (!raw) {
+        return mali_vkEnumerateDeviceExtensionProperties(physicalDevice, pLayerName, pPropertyCount, pProperties);
+    }
+    auto fn = reinterpret_cast<EnumDevExtFn>(raw);
+    if (!pPropertyCount) {
+        return fn(physicalDevice, pLayerName, pPropertyCount, pProperties);
+    }
+    uint32_t guest_count = 0;
+    int32_t rc = fn(physicalDevice, pLayerName, &guest_count, nullptr);
+    if (rc != VK_SUCCESS_LOCAL) {
+        return rc;
+    }
+    std::vector<VkExtensionPropertiesLocal> exts(guest_count);
+    if (guest_count > 0) {
+        uint32_t n = guest_count;
+        rc = fn(physicalDevice, pLayerName, &n, exts.data());
+        if (rc != VK_SUCCESS_LOCAL && rc != VK_INCOMPLETE_LOCAL) {
+            return rc;
+        }
+        exts.resize(n);
+    }
+    bool has_swapchain = false;
+    for (const auto &e : exts) {
+        if (std::strcmp(e.extensionName, "VK_KHR_swapchain") == 0) {
+            has_swapchain = true;
+            break;
+        }
+    }
+    if (!has_swapchain) {
+        VkExtensionPropertiesLocal swap{};
+        std::snprintf(swap.extensionName, sizeof(swap.extensionName), "%s", "VK_KHR_swapchain");
+        swap.specVersion = 70U;
+        exts.push_back(swap);
+    }
+    const uint32_t total = static_cast<uint32_t>(exts.size());
+    if (!pProperties) {
+        *pPropertyCount = total;
+        return VK_SUCCESS_LOCAL;
+    }
+    const uint32_t copy_n = (*pPropertyCount < total) ? *pPropertyCount : total;
+    for (uint32_t i = 0; i < copy_n; ++i) {
+        pProperties[i] = exts[i];
+    }
+    *pPropertyCount = copy_n;
+    return (copy_n < total) ? VK_INCOMPLETE_LOCAL : VK_SUCCESS_LOCAL;
+}
+
 void ensureLiftedGuestAutoBootstrapped() {
     const auto &rcfg_auto = mali_bionic::RuntimeConfig::cached();
     if (rcfg_auto.vulkan_icd_auto_bootstrap_override == 0) {

@@ -71,6 +71,9 @@ void *vk_icdGetInstanceProcAddr(void *instance, const char *pName) {
         return reinterpret_cast<void *>(&mali_vkEnumerateInstanceExtensionProperties);
     }
     if (std::strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) {
+        if (icdContext().lifted_dispatch) {
+            return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties_lifted_wrapper);
+        }
         return reinterpret_cast<void *>(&mali_vkEnumerateDeviceExtensionProperties);
     }
     if (icdContext().lifted_dispatch && std::strcmp(pName, "vkCreateInstance") == 0) {

@@ -13,5 +13,9 @@ int32_t mali_vkCreateInstance_lifted_wrapper(const VkInstanceCreateInfoLocal *pC
 int32_t mali_vkCreateDevice_lifted_wrapper(void *physicalDevice,
                                            const VkDeviceCreateInfoLocal *pCreateInfo,
                                            const void *pAllocator, void **pDevice);
+int32_t mali_vkEnumerateDeviceExtensionProperties_lifted_wrapper(void *physicalDevice,
+                                                               const char *pLayerName,
+                                                               uint32_t *pPropertyCount,
+                                                               VkExtensionPropertiesLocal *pProperties);
 
 } // namespace mali_vk_icd

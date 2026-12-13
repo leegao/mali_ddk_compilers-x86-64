@@ -33,6 +33,19 @@ int64_t invokeSlot(size_t slot,
 
     static const bool kTraceCalls = mali_bionic::RuntimeConfig::cached().vk_trace_calls;
     g_slots[slot].invocations.fetch_add(1, std::memory_order_relaxed);
+    const std::string &vk_name = g_slots[slot].name;
+    if (vk_name == "vkCreateInstance") {
+        mali_vulkan_icd_register_host_alloc_callbacks(reinterpret_cast<const void *>(a1));
+    } else if (vk_name == "vkDestroyInstance" || vk_name == "vkDestroyDevice") {
+        mali_vulkan_icd_register_host_alloc_callbacks(reinterpret_cast<const void *>(a1));
+    } else if (vk_name == "vkCreateDevice" || vk_name == "vkAllocateMemory") {
+        mali_vulkan_icd_register_host_alloc_callbacks(reinterpret_cast<const void *>(a2));
+    } else if (vk_name.rfind("vkCreate", 0) == 0 && vk_name.find("Pipelines") != std::string::npos) {
+        mali_vulkan_icd_register_host_alloc_callbacks(reinterpret_cast<const void *>(a4));
+    } else if (vk_name.rfind("vkCreate", 0) == 0 || vk_name == "vkFreeMemory" ||
+               vk_name.rfind("vkDestroy", 0) == 0) {
+        mali_vulkan_icd_register_host_alloc_callbacks(reinterpret_cast<const void *>(a2));
+    }
     const int64_t ret = mali_bionic::GuestThreadContext::current().invokeAapcs64Raw12(
         fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     if (kTraceCalls) {
@@ -160,3 +173,89 @@ void mali_vulkan_icd_bind_default_aapcs64_trampolines(void) {
 }
 
 } // extern "C"
+
+namespace {
+enum class HostAllocCbKind : uint8_t {
+    Alloc = 1,
+    Realloc = 2,
+    Free = 3,
+    InternalAlloc = 4,
+    InternalFree = 5,
+};
+struct HostVkAllocationCallbacks {
+    void *pUserData;
+    void *pfnAllocation;
+    void *pfnReallocation;
+    void *pfnFree;
+    void *pfnInternalAllocation;
+    void *pfnInternalFree;
+};
+std::mutex g_host_cb_mu;
+std::unordered_map<uint64_t, HostAllocCbKind> g_host_cb_map;
+} // namespace
+
+extern "C" void mali_vulkan_icd_register_host_alloc_callbacks(const void *pAllocator) {
+    if (!pAllocator) return;
+    const auto *cb = reinterpret_cast<const HostVkAllocationCallbacks *>(pAllocator);
+    std::lock_guard<std::mutex> lock(g_host_cb_mu);
+    if (cb->pfnAllocation) g_host_cb_map[reinterpret_cast<uint64_t>(cb->pfnAllocation)] = HostAllocCbKind::Alloc;
+    if (cb->pfnReallocation) g_host_cb_map[reinterpret_cast<uint64_t>(cb->pfnReallocation)] = HostAllocCbKind::Realloc;
+    if (cb->pfnFree) g_host_cb_map[reinterpret_cast<uint64_t>(cb->pfnFree)] = HostAllocCbKind::Free;
+    if (cb->pfnInternalAllocation) {
+        g_host_cb_map[reinterpret_cast<uint64_t>(cb->pfnInternalAllocation)] = HostAllocCbKind::InternalAlloc;
+    }
+    if (cb->pfnInternalFree) {
+        g_host_cb_map[reinterpret_cast<uint64_t>(cb->pfnInternalFree)] = HostAllocCbKind::InternalFree;
+    }
+}
+
+extern "C" int mali_vulkan_icd_try_dispatch_host_callback(AOTCPUState *cpu, uint64_t target_va) {
+    if (!cpu || target_va == 0) return 0;
+    HostAllocCbKind kind{};
+    {
+        std::lock_guard<std::mutex> lock(g_host_cb_mu);
+        auto it = g_host_cb_map.find(target_va);
+        if (it == g_host_cb_map.end()) return 0;
+        kind = it->second;
+    }
+    switch (kind) {
+    case HostAllocCbKind::Alloc: {
+        using Fn = void *(*)(void *, size_t, size_t, int);
+        auto fn = reinterpret_cast<Fn>(target_va);
+        void *ret = fn(reinterpret_cast<void *>(cpu->x[0]),
+                       static_cast<size_t>(cpu->x[1]),
+                       static_cast<size_t>(cpu->x[2]),
+                       static_cast<int>(cpu->x[3]));
+        cpu->x[0] = reinterpret_cast<uint64_t>(ret);
+        return 1;
+    }
+    case HostAllocCbKind::Realloc: {
+        using Fn = void *(*)(void *, void *, size_t, size_t, int);
+        auto fn = reinterpret_cast<Fn>(target_va);
+        void *ret = fn(reinterpret_cast<void *>(cpu->x[0]),
+                       reinterpret_cast<void *>(cpu->x[1]),
+                       static_cast<size_t>(cpu->x[2]),
+                       static_cast<size_t>(cpu->x[3]),
+                       static_cast<int>(cpu->x[4]));
+        cpu->x[0] = reinterpret_cast<uint64_t>(ret);
+        return 1;
+    }
+    case HostAllocCbKind::Free: {
+        using Fn = void (*)(void *, void *);
+        auto fn = reinterpret_cast<Fn>(target_va);
+        fn(reinterpret_cast<void *>(cpu->x[0]), reinterpret_cast<void *>(cpu->x[1]));
+        return 1;
+    }
+    case HostAllocCbKind::InternalAlloc:
+    case HostAllocCbKind::InternalFree: {
+        using Fn = void (*)(void *, size_t, int, int);
+        auto fn = reinterpret_cast<Fn>(target_va);
+        fn(reinterpret_cast<void *>(cpu->x[0]),
+           static_cast<size_t>(cpu->x[1]),
+           static_cast<int>(cpu->x[2]),
+           static_cast<int>(cpu->x[3]));
+        return 1;
+    }
+    }
+    return 0;
+}

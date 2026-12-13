@@ -33,6 +33,7 @@ struct MaliGpuDeviceProfile {
     uint16_t core_count = 4U;
     uint32_t valhall_arch_version = 2U;
     uint64_t timestamp_calibration = 10000ULL;
+    uint32_t max_workgroup_size = 1024U;
 };
 
 /**
@@ -145,6 +146,8 @@ inline bool seedR54p3StaticBss(uint8_t *img_base,
     *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x24) = prof.reg_24;
     *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x28) = prof.reg_28;
     *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x6c) = prof.l2_cache_line_x_slices;
+    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x70) = prof.max_workgroup_size;
+    *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x74) = prof.max_workgroup_size;
     *reinterpret_cast<uint64_t *>(gpu_entry_va + 0x98) = prof.total_memory_bytes;
     *reinterpret_cast<uint16_t *>(gpu_entry_va + 0xa0) = prof.core_count;
     *reinterpret_cast<uint32_t *>(gpu_entry_va + 0x90) = prof.valhall_arch_version;

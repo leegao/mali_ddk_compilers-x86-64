@@ -53,6 +53,20 @@ void *mali_vulkan_icd_resolve_guest_trampoline(void *handle, const char *pName);
  */
 void mali_vulkan_icd_bind_default_aapcs64_trampolines(void);
 
+/**
+ * Registers host x86-64 callback pointers from a `VkAllocationCallbacks` struct
+ * so lifted ARM64 guest code can invoke `pfnAllocation`/`pfnReallocation`/`pfnFree`
+ * via `mali_vk_dispatch_indirect_target`.
+ */
+void mali_vulkan_icd_register_host_alloc_callbacks(const void *pAllocator);
+
+/**
+ * Attempts to dispatch `target_va` as a registered host x86-64 callback
+ * (e.g. `VkAllocationCallbacks::pfnAllocation`) using AAPCS64 arguments in `cpu`.
+ * Returns 1 if handled, 0 otherwise.
+ */
+int mali_vulkan_icd_try_dispatch_host_callback(AOTCPUState *cpu, uint64_t target_va);
+
 #ifdef __cplusplus
 }
 #endif
