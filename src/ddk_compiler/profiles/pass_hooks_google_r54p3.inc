@@ -167,6 +167,10 @@ static const DdkPassHookSpec kPassHooks_google_r54p3[] = {
     {"ValhallTexCombine", 4u, 0x02f74f10ULL, 0u},
     {"ValhallUnspiller", 4u, 0x02f75148ULL, 0u},
     {"ValhallUpdateMode", 4u, 0x02f75210ULL, 0u},
+    {"MachineScheduler", 4u, 0x02f8c698ULL, 0u},
+    {"MachineScheduler", 4u, 0x02f8c7a0ULL, 0u},
+    {"RAGreedy", 4u, 0x02f8d730ULL, 0u},
+    {"RegisterCoalescer", 4u, 0x02f8d9e8ULL, 0u},
 };
 static constexpr size_t kPassHooks_google_r54p3_Count = sizeof(kPassHooks_google_r54p3) / sizeof(kPassHooks_google_r54p3[0]);
 

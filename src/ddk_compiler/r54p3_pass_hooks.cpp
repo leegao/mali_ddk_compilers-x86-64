@@ -357,7 +357,7 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
         return true;
     }
 
-    if (slot.kind == HookKind::NewPmModulePass || slot.kind == HookKind::NewPmFuncPass) {
+    if (slot.kind == HookKind::NewPmModulePass || slot.kind == HookKind::NewPmFuncPass || slot.kind == HookKind::NewPmLoopPass) {
         // AAPCS64: x8 = sret (PreservedAnalyses*), x0 = self, x1 = ir_unit, x2 = am
         uint64_t sret_ptr = cpu->x[8];
         const void* ir_unit = reinterpret_cast<const void*>(cpu->x[1]);
@@ -382,9 +382,25 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
         const bool force_stop = pass_matches_stop(st.cfg, slot.name);
         uint32_t npm_bbs = 0, npm_insts = 0;
         if (want_ll || force_stop) {
-            std::string ir = (slot.kind == HookKind::NewPmModulePass)
-                ? dump_guest_module(cpu, ir_unit)
-                : dump_guest_function(cpu, ir_unit);
+            std::string ir;
+            if (slot.kind == HookKind::NewPmModulePass) {
+                ir = dump_guest_module(cpu, ir_unit);
+            } else if (slot.kind == HookKind::NewPmLoopPass) {
+                const void* fn = nullptr;
+                if (ir_unit) {
+                    const auto* blocks_ptr = *reinterpret_cast<const uint8_t* const*>(
+                        static_cast<const uint8_t*>(ir_unit) + 0x20);
+                    if (blocks_ptr) {
+                        const auto* header_bb = *reinterpret_cast<const uint8_t* const*>(blocks_ptr);
+                        if (header_bb) {
+                            fn = *reinterpret_cast<const void* const*>(header_bb + 0x38);
+                        }
+                    }
+                }
+                if (fn) ir = dump_guest_function(cpu, fn);
+            } else {
+                ir = dump_guest_function(cpu, ir_unit);
+            }
             ++st.npm_step;
             int bbs = 0, insts = 0;
             std::string hist;

@@ -25,6 +25,7 @@ enum class HookKind : uint8_t {
     NewPmFuncPass = 3,
     MachineFuncPass = 4,
     LegacyPass = 5,
+    NewPmLoopPass = 6,
 };
 
 struct PassHookSlot {

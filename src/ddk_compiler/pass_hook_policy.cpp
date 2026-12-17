@@ -74,65 +74,109 @@ void init_default_slots(std::vector<PassHookSlot>& out) {
     out.push_back({"DummyModulePass", HookKind::DummyModulePass, 0x02f72f10ULL, 0, 0, false});
 
     // NewPM PassModel::run vtable slots
-    struct NpmSpec { const char* name; uint64_t slot_rva; bool is_module; };
+    struct NpmSpec { const char* name; uint64_t slot_rva; HookKind kind; };
     static const NpmSpec kNpmSpecs[] = {
-        {"ValhallOptimizeFunctionCall",      0x02f73010ULL, true},
-        {"MaliIDVSVariants",                 0x02f73610ULL, true},
-        {"MaliCodeGenPrepare",               0x02f74030ULL, true},
-        {"MaliPilotShader",                  0x02f73590ULL, true},
-        {"ValhallOptimizeFunctionCallArgs",  0x02f735d0ULL, true},
-        {"MaliIndexAllocation",              0x02f73690ULL, true},
-        {"mali-sink-eos-intrinsics",         0x02f736d0ULL, true},
-        {"mali-expand-lib-calls",            0x02f73710ULL, true},
-        {"MaliUniformAllocation",            0x02f737d0ULL, true},
-        {"MaliTexGatherOptimize",            0x02f73290ULL, false},
-        {"MaliOptimizeNode",                 0x02f732d0ULL, false},
-        {"MaliScalarizer",                   0x02f73190ULL, false},
-        {"mali-simplifycfg",                 0x02f73110ULL, false},
-        {"mali-latesimplifycfg",             0x02f738d0ULL, false},
-        {"MaliIC",                           0x02f73090ULL, false},
-        {"mali-loop-schedule",               0x02f733d0ULL, false},
-        {"MaliOptimizeDiscard",              0x02f73350ULL, false},
-        {"MaliDeadVectorElementRemoval",     0x02f73650ULL, false},
-        {"MaliLoadStoreVectorizer",          0x02f73810ULL, false},
-        {"ValhallTexLowering",               0x02f741b0ULL, false},
-        {"MaliSplitSelects",                 0x02f73950ULL, false},
-        {"ValhallPreISel",                   0x02f74330ULL, false},
-        {"DCEPass",                          0x02f77cb8ULL, false},
-        {"GVNPass",                          0x02f7b8c0ULL, false},
-        {"SLPVectorizerPass",                0x02f7c480ULL, false},
-        {"LoopUnrollPass",                   0x02f7c380ULL, false},
-        {"EarlyCSEPass",                     0x02f7afc0ULL, false},
-        {"ADCEPass",                         0x02f7b540ULL, false},
+        {"ValhallOptimizeFunctionCall",      0x02f73010ULL, HookKind::NewPmModulePass},
+        {"MaliIDVSVariants",                 0x02f73610ULL, HookKind::NewPmModulePass},
+        {"MaliCodeGenPrepare",               0x02f74030ULL, HookKind::NewPmModulePass},
+        {"MaliPilotShader",                  0x02f73590ULL, HookKind::NewPmModulePass},
+        {"ValhallOptimizeFunctionCallArgs",  0x02f735d0ULL, HookKind::NewPmModulePass},
+        {"MaliIndexAllocation",              0x02f73690ULL, HookKind::NewPmModulePass},
+        {"mali-sink-eos-intrinsics",         0x02f736d0ULL, HookKind::NewPmModulePass},
+        {"mali-expand-lib-calls",            0x02f73710ULL, HookKind::NewPmModulePass},
+        {"MaliUniformAllocation",            0x02f737d0ULL, HookKind::NewPmModulePass},
+        {"MaliExpandLibCallsEarly",          0x02f72f90ULL, HookKind::NewPmModulePass},
+        {"MaliMemDeps",                      0x02f72fd0ULL, HookKind::NewPmModulePass},
+        {"MaliOptimizeBarrier",              0x02f73890ULL, HookKind::NewPmModulePass},
+        {"MaliTexGatherOptimize",            0x02f73290ULL, HookKind::NewPmFuncPass},
+        {"MaliOptimizeNode",                 0x02f732d0ULL, HookKind::NewPmFuncPass},
+        {"MaliScalarizer",                   0x02f73190ULL, HookKind::NewPmFuncPass},
+        {"mali-simplifycfg",                 0x02f73110ULL, HookKind::NewPmFuncPass},
+        {"mali-latesimplifycfg",             0x02f738d0ULL, HookKind::NewPmFuncPass},
+        {"MaliIC",                           0x02f73090ULL, HookKind::NewPmFuncPass},
+        {"mali-loop-schedule",               0x02f733d0ULL, HookKind::NewPmFuncPass},
+        {"MaliOptimizeDiscard",              0x02f73350ULL, HookKind::NewPmFuncPass},
+        {"MaliDeadVectorElementRemoval",     0x02f73650ULL, HookKind::NewPmFuncPass},
+        {"MaliLoadStoreVectorizer",          0x02f73810ULL, HookKind::NewPmFuncPass},
+        {"ValhallTexLowering",               0x02f741b0ULL, HookKind::NewPmFuncPass},
+        {"MaliSplitSelects",                 0x02f73950ULL, HookKind::NewPmFuncPass},
+        {"ValhallPreISel",                   0x02f74330ULL, HookKind::NewPmFuncPass},
+        {"MaliRemoveFastMathFlags",          0x02f73250ULL, HookKind::NewPmFuncPass},
+        {"MaliRangeOptimize",                0x02f73550ULL, HookKind::NewPmFuncPass},
+        {"MaliIncreaseAlignment",            0x02f73850ULL, HookKind::NewPmFuncPass},
+        {"ValhallSIMDConv",                  0x02f73910ULL, HookKind::NewPmFuncPass},
+        {"MaliInvariantContract",            0x02f73210ULL, HookKind::NewPmFuncPass},
+        {"MaliFindBestBlock",                0x02f73790ULL, HookKind::NewPmFuncPass},
+        {"MaliFindBestBlockFragment",        0x02f73750ULL, HookKind::NewPmFuncPass},
+        {"JumpThreadingPass",                0x02f7b6c0ULL, HookKind::NewPmFuncPass},
+        {"SinkingPass",                      0x02f78c38ULL, HookKind::NewPmFuncPass},
+        {"SimplifyCFGPass",                  0x02f7b000ULL, HookKind::NewPmFuncPass},
+        {"DCEPass",                          0x02f77cb8ULL, HookKind::NewPmFuncPass},
+        {"GVNPass",                          0x02f7b8c0ULL, HookKind::NewPmFuncPass},
+        {"SLPVectorizerPass",                0x02f7c480ULL, HookKind::NewPmFuncPass},
+        {"LoopUnrollPass",                   0x02f7c380ULL, HookKind::NewPmFuncPass},
+        {"EarlyCSEPass",                     0x02f7afc0ULL, HookKind::NewPmFuncPass},
+        {"ADCEPass",                         0x02f7b540ULL, HookKind::NewPmFuncPass},
+        {"IndVarSimplifyPass",               0x02f7b2c0ULL, HookKind::NewPmLoopPass},
+        {"LICMPass",                         0x02f7b180ULL, HookKind::NewPmLoopPass},
+        {"LoopDeletionPass",                 0x02f7b300ULL, HookKind::NewPmLoopPass},
     };
     for (const auto& s : kNpmSpecs) {
-        out.push_back({s.name, s.is_module ? HookKind::NewPmModulePass : HookKind::NewPmFuncPass,
-                       s.slot_rva, 0, 0, false});
+        out.push_back({s.name, s.kind, s.slot_rva, 0, 0, false});
     }
 
     // Valhall MachineFunctionPass::runOnMachineFunction vtable slots
     struct MfSpec { const char* name; uint64_t slot_rva; };
     static const MfSpec kMfSpecs[] = {
         {"ValhallDAGToDAGISel",              0x02f74660ULL},
+        {"FinalizeISel",                     0x02f8a8c0ULL},
+        {"ValhallPilotOffset",               0x02f71a88ULL},
+        {"ValhallQuadDivergentTex",          0x02f71f18ULL},
+        {"MachineBlockPlacement",            0x02f8b958ULL},
+        {"TailDuplicateBase",                0x02f8e250ULL},
+        {"TailDuplicateBase",                0x02f8e318ULL},
+        {"OptimizePHIs",                     0x02f8cf28ULL},
+        {"StackColoring",                    0x02f8e0c0ULL},
+        {"LocalStackSlotPass",               0x02f8b658ULL},
+        {"DeadMachineInstructionElim",       0x02f8a5a0ULL},
+        {"MaliVRegLiveOverLoops",            0x02f8cd98ULL},
+        {"MachineLICMBase",                  0x02f8be88ULL},
+        {"ValhallTruncateImmediates",        0x02f75080ULL},
+        {"MachineCSE",                       0x02f8bad8ULL},
+        {"PeepholeOptimizer",                0x02f8d0b8ULL},
+        {"MaliRemoveKillFlag",               0x02f86a40ULL},
         {"ValhallTexCombine",                0x02f74f10ULL},
         {"ValhallMachineOptimizeNode",       0x02f71830ULL},
+        {"MachineSinking",                   0x02f8cc08ULL},
         {"ValhallAllocateFAU",               0x02f6f8a8ULL},
         {"ValhallConstCSE",                  0x02f6fce0ULL},
         {"ValhallOptimizeRegSequence",       0x02f718f8ULL},
         {"ValhallPropagateOutputModifiers",  0x02f703e8ULL},
         {"ValhallPropagateInputModifiers",   0x02f70320ULL},
         {"ValhallPeepholeOptimizer",         0x02f719c0ULL},
+        {"MaliPreRegAlloc",                  0x02f87088ULL},
         {"ValhallSmallConstantPropagation",  0x02f72300ULL},
+        {"ValhallProcessImplicitDefs",       0x02f71e50ULL},
         {"ValhallGlobalConstProp",           0x02f70258ULL},
         {"ValhallExpandBlend",               0x02f6ff38ULL},
+        {"ValhallUpdateMode",                0x02f75210ULL},
         {"ValhallBreakLiveRange",            0x02f6fb50ULL},
         {"ValhallCreateImmSequence",         0x02f6fe70ULL},
+        {"PHIElimination",                   0x02f8cff0ULL},
+        {"MachineScheduler",                 0x02f8c698ULL},
+        {"MachineScheduler",                 0x02f8c7a0ULL},
+        {"RegisterCoalescer",                0x02f8d9e8ULL},
+        {"RAGreedy",                         0x02f8d730ULL},
+        {"VirtRegRewriter",                  0x02f90210ULL},
         {"ValhallUnspiller",                 0x02f75148ULL},
         {"ValhallSIMDStateSaveRestore",      0x02f71fe0ULL},
         {"ValhallPostRALICM",                0x02f71b50ULL},
         {"ValhallInstructionPatcher",        0x02f71460ULL},
         {"ValhallPostRAOptimizeNode",        0x02f71c18ULL},
         {"ValhallConvergence",               0x02f6fda8ULL},
+        {"ValhallPreAntiDepSched",           0x02f71ce0ULL},
+        {"PostMachineScheduler",             0x02f8c7f0ULL},
+        {"MachineCopyPropagation",           0x02f8bba0ULL},
         {"ValhallExpandViewportTransform",   0x02f70000ULL},
         {"ValhallFinalize",                  0x02f700c8ULL},
     };
@@ -165,7 +209,8 @@ mali_bionic::trace::CompilerLayer hook_kind_to_layer(HookKind k) {
         case HookKind::LirPass:         return mali_bionic::trace::CompilerLayer::CmpbeLir;
         case HookKind::DummyModulePass: return mali_bionic::trace::CompilerLayer::Lir2Llvm;
         case HookKind::NewPmModulePass:
-        case HookKind::NewPmFuncPass:   return mali_bionic::trace::CompilerLayer::LlvmNewPm;
+        case HookKind::NewPmFuncPass:
+        case HookKind::NewPmLoopPass:   return mali_bionic::trace::CompilerLayer::LlvmNewPm;
         case HookKind::MachineFuncPass: return mali_bionic::trace::CompilerLayer::ValhallMir;
     }
     return mali_bionic::trace::CompilerLayer::Unknown;
@@ -203,6 +248,7 @@ void list_hookable_passes(FILE* out) {
         if (s.kind == HookKind::DummyModulePass) layer = "LIR2LLVM";
         else if (s.kind == HookKind::NewPmModulePass) layer = "NewPM(Module)";
         else if (s.kind == HookKind::NewPmFuncPass) layer = "NewPM(Function)";
+        else if (s.kind == HookKind::NewPmLoopPass) layer = "NewPM(Loop)";
         else if (s.kind == HookKind::MachineFuncPass) layer = "Valhall-MIR";
         if (std::strcmp(layer, prev_layer) != 0) {
             std::fprintf(out, "\n[%s]\n", layer);
