@@ -1,4 +1,4 @@
-# Incremental AOT Seed Profile for libGLES_mali.so (9405 functions)
+# Incremental AOT Seed Profile for libGLES_mali.so (9406 functions)
 # <rva> # <name> (hits)
 0x00920050 # atexit (hits=1)
 0x009255b0 # ProcessInfo::~ProcessInfo() (hits=12)
@@ -5990,6 +5990,7 @@
 0x0281bd60 # llvm::RegisterClassInfo::RegisterClassInfo() (hits=7)
 0x0281bdc0 # llvm::RegisterClassInfo::runOnMachineFunction(llvm::MachineFunction const&) (hits=1)
 0x0281c270 # llvm::RegisterClassInfo::setMinimumRegisterMode() (hits=3)
+0x0281c330 # llvm::RegisterClassInfo::setMaximumRegisterMode() (hits=2)
 0x0281c3d0 # llvm::RegisterClassInfo::increaseRegisterMode() (hits=1)
 0x0281c4a0 # llvm::RegisterClassInfo::compute(llvm::TargetRegisterClass const*) const (hits=2)
 0x0281c880 # llvm::RegisterClassInfo::computePSetLimit(unsigned int) const (hits=1)
