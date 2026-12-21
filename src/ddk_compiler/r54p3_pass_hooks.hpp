@@ -48,7 +48,13 @@ struct PassHookConfig {
     std::unordered_set<std::string> explicit_passes;
     bool enable_trace = false;
     bool trace_ra = false;          // --trace-ra: log RAGreedy::selectOrSplit / enqueueImpl decisions
+    bool trace_ra_verbose = false;  // --trace-ra=verbose: include segment ranges and split details
     std::string trace_ra_out;       // --trace-ra-out <path>: output file (default: stderr)
+    bool dump_vrm = false;          // --dump-vrm: dump VirtRegMap after RAGreedy (pre-VirtRegRewriter)
+    std::string dump_vrm_out;       // --dump-vrm-out <path>: output file (default: stderr)
+    bool trace_split = false;       // --trace-split: log split/evict detail in RAGreedy
+    bool trace_sched = false;       // --trace-sched: log PostGenericScheduler::pickNode decisions
+    std::string trace_sched_out;    // --trace-sched-out <path>: output file (default: stderr)
     FILE* out_stream = stdout;
 };
 

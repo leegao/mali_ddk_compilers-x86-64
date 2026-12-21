@@ -28,6 +28,7 @@ enum class HookKind : uint8_t {
     NewPmLoopPass = 6,
     RaEnqueue = 7,
     RaSelectOrSplit = 8,
+    PostRaPickNode = 9,
 };
 
 struct PassHookSlot {
@@ -48,8 +49,13 @@ struct PassHookState {
     int npm_step = 0;
     int mir_step = 0;
     uint32_t ra_step = 0;
+    uint32_t sched_step = 0;
     FILE* trace_ra_stream = nullptr;
     bool owns_trace_ra_stream = false;
+    FILE* dump_vrm_stream = nullptr;
+    bool owns_dump_vrm_stream = false;
+    FILE* trace_sched_stream = nullptr;
+    bool owns_trace_sched_stream = false;
     std::vector<PassHookSlot> slots;
 };
 

@@ -42,6 +42,205 @@ void trigger_stop_if_needed(PassHookState& st, const char* pass_name) {
     }
 }
 
+FILE* open_optional_stream(const std::string& path, const char* tag, bool& owns) {
+    owns = false;
+    if (path.empty()) return stderr;
+    FILE* fp = std::fopen(path.c_str(), "w");
+    if (fp) {
+        owns = true;
+        return fp;
+    }
+    std::fprintf(stderr, "[%s] warning: failed to open %s, falling back to stderr\n",
+                 tag, path.c_str());
+    return stderr;
+}
+
+void close_optional_stream(FILE*& fp, bool& owns) {
+    if (owns && fp) {
+        std::fflush(fp);
+        std::fclose(fp);
+    }
+    fp = nullptr;
+    owns = false;
+}
+
+const char* ra_stage_name(uint32_t stage) {
+    switch (stage) {
+        case 0: return "RS_New";
+        case 1: return "RS_Assign";
+        case 2: return "RS_Split";
+        case 3: return "RS_Split2";
+        case 4: return "RS_Spill";
+        case 5: return "RS_Done";
+        default: return "RS_?";
+    }
+}
+
+// Reads RAGreedy::ExtraInfo[vreg_idx].Stage (verified in google_r54p3 enqueueImpl 0x027fec20).
+int32_t read_ra_stage(const uint8_t* ra_base, uint32_t vreg_idx) {
+    if (!ra_base) return -1;
+    uint64_t ptr = 0;
+    uint32_t sz = 0;
+    std::memcpy(&ptr, ra_base + 0x478, sizeof(ptr));
+    std::memcpy(&sz, ra_base + 0x480, sizeof(sz));
+    if (ptr == 0 || vreg_idx >= sz) return -1;
+    uint32_t stage = 0;
+    std::memcpy(&stage, reinterpret_cast<const uint8_t*>(ptr) + static_cast<size_t>(vreg_idx) * 8, sizeof(stage));
+    return static_cast<int32_t>(stage);
+}
+
+// Computes SlotIndex raw integer from a tagged IndexListEntry* pointer (matches 0x0273c450).
+uint32_t decode_slot_index(uint64_t tagged_ptr) {
+    if (tagged_ptr == 0) return 0;
+    const uint8_t* base = reinterpret_cast<const uint8_t*>(tagged_ptr & ~7ULL);
+    uint32_t idx = 0;
+    std::memcpy(&idx, base + 24, sizeof(idx));
+    return idx | static_cast<uint32_t>((tagged_ptr >> 1) & 3ULL);
+}
+
+// Pure read-only LiveInterval::getSize() matching google_r54p3 0x0273c450.
+uint32_t compute_li_size(const uint8_t* li_ptr) {
+    if (!li_ptr) return 0;
+    uint64_t segs_ptr = 0;
+    uint32_t num_segs = 0;
+    std::memcpy(&segs_ptr, li_ptr + 0x0, sizeof(segs_ptr));
+    std::memcpy(&num_segs, li_ptr + 0x8, sizeof(num_segs));
+    if (segs_ptr == 0 || num_segs == 0 || num_segs > 65536U) return 0;
+    uint32_t total = 0;
+    const uint8_t* seg = reinterpret_cast<const uint8_t*>(segs_ptr);
+    for (uint32_t i = 0; i < num_segs; ++i, seg += 24) {
+        uint64_t start_p = 0, end_p = 0;
+        std::memcpy(&start_p, seg + 0, sizeof(start_p));
+        std::memcpy(&end_p, seg + 8, sizeof(end_p));
+        uint32_t s = decode_slot_index(start_p);
+        uint32_t e = decode_slot_index(end_p);
+        total += (e - s);
+    }
+    return total;
+}
+
+void print_li_segs(FILE* out, const uint8_t* li_ptr, uint32_t max_segs = 8) {
+    if (!out || !li_ptr) return;
+    uint64_t segs_ptr = 0;
+    uint32_t num_segs = 0;
+    std::memcpy(&segs_ptr, li_ptr + 0x0, sizeof(segs_ptr));
+    std::memcpy(&num_segs, li_ptr + 0x8, sizeof(num_segs));
+    std::fprintf(out, " segs(%u)=[", num_segs);
+    if (segs_ptr != 0 && num_segs > 0 && num_segs <= 65536U) {
+        const uint32_t limit = num_segs < max_segs ? num_segs : max_segs;
+        const uint8_t* seg = reinterpret_cast<const uint8_t*>(segs_ptr);
+        for (uint32_t i = 0; i < limit; ++i, seg += 24) {
+            uint64_t start_p = 0, end_p = 0;
+            std::memcpy(&start_p, seg + 0, sizeof(start_p));
+            std::memcpy(&end_p, seg + 8, sizeof(end_p));
+            if (i > 0) std::fprintf(out, ",");
+            std::fprintf(out, "%u..%u", decode_slot_index(start_p), decode_slot_index(end_p));
+        }
+        if (num_segs > max_segs) std::fprintf(out, ",...");
+    }
+    std::fprintf(out, "]");
+}
+
+// Reads MRI::getSimpleHint(raw_reg) matching google_r54p3 selectOrSplitImpl 0x02804f38..0x02804f68.
+uint32_t read_mri_simple_hint(const uint8_t* ra_base, uint32_t vreg_idx, uint32_t& out_hint_type) {
+    out_hint_type = 0;
+    if (!ra_base) return 0;
+    uint64_t mri_ptr = 0;
+    std::memcpy(&mri_ptr, ra_base + 0x110, sizeof(mri_ptr));
+    if (mri_ptr == 0) return 0;
+    const uint8_t* mri = reinterpret_cast<const uint8_t*>(mri_ptr);
+    uint32_t num_vregs = 0;
+    uint64_t hints_ptr = 0;
+    std::memcpy(&num_vregs, mri + 0x20, sizeof(num_vregs));
+    std::memcpy(&hints_ptr, mri + 0xD0, sizeof(hints_ptr));
+    if (hints_ptr == 0 || vreg_idx >= num_vregs) return 0;
+    const uint8_t* entry = reinterpret_cast<const uint8_t*>(hints_ptr) + static_cast<size_t>(vreg_idx) * 0x28;
+    uint32_t hint_type = 0, vec_sz = 0;
+    uint64_t vec_begin = 0;
+    std::memcpy(&hint_type, entry + 0x00, sizeof(hint_type));
+    std::memcpy(&vec_begin, entry + 0x08, sizeof(vec_begin));
+    std::memcpy(&vec_sz,    entry + 0x10, sizeof(vec_sz));
+    out_hint_type = hint_type;
+    if (hint_type == 0 && vec_sz > 0 && vec_begin != 0) {
+        uint32_t hint_reg = 0;
+        std::memcpy(&hint_reg, reinterpret_cast<const uint8_t*>(vec_begin), sizeof(hint_reg));
+        return hint_reg;
+    }
+    return 0;
+}
+
+void print_reg_token(FILE* out, uint32_t reg) {
+    if (reg == 0U) {
+        std::fprintf(out, "none");
+    } else if (reg & 0x80000000U) {
+        std::fprintf(out, "%%%u", reg & 0x7fffffffU);
+    } else {
+        std::fprintf(out, "phys=%u", reg);
+    }
+}
+
+// Scans RAGreedy::Queue (ra_base + 0x450) for the exact 32-bit prio pushed for ~raw_reg.
+bool find_enqueued_prio(const uint8_t* ra_base, uint32_t raw_reg, uint32_t& out_prio) {
+    out_prio = 0;
+    if (!ra_base) return false;
+    uint64_t begin_p = 0, end_p = 0;
+    std::memcpy(&begin_p, ra_base + 0x450, sizeof(begin_p));
+    std::memcpy(&end_p,   ra_base + 0x458, sizeof(end_p));
+    if (begin_p == 0 || end_p <= begin_p || ((end_p - begin_p) % 8) != 0) return false;
+    const size_t n = (end_p - begin_p) / 8;
+    if (n > 262144) return false;
+    const uint32_t key = ~raw_reg;
+    const uint64_t* elems = reinterpret_cast<const uint64_t*>(begin_p);
+    for (size_t i = n; i > 0; --i) {
+        uint64_t v = elems[i - 1];
+        if (static_cast<uint32_t>(v >> 32) == key) {
+            out_prio = static_cast<uint32_t>(v & 0xFFFFFFFFULL);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Dumps VirtRegMap (Virt2PhysMap) right after RAGreedy::runOnMachineFunction returns.
+// Verified offsets in google_r54p3:
+//   RAGreedy + 0x110 -> MRI, MRI + 0x20 -> NumVirtRegs
+//   RAGreedy + 0x118 -> VRM, VRM + 0x120 -> Virt2PhysMap data pointer
+void dump_vrm_state(FILE* out, const uint8_t* ra_this, const char* tag) {
+    if (!out || !ra_this) return;
+    uint64_t mri_ptr = 0, vrm_ptr = 0;
+    std::memcpy(&mri_ptr, ra_this + 0x110, sizeof(mri_ptr));
+    std::memcpy(&vrm_ptr, ra_this + 0x118, sizeof(vrm_ptr));
+    if (mri_ptr == 0 || vrm_ptr == 0) {
+        std::fprintf(out, "[OracleVRM] %s: null MRI/VRM (mri=%p vrm=%p)\n",
+                     tag, reinterpret_cast<void*>(mri_ptr), reinterpret_cast<void*>(vrm_ptr));
+        std::fflush(out);
+        return;
+    }
+    uint32_t num_vregs = 0;
+    uint64_t v2p_ptr = 0;
+    std::memcpy(&num_vregs, reinterpret_cast<const uint8_t*>(mri_ptr) + 0x20, sizeof(num_vregs));
+    std::memcpy(&v2p_ptr,   reinterpret_cast<const uint8_t*>(vrm_ptr) + 0x120, sizeof(v2p_ptr));
+    if (v2p_ptr == 0 || num_vregs > 262144U) {
+        std::fprintf(out, "[OracleVRM] %s: invalid Virt2PhysMap (v2p=%p num_vregs=%u)\n",
+                     tag, reinterpret_cast<void*>(v2p_ptr), num_vregs);
+        std::fflush(out);
+        return;
+    }
+    const uint32_t* v2p = reinterpret_cast<const uint32_t*>(v2p_ptr);
+    uint32_t mapped = 0;
+    std::fprintf(out, "=== [OracleVRM: %s] num_vregs=%u ===\n", tag, num_vregs);
+    for (uint32_t i = 0; i < num_vregs; ++i) {
+        uint32_t phys = v2p[i];
+        if (phys != 0U) {
+            std::fprintf(out, "  %%%u -> phys=%u\n", i, phys);
+            ++mapped;
+        }
+    }
+    std::fprintf(out, "=== [OracleVRM: %s] mapped=%u unmapped=%u total=%u ===\n",
+                 tag, mapped, num_vregs - mapped, num_vregs);
+    std::fflush(out);
+}
+
 
 } // namespace
 
@@ -171,14 +370,14 @@ bool install_pass_hooks(const PassHookConfig& cfg, uint8_t* guest_image_base) {
     st.npm_step = 0;
     st.mir_step = 0;
     st.ra_step = 0;
-    if (st.owns_trace_ra_stream && st.trace_ra_stream) {
-        std::fclose(st.trace_ra_stream);
-    }
-    st.trace_ra_stream = nullptr;
-    st.owns_trace_ra_stream = false;
+    st.sched_step = 0;
+    close_optional_stream(st.trace_ra_stream, st.owns_trace_ra_stream);
+    close_optional_stream(st.dump_vrm_stream, st.owns_dump_vrm_stream);
+    close_optional_stream(st.trace_sched_stream, st.owns_trace_sched_stream);
 
     const bool need_hooks =
-        cfg.enable_trace || cfg.trace_ra ||
+        cfg.enable_trace || cfg.trace_ra || cfg.trace_ra_verbose ||
+        cfg.dump_vrm || cfg.trace_split || cfg.trace_sched ||
         cfg.emit_mode == "lir" || cfg.emit_mode == "lir-full" || cfg.emit_mode == "ll" || cfg.emit_mode == "llvm-ir" ||
         cfg.emit_mode == "isa-ir" || cfg.emit_mode == "bisect" || cfg.emit_mode == "all" ||
         !cfg.stop_at_pass.empty() || !cfg.disabled_passes.empty() || cfg.has_explicit_pass_list;
@@ -190,30 +389,39 @@ bool install_pass_hooks(const PassHookConfig& cfg, uint8_t* guest_image_base) {
 
     init_default_slots(st.slots);
 
+    const auto& prof = mali_bionic::oracle::get_ddk_profile();
+    const bool is_google_r54p3 = (prof.ddk_tag && std::strcmp(prof.ddk_tag, "google_r54p3") == 0);
+
     // Optional RAGreedy decision tracing (google_r54p3 RegAllocBase secondary vtable slots).
     // Verified RVAs in ddk/libGLES_mali.so:
     //   0x02f8d7c8 -> enqueueImpl thunk (0x027ff0d0: x0=RegAllocBase*, x1=LiveInterval*)
-    //   0x02f8d7d8 -> selectOrSplit thunk (0x02806a80: x0=RegAllocBase*, x1=LiveInterval*, x2=SmallVectorImpl&lt;Register&gt;*)
-    if (cfg.trace_ra) {
-        const auto& prof = mali_bionic::oracle::get_ddk_profile();
-        if (prof.ddk_tag && std::strcmp(prof.ddk_tag, "google_r54p3") == 0) {
-            if (!cfg.trace_ra_out.empty()) {
-                FILE* fp = std::fopen(cfg.trace_ra_out.c_str(), "w");
-                if (fp) {
-                    st.trace_ra_stream = fp;
-                    st.owns_trace_ra_stream = true;
-                } else {
-                    std::fprintf(stderr, "[OracleRA] warning: failed to open %s, falling back to stderr\n",
-                                 cfg.trace_ra_out.c_str());
-                    st.trace_ra_stream = stderr;
-                }
-            } else {
-                st.trace_ra_stream = stderr;
-            }
+    //   0x02f8d7d8 -> selectOrSplit thunk (0x02806a80: x0=RegAllocBase*, x1=LiveInterval*, x2=SmallVectorImpl<Register>*)
+    if (cfg.trace_ra || cfg.trace_ra_verbose || cfg.trace_split) {
+        if (is_google_r54p3) {
+            st.trace_ra_stream = open_optional_stream(cfg.trace_ra_out, "OracleRA", st.owns_trace_ra_stream);
             st.slots.push_back({"RAGreedy::enqueueImpl",   HookKind::RaEnqueue,       0x02f8d7c8ULL, 0, 0, false});
             st.slots.push_back({"RAGreedy::selectOrSplit", HookKind::RaSelectOrSplit, 0x02f8d7d8ULL, 0, 0, false});
         } else {
             std::fprintf(stderr, "[OracleRA] warning: --trace-ra vtable RVAs are only verified for google_r54p3 (got %s)\n",
+                         prof.ddk_tag ? prof.ddk_tag : "<null>");
+        }
+    }
+    if (cfg.dump_vrm) {
+        if (is_google_r54p3) {
+            st.dump_vrm_stream = open_optional_stream(cfg.dump_vrm_out, "OracleVRM", st.owns_dump_vrm_stream);
+        } else {
+            std::fprintf(stderr, "[OracleVRM] warning: --dump-vrm offsets are only verified for google_r54p3 (got %s)\n",
+                         prof.ddk_tag ? prof.ddk_tag : "<null>");
+        }
+    }
+    // Optional PostMachineScheduler tracing (google_r54p3 PostGenericScheduler::pickNode vtable slot).
+    // Verified RVA in ddk/libGLES_mali.so: 0x02f8c570 -> 0x027cfc90 (x0=this, x1=bool* IsTopNode) -> SUnit*.
+    if (cfg.trace_sched) {
+        if (is_google_r54p3) {
+            st.trace_sched_stream = open_optional_stream(cfg.trace_sched_out, "OracleSched", st.owns_trace_sched_stream);
+            st.slots.push_back({"PostGenericScheduler::pickNode", HookKind::PostRaPickNode, 0x02f8c570ULL, 0, 0, false});
+        } else {
+            std::fprintf(stderr, "[OracleSched] warning: --trace-sched vtable RVA is only verified for google_r54p3 (got %s)\n",
                          prof.ddk_tag ? prof.ddk_tag : "<null>");
         }
     }
@@ -242,12 +450,9 @@ void uninstall_pass_hooks(uint8_t* guest_image_base) {
             slot.patched = false;
         }
     }
-    if (st.owns_trace_ra_stream && st.trace_ra_stream) {
-        std::fflush(st.trace_ra_stream);
-        std::fclose(st.trace_ra_stream);
-    }
-    st.trace_ra_stream = nullptr;
-    st.owns_trace_ra_stream = false;
+    close_optional_stream(st.trace_ra_stream, st.owns_trace_ra_stream);
+    close_optional_stream(st.dump_vrm_stream, st.owns_dump_vrm_stream);
+    close_optional_stream(st.trace_sched_stream, st.owns_trace_sched_stream);
     st.active = false;
 }
 
@@ -485,8 +690,13 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
             mali_bionic::trace::TraceRecorder::instance().on_pass_begin(
                 static_cast<uint32_t>(idx), mali_bionic::trace::CompilerLayer::ValhallMir, 0, 0, false);
         }
+        const uint8_t* saved_pass_this = reinterpret_cast<const uint8_t*>(cpu->x[0]);
         aot_indirect_dispatch(cpu, slot.orig_va);
         uint64_t changed = cpu->x[0] & 1ULL;
+        if (st.cfg.dump_vrm && std::strcmp(slot.name, "RAGreedy") == 0) {
+            FILE* vrm_out = st.dump_vrm_stream ? st.dump_vrm_stream : stderr;
+            dump_vrm_state(vrm_out, saved_pass_this, "post-RAGreedy");
+        }
         const bool force_stop = pass_matches_stop(st.cfg, slot.name);
         uint32_t mir_bbs = 0, mir_insts = 0;
         if (want_mir || force_stop) {
@@ -520,28 +730,57 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
 
     if (slot.kind == HookKind::RaEnqueue) {
         // RegAllocBase subobject vtable thunk: x0 = RAGreedy* + 0x100, x1 = LiveInterval*
-        const uint8_t* ra_base = reinterpret_cast<const uint8_t*>(cpu->x[0] - 0x100ULL);
+        const bool has_ra_base = (cpu->x[0] >= 0x100ULL);
+        const uint8_t* ra_base = has_ra_base ? reinterpret_cast<const uint8_t*>(cpu->x[0] - 0x100ULL) : nullptr;
         const uint8_t* li_ptr = reinterpret_cast<const uint8_t*>(cpu->x[1]);
-        FILE* ra_out = st.trace_ra_stream ? st.trace_ra_stream : stderr;
-        if (li_ptr && ra_out) {
-            uint32_t raw_reg = 0;
-            float weight = 0.0f;
-            int32_t mode = -1;
+        uint32_t raw_reg = 0;
+        float weight = 0.0f;
+        int32_t mode = -1;
+        int32_t stage_before = -1;
+        uint32_t li_size = 0;
+        uint32_t hint_type = 0;
+        uint32_t hint_reg = 0;
+        if (li_ptr) {
             std::memcpy(&raw_reg, li_ptr + 0x70, sizeof(raw_reg));
             std::memcpy(&weight, li_ptr + 0x74, sizeof(weight));
-            if (cpu->x[0] >= 0x100ULL) {
-                std::memcpy(&mode, ra_base + 0x1c8, sizeof(mode));
-            }
+            li_size = compute_li_size(li_ptr);
+        }
+        if (has_ra_base) {
+            std::memcpy(&mode, ra_base + 0x1c8, sizeof(mode));
             if (raw_reg & 0x80000000U) {
-                std::fprintf(ra_out, "[OracleRA] #%04u enqueue %%%u w=%.6g mode=%d\n",
-                             ++st.ra_step, raw_reg & 0x7fffffffU, static_cast<double>(weight), mode);
-            } else {
-                std::fprintf(ra_out, "[OracleRA] #%04u enqueue phys=%u w=%.6g mode=%d\n",
-                             ++st.ra_step, raw_reg, static_cast<double>(weight), mode);
+                uint32_t vidx = raw_reg & 0x7fffffffU;
+                stage_before = read_ra_stage(ra_base, vidx);
+                hint_reg = read_mri_simple_hint(ra_base, vidx, hint_type);
             }
-            std::fflush(ra_out);
         }
         aot_indirect_dispatch(cpu, slot.orig_va);
+        FILE* ra_out = st.trace_ra_stream ? st.trace_ra_stream : stderr;
+        if (li_ptr && ra_out) {
+            uint32_t prio = 0;
+            bool has_prio = has_ra_base && find_enqueued_prio(ra_base, raw_reg, prio);
+            int32_t stage_after = (has_ra_base && (raw_reg & 0x80000000U))
+                ? read_ra_stage(ra_base, raw_reg & 0x7fffffffU) : -1;
+            std::fprintf(ra_out, "[OracleRA] #%04u enqueue ", ++st.ra_step);
+            print_reg_token(ra_out, raw_reg);
+            std::fprintf(ra_out, " stage=%s", stage_before >= 0 ? ra_stage_name(static_cast<uint32_t>(stage_before)) : "?");
+            if (stage_after >= 0 && stage_after != stage_before) {
+                std::fprintf(ra_out, "->%s", ra_stage_name(static_cast<uint32_t>(stage_after)));
+            }
+            if (has_prio) {
+                std::fprintf(ra_out, " prio=0x%08x", prio);
+            } else {
+                std::fprintf(ra_out, " prio=?");
+            }
+            std::fprintf(ra_out, " size=%u w=%.6g hint=", li_size, static_cast<double>(weight));
+            print_reg_token(ra_out, hint_reg);
+            if (hint_type != 0) std::fprintf(ra_out, "(ht=%u)", hint_type);
+            std::fprintf(ra_out, " mode=%d", mode);
+            if (st.cfg.trace_ra_verbose || st.cfg.trace_split) {
+                print_li_segs(ra_out, li_ptr);
+            }
+            std::fprintf(ra_out, "\n");
+            std::fflush(ra_out);
+        }
         return true;
     }
 
@@ -554,30 +793,45 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
         uint32_t raw_reg = 0;
         float weight = 0.0f;
         int32_t mode_before = -1;
+        int32_t stage_before = -1;
+        uint32_t li_size = 0;
+        uint32_t hint_type = 0;
+        uint32_t hint_reg = 0;
         if (li_ptr) {
             std::memcpy(&raw_reg, li_ptr + 0x70, sizeof(raw_reg));
             std::memcpy(&weight, li_ptr + 0x74, sizeof(weight));
+            li_size = compute_li_size(li_ptr);
         }
         if (has_ra_base) {
             std::memcpy(&mode_before, ra_base + 0x1c8, sizeof(mode_before));
+            if (raw_reg & 0x80000000U) {
+                uint32_t vidx = raw_reg & 0x7fffffffU;
+                stage_before = read_ra_stage(ra_base, vidx);
+                hint_reg = read_mri_simple_hint(ra_base, vidx, hint_type);
+            }
         }
         aot_indirect_dispatch(cpu, slot.orig_va);
         const uint32_t phys_reg = static_cast<uint32_t>(cpu->x[0]);
         int32_t mode_after = -1;
+        int32_t stage_after = -1;
         if (has_ra_base) {
             std::memcpy(&mode_after, ra_base + 0x1c8, sizeof(mode_after));
+            if (raw_reg & 0x80000000U) {
+                stage_after = read_ra_stage(ra_base, raw_reg & 0x7fffffffU);
+            }
         }
         FILE* ra_out = st.trace_ra_stream ? st.trace_ra_stream : stderr;
         if (ra_out) {
-            if (raw_reg & 0x80000000U) {
-                std::fprintf(ra_out, "[OracleRA] #%04u select %%%u w=%.6g mode=%d->%d -> ",
-                             ++st.ra_step, raw_reg & 0x7fffffffU, static_cast<double>(weight),
-                             mode_before, mode_after);
-            } else {
-                std::fprintf(ra_out, "[OracleRA] #%04u select phys=%u w=%.6g mode=%d->%d -> ",
-                             ++st.ra_step, raw_reg, static_cast<double>(weight),
-                             mode_before, mode_after);
+            std::fprintf(ra_out, "[OracleRA] #%04u select ", ++st.ra_step);
+            print_reg_token(ra_out, raw_reg);
+            std::fprintf(ra_out, " stage=%s", stage_before >= 0 ? ra_stage_name(static_cast<uint32_t>(stage_before)) : "?");
+            if (stage_after >= 0 && stage_after != stage_before) {
+                std::fprintf(ra_out, "->%s", ra_stage_name(static_cast<uint32_t>(stage_after)));
             }
+            std::fprintf(ra_out, " size=%u w=%.6g hint=", li_size, static_cast<double>(weight));
+            print_reg_token(ra_out, hint_reg);
+            if (hint_type != 0) std::fprintf(ra_out, "(ht=%u)", hint_type);
+            std::fprintf(ra_out, " mode=%d->%d -> ", mode_before, mode_after);
             if (phys_reg == 0xFFFFFFFFU) {
                 std::fprintf(ra_out, "UNALLOCATABLE");
             } else if (phys_reg == 0U) {
@@ -585,7 +839,9 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
             } else {
                 std::fprintf(ra_out, "phys=%u", phys_reg);
             }
-            std::fprintf(ra_out, " new=[");
+            uint32_t empty_slots = 0;
+            const char* list_label = (phys_reg != 0U && phys_reg != 0xFFFFFFFFU) ? "evicted" : "split_children";
+            std::fprintf(ra_out, " %s=[", list_label);
             if (new_vregs_ptr) {
                 uint64_t begin_x = 0;
                 uint32_t sz = 0;
@@ -593,18 +849,72 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
                 std::memcpy(&sz, new_vregs_ptr + 0x8, sizeof(sz));
                 if (begin_x != 0 && sz <= 4096U) {
                     const uint32_t* elems = reinterpret_cast<const uint32_t*>(begin_x);
+                    bool first = true;
                     for (uint32_t k = 0; k < sz; ++k) {
-                        if (k > 0) std::fprintf(ra_out, ",");
-                        if (elems[k] & 0x80000000U) {
-                            std::fprintf(ra_out, "%%%u", elems[k] & 0x7fffffffU);
-                        } else {
-                            std::fprintf(ra_out, "phys=%u", elems[k]);
+                        if (elems[k] == 0U) {
+                            ++empty_slots;
+                            continue;
                         }
+                        if (!first) std::fprintf(ra_out, ",");
+                        first = false;
+                        print_reg_token(ra_out, elems[k]);
                     }
                 }
             }
-            std::fprintf(ra_out, "]\n");
+            std::fprintf(ra_out, "]");
+            if (empty_slots > 0) {
+                std::fprintf(ra_out, " empty=%u", empty_slots);
+            }
+            if ((st.cfg.trace_ra_verbose || st.cfg.trace_split) && li_ptr) {
+                print_li_segs(ra_out, li_ptr);
+            }
+            std::fprintf(ra_out, "\n");
             std::fflush(ra_out);
+        }
+        return true;
+    }
+
+    if (slot.kind == HookKind::PostRaPickNode) {
+        // PostGenericScheduler::pickNode(bool& IsTopNode): x0 = strat*, x1 = bool* IsTopNode -> SUnit*
+        const uint8_t* strat = reinterpret_cast<const uint8_t*>(cpu->x[0]);
+        const uint8_t* is_top_ptr = reinterpret_cast<const uint8_t*>(cpu->x[1]);
+        uint32_t curr_cycle = 0, avail_n = 0, pend_n = 0;
+        if (strat) {
+            std::memcpy(&curr_cycle, strat + 0x11C, sizeof(curr_cycle));
+            uint64_t ab = 0, ae = 0, pb = 0, pe = 0;
+            std::memcpy(&ab, strat + 0xC0, sizeof(ab));
+            std::memcpy(&ae, strat + 0xC8, sizeof(ae));
+            std::memcpy(&pb, strat + 0xF8, sizeof(pb));
+            std::memcpy(&pe, strat + 0x100, sizeof(pe));
+            if (ae >= ab && ((ae - ab) % 8) == 0 && (ae - ab) < (1ULL << 20)) {
+                avail_n = static_cast<uint32_t>((ae - ab) / 8);
+            }
+            if (pe >= pb && ((pe - pb) % 8) == 0 && (pe - pb) < (1ULL << 20)) {
+                pend_n = static_cast<uint32_t>((pe - pb) / 8);
+            }
+        }
+        aot_indirect_dispatch(cpu, slot.orig_va);
+        const uint8_t* su = reinterpret_cast<const uint8_t*>(cpu->x[0]);
+        FILE* sched_out = st.trace_sched_stream ? st.trace_sched_stream : stderr;
+        if (sched_out) {
+            const uint8_t is_top = is_top_ptr ? *is_top_ptr : 0;
+            if (!su) {
+                std::fprintf(sched_out, "[OracleSched] #%04u pick SU=null side=%s cycle=%u avail=%u pend=%u\n",
+                             ++st.sched_step, is_top ? "Top" : "Bot", curr_cycle, avail_n, pend_n);
+            } else {
+                uint64_t mi_ptr = 0;
+                uint32_t ready_cycle = 0;
+                uint16_t opcode = 0;
+                std::memcpy(&mi_ptr, su + 0x18, sizeof(mi_ptr));
+                std::memcpy(&ready_cycle, su + 0x110, sizeof(ready_cycle));
+                if (mi_ptr != 0) {
+                    std::memcpy(&opcode, reinterpret_cast<const uint8_t*>(mi_ptr) + 2, sizeof(opcode));
+                }
+                std::fprintf(sched_out, "[OracleSched] #%04u pick SU=%p op=%u side=%s cycle=%u ready=%u avail=%u pend=%u\n",
+                             ++st.sched_step, static_cast<const void*>(su), opcode,
+                             is_top ? "Top" : "Bot", curr_cycle, ready_cycle, avail_n, pend_n);
+            }
+            std::fflush(sched_out);
         }
         return true;
     }

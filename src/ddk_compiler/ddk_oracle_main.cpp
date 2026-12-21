@@ -266,7 +266,13 @@ void print_usage(const char* argv0, const mali_bionic::oracle::OracleArchHooks& 
         << "  --dot-max-nodes <N>       Max vertices in View 4 DOT graph (default: 150)\n"
         << "  --dot-merge-passes        Merge vertices by fn RVA across passes in View 4\n"
         << "  --trace-ra                Log Oracle RAGreedy enqueueImpl/selectOrSplit decisions (google_r54p3)\n"
-        << "  --trace-ra-out <path>     Write --trace-ra log to <path> instead of stderr\n";
+        << "  --trace-ra=verbose        Same as --trace-ra with segment ranges and split details\n"
+        << "  --trace-ra-out <path>     Write --trace-ra log to <path> instead of stderr\n"
+        << "  --dump-vrm                Dump VirtRegMap (%vreg -> phys) after RAGreedy (google_r54p3)\n"
+        << "  --dump-vrm-out <path>     Write --dump-vrm output to <path> instead of stderr\n"
+        << "  --trace-split             Log RAGreedy split/evict details (implies --trace-ra=verbose)\n"
+        << "  --trace-sched             Log PostMachineScheduler pickNode decisions (google_r54p3)\n"
+        << "  --trace-sched-out <path>  Write --trace-sched log to <path> instead of stderr\n";
 }
 
 } // namespace
@@ -362,9 +368,26 @@ int run_ddk_oracle_main(int argc, char** argv, const OracleArchHooks& hooks) {
             trace_cfg.dot_merge_passes = true;
         } else if (a == "--trace-ra") {
             hook_cfg.trace_ra = true;
+        } else if (a == "--trace-ra=verbose") {
+            hook_cfg.trace_ra = true;
+            hook_cfg.trace_ra_verbose = true;
         } else if (a == "--trace-ra-out" && i + 1 < argc) {
             hook_cfg.trace_ra = true;
             hook_cfg.trace_ra_out = argv[++i];
+        } else if (a == "--dump-vrm") {
+            hook_cfg.dump_vrm = true;
+        } else if (a == "--dump-vrm-out" && i + 1 < argc) {
+            hook_cfg.dump_vrm = true;
+            hook_cfg.dump_vrm_out = argv[++i];
+        } else if (a == "--trace-split") {
+            hook_cfg.trace_split = true;
+            hook_cfg.trace_ra = true;
+            hook_cfg.trace_ra_verbose = true;
+        } else if (a == "--trace-sched") {
+            hook_cfg.trace_sched = true;
+        } else if (a == "--trace-sched-out" && i + 1 < argc) {
+            hook_cfg.trace_sched = true;
+            hook_cfg.trace_sched_out = argv[++i];
         } else if (spirv_path.empty() && !a.empty() && a[0] != '-') {
             spirv_path = a;
         }
