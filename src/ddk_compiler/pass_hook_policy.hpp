@@ -26,6 +26,8 @@ enum class HookKind : uint8_t {
     MachineFuncPass = 4,
     LegacyPass = 5,
     NewPmLoopPass = 6,
+    RaEnqueue = 7,
+    RaSelectOrSplit = 8,
 };
 
 struct PassHookSlot {
@@ -45,6 +47,9 @@ struct PassHookState {
     int lir_step = 0;
     int npm_step = 0;
     int mir_step = 0;
+    uint32_t ra_step = 0;
+    FILE* trace_ra_stream = nullptr;
+    bool owns_trace_ra_stream = false;
     std::vector<PassHookSlot> slots;
 };
 

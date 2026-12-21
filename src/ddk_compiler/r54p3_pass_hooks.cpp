@@ -1,5 +1,6 @@
 #include "r54p3_pass_hooks.hpp"
 #include "pass_hook_policy.hpp"
+#include "ddk_profile.hpp"
 #include "lir_guest_inspector.hpp"
 #include "compiler_runtime_state.hpp"
 #include "mali_aot_runtime.hpp"
@@ -169,9 +170,15 @@ bool install_pass_hooks(const PassHookConfig& cfg, uint8_t* guest_image_base) {
     st.lir_step = 0;
     st.npm_step = 0;
     st.mir_step = 0;
+    st.ra_step = 0;
+    if (st.owns_trace_ra_stream && st.trace_ra_stream) {
+        std::fclose(st.trace_ra_stream);
+    }
+    st.trace_ra_stream = nullptr;
+    st.owns_trace_ra_stream = false;
 
     const bool need_hooks =
-        cfg.enable_trace ||
+        cfg.enable_trace || cfg.trace_ra ||
         cfg.emit_mode == "lir" || cfg.emit_mode == "lir-full" || cfg.emit_mode == "ll" || cfg.emit_mode == "llvm-ir" ||
         cfg.emit_mode == "isa-ir" || cfg.emit_mode == "bisect" || cfg.emit_mode == "all" ||
         !cfg.stop_at_pass.empty() || !cfg.disabled_passes.empty() || cfg.has_explicit_pass_list;
@@ -182,6 +189,34 @@ bool install_pass_hooks(const PassHookConfig& cfg, uint8_t* guest_image_base) {
     }
 
     init_default_slots(st.slots);
+
+    // Optional RAGreedy decision tracing (google_r54p3 RegAllocBase secondary vtable slots).
+    // Verified RVAs in ddk/libGLES_mali.so:
+    //   0x02f8d7c8 -> enqueueImpl thunk (0x027ff0d0: x0=RegAllocBase*, x1=LiveInterval*)
+    //   0x02f8d7d8 -> selectOrSplit thunk (0x02806a80: x0=RegAllocBase*, x1=LiveInterval*, x2=SmallVectorImpl&lt;Register&gt;*)
+    if (cfg.trace_ra) {
+        const auto& prof = mali_bionic::oracle::get_ddk_profile();
+        if (prof.ddk_tag && std::strcmp(prof.ddk_tag, "google_r54p3") == 0) {
+            if (!cfg.trace_ra_out.empty()) {
+                FILE* fp = std::fopen(cfg.trace_ra_out.c_str(), "w");
+                if (fp) {
+                    st.trace_ra_stream = fp;
+                    st.owns_trace_ra_stream = true;
+                } else {
+                    std::fprintf(stderr, "[OracleRA] warning: failed to open %s, falling back to stderr\n",
+                                 cfg.trace_ra_out.c_str());
+                    st.trace_ra_stream = stderr;
+                }
+            } else {
+                st.trace_ra_stream = stderr;
+            }
+            st.slots.push_back({"RAGreedy::enqueueImpl",   HookKind::RaEnqueue,       0x02f8d7c8ULL, 0, 0, false});
+            st.slots.push_back({"RAGreedy::selectOrSplit", HookKind::RaSelectOrSplit, 0x02f8d7d8ULL, 0, 0, false});
+        } else {
+            std::fprintf(stderr, "[OracleRA] warning: --trace-ra vtable RVAs are only verified for google_r54p3 (got %s)\n",
+                         prof.ddk_tag ? prof.ddk_tag : "<null>");
+        }
+    }
     for (size_t i = 0; i < st.slots.size(); ++i) {
         auto& slot = st.slots[i];
         uint64_t* guest_slot = reinterpret_cast<uint64_t*>(guest_image_base + slot.patch_rva);
@@ -207,6 +242,12 @@ void uninstall_pass_hooks(uint8_t* guest_image_base) {
             slot.patched = false;
         }
     }
+    if (st.owns_trace_ra_stream && st.trace_ra_stream) {
+        std::fflush(st.trace_ra_stream);
+        std::fclose(st.trace_ra_stream);
+    }
+    st.trace_ra_stream = nullptr;
+    st.owns_trace_ra_stream = false;
     st.active = false;
 }
 
@@ -473,6 +514,97 @@ extern "C" bool r54p3_try_dispatch_pass_hook(AOTCPUState* cpu, uint64_t target_v
         }
         if (force_stop) {
             trigger_stop_if_needed(st, slot.name);
+        }
+        return true;
+    }
+
+    if (slot.kind == HookKind::RaEnqueue) {
+        // RegAllocBase subobject vtable thunk: x0 = RAGreedy* + 0x100, x1 = LiveInterval*
+        const uint8_t* ra_base = reinterpret_cast<const uint8_t*>(cpu->x[0] - 0x100ULL);
+        const uint8_t* li_ptr = reinterpret_cast<const uint8_t*>(cpu->x[1]);
+        FILE* ra_out = st.trace_ra_stream ? st.trace_ra_stream : stderr;
+        if (li_ptr && ra_out) {
+            uint32_t raw_reg = 0;
+            float weight = 0.0f;
+            int32_t mode = -1;
+            std::memcpy(&raw_reg, li_ptr + 0x70, sizeof(raw_reg));
+            std::memcpy(&weight, li_ptr + 0x74, sizeof(weight));
+            if (cpu->x[0] >= 0x100ULL) {
+                std::memcpy(&mode, ra_base + 0x1c8, sizeof(mode));
+            }
+            if (raw_reg & 0x80000000U) {
+                std::fprintf(ra_out, "[OracleRA] #%04u enqueue %%%u w=%.6g mode=%d\n",
+                             ++st.ra_step, raw_reg & 0x7fffffffU, static_cast<double>(weight), mode);
+            } else {
+                std::fprintf(ra_out, "[OracleRA] #%04u enqueue phys=%u w=%.6g mode=%d\n",
+                             ++st.ra_step, raw_reg, static_cast<double>(weight), mode);
+            }
+            std::fflush(ra_out);
+        }
+        aot_indirect_dispatch(cpu, slot.orig_va);
+        return true;
+    }
+
+    if (slot.kind == HookKind::RaSelectOrSplit) {
+        // RegAllocBase subobject vtable thunk: x0 = RAGreedy* + 0x100, x1 = LiveInterval*, x2 = SmallVectorImpl<Register>*
+        const bool has_ra_base = (cpu->x[0] >= 0x100ULL);
+        const uint8_t* ra_base = has_ra_base ? reinterpret_cast<const uint8_t*>(cpu->x[0] - 0x100ULL) : nullptr;
+        const uint8_t* li_ptr = reinterpret_cast<const uint8_t*>(cpu->x[1]);
+        const uint8_t* new_vregs_ptr = reinterpret_cast<const uint8_t*>(cpu->x[2]);
+        uint32_t raw_reg = 0;
+        float weight = 0.0f;
+        int32_t mode_before = -1;
+        if (li_ptr) {
+            std::memcpy(&raw_reg, li_ptr + 0x70, sizeof(raw_reg));
+            std::memcpy(&weight, li_ptr + 0x74, sizeof(weight));
+        }
+        if (has_ra_base) {
+            std::memcpy(&mode_before, ra_base + 0x1c8, sizeof(mode_before));
+        }
+        aot_indirect_dispatch(cpu, slot.orig_va);
+        const uint32_t phys_reg = static_cast<uint32_t>(cpu->x[0]);
+        int32_t mode_after = -1;
+        if (has_ra_base) {
+            std::memcpy(&mode_after, ra_base + 0x1c8, sizeof(mode_after));
+        }
+        FILE* ra_out = st.trace_ra_stream ? st.trace_ra_stream : stderr;
+        if (ra_out) {
+            if (raw_reg & 0x80000000U) {
+                std::fprintf(ra_out, "[OracleRA] #%04u select %%%u w=%.6g mode=%d->%d -> ",
+                             ++st.ra_step, raw_reg & 0x7fffffffU, static_cast<double>(weight),
+                             mode_before, mode_after);
+            } else {
+                std::fprintf(ra_out, "[OracleRA] #%04u select phys=%u w=%.6g mode=%d->%d -> ",
+                             ++st.ra_step, raw_reg, static_cast<double>(weight),
+                             mode_before, mode_after);
+            }
+            if (phys_reg == 0xFFFFFFFFU) {
+                std::fprintf(ra_out, "UNALLOCATABLE");
+            } else if (phys_reg == 0U) {
+                std::fprintf(ra_out, "DEFER/SPLIT");
+            } else {
+                std::fprintf(ra_out, "phys=%u", phys_reg);
+            }
+            std::fprintf(ra_out, " new=[");
+            if (new_vregs_ptr) {
+                uint64_t begin_x = 0;
+                uint32_t sz = 0;
+                std::memcpy(&begin_x, new_vregs_ptr + 0x0, sizeof(begin_x));
+                std::memcpy(&sz, new_vregs_ptr + 0x8, sizeof(sz));
+                if (begin_x != 0 && sz <= 4096U) {
+                    const uint32_t* elems = reinterpret_cast<const uint32_t*>(begin_x);
+                    for (uint32_t k = 0; k < sz; ++k) {
+                        if (k > 0) std::fprintf(ra_out, ",");
+                        if (elems[k] & 0x80000000U) {
+                            std::fprintf(ra_out, "%%%u", elems[k] & 0x7fffffffU);
+                        } else {
+                            std::fprintf(ra_out, "phys=%u", elems[k]);
+                        }
+                    }
+                }
+            }
+            std::fprintf(ra_out, "]\n");
+            std::fflush(ra_out);
         }
         return true;
     }

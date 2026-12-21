@@ -264,7 +264,9 @@ void print_usage(const char* argv0, const mali_bionic::oracle::OracleArchHooks& 
         << "  --trace-max-events <N>    Max recorded events cap (default: 2000000)\n"
         << "  --trace-include-regex <r> Promote matching Tier-3 symbols to Tier 1\n"
         << "  --dot-max-nodes <N>       Max vertices in View 4 DOT graph (default: 150)\n"
-        << "  --dot-merge-passes        Merge vertices by fn RVA across passes in View 4\n";
+        << "  --dot-merge-passes        Merge vertices by fn RVA across passes in View 4\n"
+        << "  --trace-ra                Log Oracle RAGreedy enqueueImpl/selectOrSplit decisions (google_r54p3)\n"
+        << "  --trace-ra-out <path>     Write --trace-ra log to <path> instead of stderr\n";
 }
 
 } // namespace
@@ -358,6 +360,11 @@ int run_ddk_oracle_main(int argc, char** argv, const OracleArchHooks& hooks) {
             trace_cfg.dot_max_nodes = static_cast<size_t>(std::strtoull(argv[++i], nullptr, 10));
         } else if (a == "--dot-merge-passes") {
             trace_cfg.dot_merge_passes = true;
+        } else if (a == "--trace-ra") {
+            hook_cfg.trace_ra = true;
+        } else if (a == "--trace-ra-out" && i + 1 < argc) {
+            hook_cfg.trace_ra = true;
+            hook_cfg.trace_ra_out = argv[++i];
         } else if (spirv_path.empty() && !a.empty() && a[0] != '-') {
             spirv_path = a;
         }

@@ -47,6 +47,8 @@ struct PassHookConfig {
     bool has_explicit_pass_list = false;
     std::unordered_set<std::string> explicit_passes;
     bool enable_trace = false;
+    bool trace_ra = false;          // --trace-ra: log RAGreedy::selectOrSplit / enqueueImpl decisions
+    std::string trace_ra_out;       // --trace-ra-out <path>: output file (default: stderr)
     FILE* out_stream = stdout;
 };
 
