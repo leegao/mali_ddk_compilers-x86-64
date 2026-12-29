@@ -1127,6 +1127,258 @@ void stub_sincosf(AOTCPUState *cpu) {
     if (s && c) ::sincosf(x, s, c);
 }
 
+void stub_sincos(AOTCPUState *cpu) {
+    double x = 0.0;
+    std::memcpy(&x, &cpu->v[0], 8);
+    double *s = reinterpret_cast<double *>(cpu->x[0]);
+    double *c = reinterpret_cast<double *>(cpu->x[1]);
+    if (s && c) ::sincos(x, s, c);
+}
+
+template <float (*Fn)(float)>
+void stub_libm_f1(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    float r = Fn(a0);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+template <float (*Fn)(float, float)>
+void stub_libm_f2(AOTCPUState *cpu) {
+    float a0 = 0.0f, a1 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    std::memcpy(&a1, &cpu->v[1], 4);
+    float r = Fn(a0, a1);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+template <float (*Fn)(float, float, float)>
+void stub_libm_f3(AOTCPUState *cpu) {
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    std::memcpy(&a1, &cpu->v[1], 4);
+    std::memcpy(&a2, &cpu->v[2], 4);
+    float r = Fn(a0, a1, a2);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+template <float (*Fn)(float, int)>
+void stub_libm_fi(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    int n = static_cast<int>(cpu->x[0]);
+    float r = Fn(a0, n);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+void stub_frexpf(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    int *exp_out = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    float r = ::frexpf(a0, exp_out ? exp_out : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+void stub_modff(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    float *iptr = reinterpret_cast<float *>(cpu->x[0]);
+    float dummy = 0.0f;
+    float r = ::modff(a0, iptr ? iptr : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+template <double (*Fn)(double)>
+void stub_libm_d1(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    double r = Fn(a0);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+template <double (*Fn)(double, double)>
+void stub_libm_d2(AOTCPUState *cpu) {
+    double a0 = 0.0, a1 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    std::memcpy(&a1, &cpu->v[1], 8);
+    double r = Fn(a0, a1);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+template <double (*Fn)(double, double, double)>
+void stub_libm_d3(AOTCPUState *cpu) {
+    double a0 = 0.0, a1 = 0.0, a2 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    std::memcpy(&a1, &cpu->v[1], 8);
+    std::memcpy(&a2, &cpu->v[2], 8);
+    double r = Fn(a0, a1, a2);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+template <double (*Fn)(double, int)>
+void stub_libm_di(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    int n = static_cast<int>(cpu->x[0]);
+    double r = Fn(a0, n);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+void stub_frexp(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    int *exp_out = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    double r = ::frexp(a0, exp_out ? exp_out : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+void stub_modf(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    double *iptr = reinterpret_cast<double *>(cpu->x[0]);
+    double dummy = 0.0;
+    double r = ::modf(a0, iptr ? iptr : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+template <float (*Fn)(float, long)>
+void stub_libm_fl(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    long n = static_cast<long>(cpu->x[0]);
+    float r = Fn(a0, n);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+template <double (*Fn)(double, long)>
+void stub_libm_dl(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    long n = static_cast<long>(cpu->x[0]);
+    double r = Fn(a0, n);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+template <int (*Fn)(float)>
+void stub_libm_f_to_i(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    int r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+template <int (*Fn)(double)>
+void stub_libm_d_to_i(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    int r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+template <long (*Fn)(float)>
+void stub_libm_f_to_l(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    long r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+template <long (*Fn)(double)>
+void stub_libm_d_to_l(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    long r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+template <long long (*Fn)(float)>
+void stub_libm_f_to_ll(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    long long r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+template <long long (*Fn)(double)>
+void stub_libm_d_to_ll(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    long long r = Fn(a0);
+    cpu->x[0] = static_cast<uint64_t>(static_cast<int64_t>(r));
+}
+
+void stub_remquof(AOTCPUState *cpu) {
+    float a0 = 0.0f, a1 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    std::memcpy(&a1, &cpu->v[1], 4);
+    int *quo = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    float r = ::remquof(a0, a1, quo ? quo : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+void stub_remquo(AOTCPUState *cpu) {
+    double a0 = 0.0, a1 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    std::memcpy(&a1, &cpu->v[1], 8);
+    int *quo = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    double r = ::remquo(a0, a1, quo ? quo : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+void stub_lgammaf_r(AOTCPUState *cpu) {
+    float a0 = 0.0f;
+    std::memcpy(&a0, &cpu->v[0], 4);
+    int *signp = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    float r = ::lgammaf_r(a0, signp ? signp : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+void stub_lgamma_r(AOTCPUState *cpu) {
+    double a0 = 0.0;
+    std::memcpy(&a0, &cpu->v[0], 8);
+    int *signp = reinterpret_cast<int *>(cpu->x[0]);
+    int dummy = 0;
+    double r = ::lgamma_r(a0, signp ? signp : &dummy);
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
+void stub_nanf(AOTCPUState *cpu) {
+    const char *tagp = reinterpret_cast<const char *>(cpu->x[0]);
+    float r = ::nanf(tagp ? tagp : "");
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 4);
+}
+
+void stub_nan(AOTCPUState *cpu) {
+    const char *tagp = reinterpret_cast<const char *>(cpu->x[0]);
+    double r = ::nan(tagp ? tagp : "");
+    std::memset(&cpu->v[0], 0, sizeof(cpu->v[0]));
+    std::memcpy(&cpu->v[0], &r, 8);
+}
+
 void stub_gnu_strerror_r(AOTCPUState *cpu) {
     char *r = ::strerror_r(static_cast<int>(cpu->x[0]),
                            reinterpret_cast<char *>(cpu->x[1]),
@@ -1240,7 +1492,125 @@ void registerUnifiedLibcStubs(mali_bionic::BionicStubRegistry &reg) {
         custom("printf", stub_printf),
         custom("vfprintf", stub_vfprintf),
         custom("sscanf", stub_sscanf),
+        // Math (libm — float & double AAPCS64 adapters)
         custom("sincosf", stub_sincosf),
+        custom("sincos", stub_sincos),
+        custom("powf", stub_libm_f2<::powf>),
+        custom("pow", stub_libm_d2<::pow>),
+        custom("expf", stub_libm_f1<::expf>),
+        custom("exp", stub_libm_d1<::exp>),
+        custom("exp2f", stub_libm_f1<::exp2f>),
+        custom("exp2", stub_libm_d1<::exp2>),
+        custom("expm1f", stub_libm_f1<::expm1f>),
+        custom("expm1", stub_libm_d1<::expm1>),
+        custom("logf", stub_libm_f1<::logf>),
+        custom("log", stub_libm_d1<::log>),
+        custom("log2f", stub_libm_f1<::log2f>),
+        custom("log2", stub_libm_d1<::log2>),
+        custom("log10f", stub_libm_f1<::log10f>),
+        custom("log10", stub_libm_d1<::log10>),
+        custom("log1pf", stub_libm_f1<::log1pf>),
+        custom("log1p", stub_libm_d1<::log1p>),
+        custom("sinf", stub_libm_f1<::sinf>),
+        custom("sin", stub_libm_d1<::sin>),
+        custom("cosf", stub_libm_f1<::cosf>),
+        custom("cos", stub_libm_d1<::cos>),
+        custom("tanf", stub_libm_f1<::tanf>),
+        custom("tan", stub_libm_d1<::tan>),
+        custom("asinf", stub_libm_f1<::asinf>),
+        custom("asin", stub_libm_d1<::asin>),
+        custom("acosf", stub_libm_f1<::acosf>),
+        custom("acos", stub_libm_d1<::acos>),
+        custom("atanf", stub_libm_f1<::atanf>),
+        custom("atan", stub_libm_d1<::atan>),
+        custom("atan2f", stub_libm_f2<::atan2f>),
+        custom("atan2", stub_libm_d2<::atan2>),
+        custom("sinhf", stub_libm_f1<::sinhf>),
+        custom("sinh", stub_libm_d1<::sinh>),
+        custom("coshf", stub_libm_f1<::coshf>),
+        custom("cosh", stub_libm_d1<::cosh>),
+        custom("tanhf", stub_libm_f1<::tanhf>),
+        custom("tanh", stub_libm_d1<::tanh>),
+        custom("asinhf", stub_libm_f1<::asinhf>),
+        custom("asinh", stub_libm_d1<::asinh>),
+        custom("acoshf", stub_libm_f1<::acoshf>),
+        custom("acosh", stub_libm_d1<::acosh>),
+        custom("atanhf", stub_libm_f1<::atanhf>),
+        custom("atanh", stub_libm_d1<::atanh>),
+        custom("sqrtf", stub_libm_f1<::sqrtf>),
+        custom("sqrt", stub_libm_d1<::sqrt>),
+        custom("cbrtf", stub_libm_f1<::cbrtf>),
+        custom("cbrt", stub_libm_d1<::cbrt>),
+        custom("hypotf", stub_libm_f2<::hypotf>),
+        custom("hypot", stub_libm_d2<::hypot>),
+        custom("fmodf", stub_libm_f2<::fmodf>),
+        custom("fmod", stub_libm_d2<::fmod>),
+        custom("remainderf", stub_libm_f2<::remainderf>),
+        custom("remainder", stub_libm_d2<::remainder>),
+        custom("ldexpf", stub_libm_fi<::ldexpf>),
+        custom("ldexp", stub_libm_di<::ldexp>),
+        custom("scalbnf", stub_libm_fi<::scalbnf>),
+        custom("scalbn", stub_libm_di<::scalbn>),
+        custom("frexpf", stub_frexpf),
+        custom("frexp", stub_frexp),
+        custom("modff", stub_modff),
+        custom("modf", stub_modf),
+        custom("nextafterf", stub_libm_f2<::nextafterf>),
+        custom("nextafter", stub_libm_d2<::nextafter>),
+        custom("copysignf", stub_libm_f2<::copysignf>),
+        custom("copysign", stub_libm_d2<::copysign>),
+        custom("fmaf", stub_libm_f3<::fmaf>),
+        custom("fma", stub_libm_d3<::fma>),
+        custom("floorf", stub_libm_f1<::floorf>),
+        custom("floor", stub_libm_d1<::floor>),
+        custom("ceilf", stub_libm_f1<::ceilf>),
+        custom("ceil", stub_libm_d1<::ceil>),
+        custom("roundf", stub_libm_f1<::roundf>),
+        custom("round", stub_libm_d1<::round>),
+        custom("truncf", stub_libm_f1<::truncf>),
+        custom("trunc", stub_libm_d1<::trunc>),
+        custom("rintf", stub_libm_f1<::rintf>),
+        custom("rint", stub_libm_d1<::rint>),
+        custom("nearbyintf", stub_libm_f1<::nearbyintf>),
+        custom("nearbyint", stub_libm_d1<::nearbyint>),
+        custom("fabsf", stub_libm_f1<::fabsf>),
+        custom("fabs", stub_libm_d1<::fabs>),
+        custom("fdimf", stub_libm_f2<::fdimf>),
+        custom("fdim", stub_libm_d2<::fdim>),
+        custom("fmaxf", stub_libm_f2<::fmaxf>),
+        custom("fmax", stub_libm_d2<::fmax>),
+        custom("fminf", stub_libm_f2<::fminf>),
+        custom("fmin", stub_libm_d2<::fmin>),
+        custom("erff", stub_libm_f1<::erff>),
+        custom("erf", stub_libm_d1<::erf>),
+        custom("erfcf", stub_libm_f1<::erfcf>),
+        custom("erfc", stub_libm_d1<::erfc>),
+        custom("lgammaf", stub_libm_f1<::lgammaf>),
+        custom("lgamma", stub_libm_d1<::lgamma>),
+        custom("lgammaf_r", stub_lgammaf_r),
+        custom("lgamma_r", stub_lgamma_r),
+        custom("tgammaf", stub_libm_f1<::tgammaf>),
+        custom("tgamma", stub_libm_d1<::tgamma>),
+        custom("logbf", stub_libm_f1<::logbf>),
+        custom("logb", stub_libm_d1<::logb>),
+        custom("ilogbf", stub_libm_f_to_i<::ilogbf>),
+        custom("ilogb", stub_libm_d_to_i<::ilogb>),
+        custom("scalblnf", stub_libm_fl<::scalblnf>),
+        custom("scalbln", stub_libm_dl<::scalbln>),
+        custom("remquof", stub_remquof),
+        custom("remquo", stub_remquo),
+        custom("lrintf", stub_libm_f_to_l<::lrintf>),
+        custom("lrint", stub_libm_d_to_l<::lrint>),
+        custom("llrintf", stub_libm_f_to_ll<::llrintf>),
+        custom("llrint", stub_libm_d_to_ll<::llrint>),
+        custom("lroundf", stub_libm_f_to_l<::lroundf>),
+        custom("lround", stub_libm_d_to_l<::lround>),
+        custom("llroundf", stub_libm_f_to_ll<::llroundf>),
+        custom("llround", stub_libm_d_to_ll<::llround>),
+        custom("nanf", stub_nanf),
+        custom("nan", stub_nan),
+        custom("exp10f", stub_libm_f1<::exp10f>),
+        custom("exp10", stub_libm_d1<::exp10>),
         custom("__gnu_strerror_r", stub_gnu_strerror_r),
         custom("strtoull", stub_strtoull),
         custom("strtoul", stub_strtoull),

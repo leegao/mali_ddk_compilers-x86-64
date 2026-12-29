@@ -16,6 +16,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <set>
@@ -1022,6 +1023,166 @@ static void test_guest_va_arena_relocation() {
     std::printf("[PASS] test_guest_va_arena_relocation (16 GiB fallback arena, R_AARCH64_RELATIVE + heap sub-region verified)\n");
 }
 
+
+static void test_libm_plt_stubs() {
+    auto call_f1 = [](const char *sym, float x) -> float {
+        AOTCPUState cpu{};
+        std::memset(&cpu.v[0], 0xAA, sizeof(cpu.v[0]));
+        std::memcpy(&cpu.v[0], &x, 4);
+        assert(mali_bionic_dispatch_plt_symbol(sym, &cpu) == 1);
+        float r = 0.0f;
+        std::memcpy(&r, &cpu.v[0], 4);
+        uint32_t hi[3] = {};
+        std::memcpy(hi, reinterpret_cast<const char *>(&cpu.v[0]) + 4, 12);
+        assert(hi[0] == 0u && hi[1] == 0u && hi[2] == 0u);
+        return r;
+    };
+    auto call_f2 = [](const char *sym, float x, float y) -> float {
+        AOTCPUState cpu{};
+        std::memcpy(&cpu.v[0], &x, 4);
+        std::memcpy(&cpu.v[1], &y, 4);
+        assert(mali_bionic_dispatch_plt_symbol(sym, &cpu) == 1);
+        float r = 0.0f;
+        std::memcpy(&r, &cpu.v[0], 4);
+        return r;
+    };
+    auto call_d2 = [](const char *sym, double x, double y) -> double {
+        AOTCPUState cpu{};
+        std::memcpy(&cpu.v[0], &x, 8);
+        std::memcpy(&cpu.v[1], &y, 8);
+        assert(mali_bionic_dispatch_plt_symbol(sym, &cpu) == 1);
+        double r = 0.0;
+        std::memcpy(&r, &cpu.v[0], 8);
+        return r;
+    };
+
+    // Exact Mali DDK r54p3 BGRA8_SRGB clear color regression: (0.01, 0.01, 0.033, 1.0)
+    const float inv_gamma = 1.0f / 2.4f;
+    const float p_b = call_f2("powf", 0.033f, inv_gamma);
+    const float srgb_b = 1.055f * p_b - 0.055f;
+    assert(static_cast<int>(std::lround(srgb_b * 255.0f)) == 0x33);
+    const float p_r = call_f2("powf", 0.010f, inv_gamma);
+    const float srgb_r = 1.055f * p_r - 0.055f;
+    assert(static_cast<int>(std::lround(srgb_r * 255.0f)) == 0x19 ||
+           static_cast<int>(std::lround(srgb_r * 255.0f)) == 0x1a);
+
+    assert(std::fabs(call_d2("pow", 2.0, 10.0) - 1024.0) < 1e-12);
+    assert(std::fabs(call_f1("expf", 0.0f) - 1.0f) < 1e-6f);
+    assert(std::fabs(call_f1("logf", 1.0f) - 0.0f) < 1e-6f);
+    assert(std::fabs(call_f1("cosf", 0.0f) - 1.0f) < 1e-6f);
+    assert(call_f2("nextafterf", 1.0f, 2.0f) > 1.0f);
+
+    // ldexpf / ldexp take integer exponent in x[0]
+    {
+        AOTCPUState cpu{};
+        float x = 1.5f;
+        std::memcpy(&cpu.v[0], &x, 4);
+        cpu.x[0] = 3u;
+        assert(mali_bionic_dispatch_plt_symbol("ldexpf", &cpu) == 1);
+        float r = 0.0f;
+        std::memcpy(&r, &cpu.v[0], 4);
+        assert(r == 12.0f);
+    }
+    // Verify all 20 libGLES_mali.so libm imports are registered
+    const char *mali_libm_syms[] = {
+        "acos", "asin", "atan", "cos", "cosf", "cosh", "exp", "ldexp",
+        "ldexpf", "log", "logf", "nextafterf", "pow", "powf", "sin",
+        "sincosf", "sinh", "sqrt", "tan", "tanh",
+    };
+    for (const char *s : mali_libm_syms) {
+        assert(mali_bionic::BionicStubRegistry::defaultRegistry().lookupCustomFn(s) != nullptr);
+    }
+
+    // Verify additional C99/C11/POSIX/GNU libm functions
+    assert(call_f1("fabsf", -3.5f) == 3.5f);
+    assert(call_f2("fdimf", 5.0f, 2.0f) == 3.0f);
+    assert(call_f2("fmaxf", -1.0f, 2.5f) == 2.5f);
+    assert(call_f2("fminf", -1.0f, 2.5f) == -1.0f);
+    assert(std::fabs(call_f1("exp10f", 2.0f) - 100.0f) < 1e-4f);
+    assert(std::fabs(call_f1("erff", 0.0f)) < 1e-6f);
+    assert(std::fabs(call_f1("erfcf", 0.0f) - 1.0f) < 1e-6f);
+    assert(std::fabs(call_f1("tgammaf", 5.0f) - 24.0f) < 1e-4f);
+    assert(call_f1("logbf", 8.0f) == 3.0f);
+    {
+        AOTCPUState cpu{};
+        float x = 8.0f;
+        std::memcpy(&cpu.v[0], &x, 4);
+        assert(mali_bionic_dispatch_plt_symbol("ilogbf", &cpu) == 1);
+        assert(static_cast<int>(cpu.x[0]) == 3);
+    }
+    {
+        AOTCPUState cpu{};
+        double x = 1.5;
+        std::memcpy(&cpu.v[0], &x, 8);
+        cpu.x[0] = 4u;
+        assert(mali_bionic_dispatch_plt_symbol("scalbln", &cpu) == 1);
+        double r = 0.0;
+        std::memcpy(&r, &cpu.v[0], 8);
+        assert(r == 24.0);
+    }
+    {
+        AOTCPUState cpu{};
+        float x = 10.0f, y = 3.0f;
+        int quo = 0;
+        std::memcpy(&cpu.v[0], &x, 4);
+        std::memcpy(&cpu.v[1], &y, 4);
+        cpu.x[0] = reinterpret_cast<uint64_t>(&quo);
+        assert(mali_bionic_dispatch_plt_symbol("remquof", &cpu) == 1);
+        float r = 0.0f;
+        std::memcpy(&r, &cpu.v[0], 4);
+        assert(std::fabs(r - 1.0f) < 1e-6f);
+        assert(quo == 3);
+    }
+    {
+        AOTCPUState cpu{};
+        float x = 3.6f;
+        std::memcpy(&cpu.v[0], &x, 4);
+        assert(mali_bionic_dispatch_plt_symbol("lroundf", &cpu) == 1);
+        assert(static_cast<long>(cpu.x[0]) == 4L);
+        assert(mali_bionic_dispatch_plt_symbol("llroundf", &cpu) == 1);
+        assert(static_cast<long long>(cpu.x[0]) == 4LL);
+        assert(mali_bionic_dispatch_plt_symbol("lrintf", &cpu) == 1);
+        assert(static_cast<long>(cpu.x[0]) == 4L);
+        assert(mali_bionic_dispatch_plt_symbol("llrintf", &cpu) == 1);
+        assert(static_cast<long long>(cpu.x[0]) == 4LL);
+    }
+    {
+        AOTCPUState cpu{};
+        int signp = 0;
+        double x = -0.5;
+        std::memcpy(&cpu.v[0], &x, 8);
+        cpu.x[0] = reinterpret_cast<uint64_t>(&signp);
+        assert(mali_bionic_dispatch_plt_symbol("lgamma_r", &cpu) == 1);
+        assert(signp == -1);
+    }
+    {
+        AOTCPUState cpu{};
+        cpu.x[0] = reinterpret_cast<uint64_t>("");
+        assert(mali_bionic_dispatch_plt_symbol("nanf", &cpu) == 1);
+        float r = 0.0f;
+        std::memcpy(&r, &cpu.v[0], 4);
+        assert(std::isnan(r));
+        assert(mali_bionic_dispatch_plt_symbol("nan", &cpu) == 1);
+        double d = 0.0;
+        std::memcpy(&d, &cpu.v[0], 8);
+        assert(std::isnan(d));
+    }
+    const char *extra_libm_syms[] = {
+        "fabsf", "fabs", "fdimf", "fdim", "fmaxf", "fmax", "fminf", "fmin",
+        "erff", "erf", "erfcf", "erfc", "lgammaf", "lgamma", "lgammaf_r", "lgamma_r",
+        "tgammaf", "tgamma", "logbf", "logb", "ilogbf", "ilogb",
+        "scalblnf", "scalbln", "remquof", "remquo",
+        "lrintf", "lrint", "llrintf", "llrint",
+        "lroundf", "lround", "llroundf", "llround",
+        "nanf", "nan", "exp10f", "exp10",
+    };
+    for (const char *s : extra_libm_syms) {
+        assert(mali_bionic::BionicStubRegistry::defaultRegistry().lookupCustomFn(s) != nullptr);
+    }
+    std::printf("[PASS] test_libm_plt_stubs (powf sRGB clear=0x33/0x19, 20/20 libGLES_mali.so + %zu extra libm symbols verified)\n",
+                sizeof(extra_libm_syms) / sizeof(extra_libm_syms[0]));
+}
+
 int main() {
     mali_bionic_runtime_reset_stats();
     testStubDsl();
@@ -1095,5 +1256,6 @@ int main() {
     test_v57_runtime_config_cached_and_metadata_abi();
     test_v58c_guest_vfs_bridge();
     test_guest_va_arena_relocation();
+    test_libm_plt_stubs();
     return 0;
 }
